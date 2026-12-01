@@ -1,0 +1,299 @@
+-- =====================================================================
+-- Pruebas de aceptación del modelo de datos (sección 10 del plan)
+-- Ejecutar con: supabase/tests/correr_pruebas.sh
+-- =====================================================================
+\set ON_ERROR_STOP on
+set client_min_messages = notice;
+\pset tuples_only on
+\o /dev/null
+
+-- ---------------------------------------------------------------------
+-- Ayudantes de prueba
+-- ---------------------------------------------------------------------
+create schema pruebas;
+grant usage on schema pruebas to authenticated, anon;
+
+create function pruebas.ok(cond boolean, etiqueta text) returns void language plpgsql as $$
+begin
+  if cond is distinct from true then raise exception 'FALLÓ: %', etiqueta; end if;
+  raise notice 'OK  %', etiqueta;
+end $$;
+
+create function pruebas.falla(sql text, contiene text, etiqueta text) returns void language plpgsql as $$
+begin
+  execute sql;
+  raise exception 'FALLÓ (no dio error): %', etiqueta;
+exception when others then
+  if sqlerrm like 'FALLÓ%' then raise; end if;
+  if position(lower(contiene) in lower(sqlerrm)) = 0 then
+    raise exception 'FALLÓ: % — error inesperado: %', etiqueta, sqlerrm;
+  end if;
+  raise notice 'OK  % (rechazado: %)', etiqueta, sqlerrm;
+end $$;
+
+-- Inspección completa; p_anomalia = número de punto con anomalía (0 = ninguna)
+create function pruebas.insp(p_elemento text, p_anomalia int default 0) returns jsonb language sql as $$
+  select jsonb_build_object(
+    'id', gen_random_uuid(), 'elemento', p_elemento,
+    'plantilla', case p_elemento when 'caja' then 'caja_10' else 'tractocamion_7' end,
+    'puntos', (select jsonb_agg(jsonb_build_object('orden', n,
+                 'resultado', case when n = p_anomalia then 'anomalia' else 'correcto' end))
+                 from generate_series(1, case p_elemento when 'caja' then 10 else 7 end) n))
+$$;
+
+create function pruebas.como(p_usuario uuid) returns void language sql as $$
+  select set_config('request.jwt.claim.sub', p_usuario::text, false)
+$$;
+grant execute on all functions in schema pruebas to authenticated, anon;
+
+-- ---------------------------------------------------------------------
+-- Usuarios (el trigger crea su perfil)
+-- ---------------------------------------------------------------------
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-00000000000a', 'admin@prueba',  '{"nombre":"Admin"}'),
+  ('00000000-0000-0000-0000-00000000000d', 'desp@prueba',   '{"nombre":"Despachador autorizado"}'),
+  ('00000000-0000-0000-0000-0000000000d2', 'desp2@prueba',  '{"nombre":"Despachador sin permiso"}'),
+  ('00000000-0000-0000-0000-00000000000c', 'caseta@prueba', '{"nombre":"Guardia caseta"}'),
+  ('00000000-0000-0000-0000-0000000000c2', 'caseta2@prueba','{"nombre":"Guardia caseta 2"}'),
+  ('00000000-0000-0000-0000-0000000000f0', 'consulta@prueba','{"nombre":"Consulta"}');
+update perfiles set rol = 'admin'                              where id = '00000000-0000-0000-0000-00000000000a';
+update perfiles set rol = 'despachador', puede_autorizar = true where id = '00000000-0000-0000-0000-00000000000d';
+update perfiles set rol = 'despachador'                        where id = '00000000-0000-0000-0000-0000000000d2';
+update perfiles set rol = 'caseta'                             where id in ('00000000-0000-0000-0000-00000000000c',
+                                                                            '00000000-0000-0000-0000-0000000000c2');
+
+insert into empresas (id, nombre)  values ('10000000-0000-0000-0000-000000000001', 'Transportes Norte');
+insert into clientes (id, nombre)  values ('20000000-0000-0000-0000-000000000001', 'Cliente Uno');
+insert into empleados (id, nombre, numero_empleado) values ('30000000-0000-0000-0000-000000000001', 'Ana Oficina', 'E-01');
+
+-- A partir de aquí todo corre como usuario autenticado, igual que la app
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
+-- ---------------------------------------------------------------------
+-- 1. Entrada de caja cargada
+-- ---------------------------------------------------------------------
+select pruebas.falla($q$ select registrar_movimiento(jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-100', 'condicion_caja', 'cargada',
+  'sellos', jsonb_build_array(jsonb_build_object('tipo','botella','numero','S1','condicion','integro')),
+  'inspecciones', jsonb_build_array(pruebas.insp('caja')))) $q$,
+  'requiere cliente', 'Caja cargada sin cliente se rechaza');
+
+select pruebas.falla($q$ select registrar_movimiento(jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-100', 'condicion_caja', 'cargada', 'cliente_id', '20000000-0000-0000-0000-000000000001',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja')))) $q$,
+  'sello', 'Caja cargada sin sello se rechaza');
+
+select pruebas.falla($q$ select registrar_movimiento(jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-100', 'condicion_caja', 'cargada', 'cliente_id', '20000000-0000-0000-0000-000000000001',
+  'sellos', jsonb_build_array(jsonb_build_object('tipo','botella','numero','S1','condicion','integro')))) $q$,
+  'inspección de la caja', 'Caja sin inspección se rechaza');
+
+select pruebas.falla($q$ select registrar_movimiento(jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-100', 'condicion_caja', 'vacia',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja') - 'puntos' || '{"puntos":[{"orden":1,"resultado":"correcto"}]}'))) $q$,
+  'incompleta', 'Inspección incompleta se rechaza');
+
+select pruebas.ok((registrar_movimiento(jsonb_build_object(
+  'id', '40000000-0000-0000-0000-000000000001', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'c-100 ', 'tractocamion_numero', 'T-1', 'empresa_id', '10000000-0000-0000-0000-000000000001',
+  'condicion_caja', 'cargada', 'cliente_id', '20000000-0000-0000-0000-000000000001',
+  'fecha_local', '2026-12-01T08:00:00-06',
+  'sellos', jsonb_build_array(jsonb_build_object('tipo','botella','numero','S1','condicion','integro')),
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'), pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
+  'Entrada de caja cargada con tractocamión queda confirmada');
+
+-- ---------------------------------------------------------------------
+-- 4. Caja con tractocamión genera dos inspecciones independientes
+-- ---------------------------------------------------------------------
+select pruebas.ok((select count(*) from inspecciones where movimiento_id = '40000000-0000-0000-0000-000000000001') = 2,
+  'Caja con tractocamión: 2 inspecciones (caja y tractor)');
+select pruebas.ok((select ubicacion = 'patio' and condicion = 'cargada' from v_unidades where numero = 'C-100'),
+  'C-100 aparece en patio, cargada (número normalizado)');
+
+-- ---------------------------------------------------------------------
+-- 2. Entrada de caja vacía: sin cliente ni sello
+-- ---------------------------------------------------------------------
+select pruebas.ok((registrar_movimiento(jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-200', 'condicion_caja', 'vacia', 'fecha_local', '2026-12-01T08:10:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'estado') = 'confirmado',
+  'Entrada de caja vacía sin cliente ni sello');
+
+-- ---------------------------------------------------------------------
+-- 3. Trompo: sin caja ni sello, inspección del tractor
+-- ---------------------------------------------------------------------
+select pruebas.falla($q$ select registrar_movimiento(jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', 'T-9', 'caja_numero', 'C-1',
+  'inspecciones', jsonb_build_array(pruebas.insp('tractocamion')))) $q$,
+  'no lleva caja', 'Trompo con caja se rechaza');
+
+select pruebas.ok((registrar_movimiento(jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', 'T-9', 'fecha_local', '2026-12-01T08:20:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
+  'Entrada de trompo confirmada');
+
+-- Salida del tractor T-1 como trompo (dejó la caja en patio)
+select pruebas.ok((registrar_movimiento(jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', 'T-1', 'fecha_local', '2026-12-01T08:30:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
+  'T-1 sale como trompo, la caja C-100 se queda');
+select pruebas.ok((select ubicacion from v_unidades where numero = 'C-100') = 'patio'
+              and (select ubicacion from v_unidades where numero = 'T-1') = 'fuera',
+  'Estado: C-100 en patio, T-1 fuera');
+
+-- ---------------------------------------------------------------------
+-- Idempotencia: reenviar el mismo registro no duplica
+-- ---------------------------------------------------------------------
+select pruebas.ok((registrar_movimiento(jsonb_build_object(
+  'id', '40000000-0000-0000-0000-000000000001', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-100', 'condicion_caja', 'vacia'))->>'duplicado')::boolean,
+  'Reenvío del mismo id devuelve duplicado');
+select pruebas.ok((select count(*) from movimientos where id = '40000000-0000-0000-0000-000000000001') = 1,
+  'Sigue existiendo un solo movimiento');
+
+-- ---------------------------------------------------------------------
+-- Dos dispositivos: la misma caja entra dos veces -> conflicto, no se pierde
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-0000000000c2');
+select pruebas.ok((registrar_movimiento(jsonb_build_object(
+  'id', '40000000-0000-0000-0000-0000000000c1', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-200', 'condicion_caja', 'cargada', 'cliente_id', '20000000-0000-0000-0000-000000000001',
+  'fecha_local', '2026-12-01T09:00:00-06',
+  'sellos', jsonb_build_array(jsonb_build_object('condicion','sin_sello')),
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'estado') = 'conflicto',
+  'Segunda entrada de C-200 queda en conflicto');
+select pruebas.ok((select condicion from v_unidades where numero = 'C-200') = 'vacia',
+  'El estado de C-200 NO se sobrescribió');
+
+-- Registro con hora anterior al último movimiento (llegó tarde) -> conflicto
+select pruebas.ok((registrar_movimiento(jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-100', 'condicion_caja', 'cargada', 'fecha_local', '2026-12-01T07:00:00-06',
+  'sellos', jsonb_build_array(jsonb_build_object('tipo','plastico','numero','S2','condicion','integro')),
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'estado') = 'conflicto',
+  'Salida con hora anterior a la entrada queda en conflicto');
+
+-- Caseta no puede resolver conflictos
+select pruebas.falla($q$ select resolver_conflicto('40000000-0000-0000-0000-0000000000c1', 'descartar', 'x') $q$,
+  'despachador', 'Caseta no resuelve conflictos');
+
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.ok((resolver_conflicto('40000000-0000-0000-0000-0000000000c1', 'descartar', 'Doble captura')->>'estado') = 'descartado',
+  'Despachador descarta el conflicto; queda en historial');
+
+-- ---------------------------------------------------------------------
+-- 7. Anomalía: queda pendiente hasta autorización válida
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((registrar_movimiento(jsonb_build_object(
+  'id', '40000000-0000-0000-0000-0000000000a1', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-300', 'condicion_caja', 'vacia', 'fecha_local', '2026-12-01T10:00:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja', 7))))->>'estado') = 'pendiente_autorizacion',
+  'Entrada con anomalía en el piso queda pendiente de autorización');
+select pruebas.ok(not exists (select 1 from v_unidades where numero = 'C-300'),
+  'C-300 todavía no aparece como dentro del patio');
+
+select pruebas.falla($q$ select autorizar_movimiento('40000000-0000-0000-0000-0000000000a1', 'ok') $q$,
+  'no tiene permiso', 'Caseta no puede autorizar');
+select pruebas.como('00000000-0000-0000-0000-0000000000d2');
+select pruebas.falla($q$ select autorizar_movimiento('40000000-0000-0000-0000-0000000000a1', 'ok') $q$,
+  'no tiene permiso', 'Despachador sin permiso explícito no puede autorizar');
+
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.ok((autorizar_movimiento('40000000-0000-0000-0000-0000000000a1', 'Daño menor documentado')->>'estado') = 'confirmado',
+  'Despachador autorizado libera el movimiento');
+select pruebas.ok((select ubicacion from v_unidades where numero = 'C-300') = 'patio',
+  'C-300 ya aparece en patio');
+select pruebas.ok((select bool_and(tiene_anomalia) from inspecciones where movimiento_id = '40000000-0000-0000-0000-0000000000a1')
+              and exists (select 1 from inspeccion_puntos ip join inspecciones i on i.id = ip.inspeccion_id
+                           where i.movimiento_id = '40000000-0000-0000-0000-0000000000a1' and ip.resultado = 'anomalia'),
+  'La anomalía original se conserva intacta');
+
+-- ---------------------------------------------------------------------
+-- Cambios: taller, aclarar condición y cliente
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'cambio_ubicacion',
+  'unidad_id', (select id from unidades where numero = 'C-300'), 'ubicacion_destino', 'taller',
+  'fecha_local', '2026-12-01T11:00:00-06'))->>'estado') = 'confirmado', 'C-300 pasa a taller');
+select pruebas.ok((registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'actualizacion',
+  'unidad_id', (select id from unidades where numero = 'C-200'), 'cliente_id', '20000000-0000-0000-0000-000000000001',
+  'fecha_local', '2026-12-01T11:05:00-06'))->>'estado') = 'confirmado', 'Caja vacía recibe cliente después');
+select pruebas.falla($q$ select registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'actualizacion',
+  'unidad_id', (select id from unidades where numero = 'C-200'), 'situacion', 'retenida')) $q$,
+  'despachador', 'Caseta no cambia la situación operativa');
+
+-- ---------------------------------------------------------------------
+-- 5 y 6. Empleados, visitantes/mecánicos y vehículos particulares
+-- ---------------------------------------------------------------------
+select pruebas.falla($q$ select registrar_acceso(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'visitante',
+  'sentido', 'entrada', 'nombre', 'Pedro', 'empresa', 'Taller X', 'verificado', false)) $q$,
+  'verificación', 'Acceso sin verificación se rechaza');
+
+select registrar_acceso(jsonb_build_object('id', '50000000-0000-0000-0000-000000000001', 'tipo', 'visitante',
+  'sentido', 'entrada', 'nombre', 'Pedro Mecánico', 'empresa', 'Taller X', 'verificado', true));
+select registrar_acceso(jsonb_build_object('id', '50000000-0000-0000-0000-000000000002', 'tipo', 'vehiculo_particular',
+  'sentido', 'entrada', 'nombre', 'Luis Conductor', 'empresa', 'Proveedor Y',
+  'acompanantes', jsonb_build_array('María', 'José'), 'verificado', true));
+select registrar_acceso(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'empleado', 'sentido', 'entrada',
+  'empleado_id', '30000000-0000-0000-0000-000000000001', 'verificado', true));
+
+select pruebas.ok((select count(*) from v_personas_dentro) = 3, 'Hay 3 registros dentro (visitante, vehículo, empleada)');
+select pruebas.ok((select acompanantes = '{María,José}' from v_personas_dentro where tipo = 'vehiculo_particular'),
+  'Vehículo particular conserva acompañantes');
+
+select registrar_acceso(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'visitante', 'sentido', 'salida',
+  'entrada_id', '50000000-0000-0000-0000-000000000001', 'verificado', true));
+select pruebas.falla($q$ select registrar_acceso(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'visitante',
+  'sentido', 'salida', 'entrada_id', '50000000-0000-0000-0000-000000000001', 'verificado', true)) $q$,
+  'ya fue registrada', 'No se registra dos veces la salida del mismo visitante');
+select registrar_acceso(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'empleado', 'sentido', 'salida',
+  'empleado_id', '30000000-0000-0000-0000-000000000001', 'verificado', true));
+select pruebas.ok((select count(*) from v_personas_dentro) = 1, 'Salen visitante y empleada; queda el vehículo');
+
+-- ---------------------------------------------------------------------
+-- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
+-- ---------------------------------------------------------------------
+select pruebas.falla($q$ insert into movimientos (id, tipo_movimiento, estado, registrado_por, fecha_local)
+  values (gen_random_uuid(), 'actualizacion', 'confirmado', auth.uid(), now()) $q$,
+  'row-level security', 'Caseta no puede insertar directo en movimientos');
+do $$ declare n int; begin
+  update estado_actual set ubicacion = 'fuera';
+  get diagnostics n = row_count;
+  perform pruebas.ok(n = 0, 'Update directo a estado_actual no afecta ninguna fila');
+end $$;
+do $$ declare n int; begin
+  delete from movimientos;
+  get diagnostics n = row_count;
+  perform pruebas.ok(n = 0, 'Nadie puede borrar el historial');
+end $$;
+
+select pruebas.como('00000000-0000-0000-0000-0000000000f0');
+select pruebas.ok((select count(*) from v_unidades) > 0, 'Usuario de consulta puede ver el patio');
+select pruebas.falla($q$ select registrar_movimiento('{"id":"60000000-0000-0000-0000-000000000001"}') $q$,
+  'no tiene permiso', 'Usuario de consulta no puede registrar');
+select pruebas.ok((select count(*) from auditoria) = 0, 'Usuario de consulta no ve la auditoría');
+
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select pruebas.ok((select count(*) from auditoria) > 0, 'Administrador ve la auditoría');
+select pruebas.falla($q$ update perfiles set rol = 'caseta' where id = auth.uid() $q$,
+  'propio rol', 'El admin no puede quitarse su propio rol');
+
+reset role;
+set role anon;
+select pruebas.falla($q$ select count(*) from movimientos $q$, 'permission denied', 'Anónimo no ve nada');
+reset role;
+
+-- Resumen final del patio
+\o
+\pset tuples_only off
+select * from v_resumen_patio;
+\echo '===== TODAS LAS PRUEBAS PASARON ====='

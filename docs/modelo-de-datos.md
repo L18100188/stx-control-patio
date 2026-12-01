@@ -1,0 +1,95 @@
+# Modelo de datos — STX Control de Patio
+
+Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migrations/` y se aplica en orden.
+
+| Archivo | Contenido |
+|---|---|
+| `20261201000001_esquema.sql` | Tipos, tablas, restricciones e índices |
+| `20261201000002_funciones.sql` | Funciones de operación (RPC) y vistas del panel |
+| `20261201000003_seguridad_rls.sql` | Permisos por rol (RLS) y bucket de fotos |
+| `20261201000004_datos_base.sql` | Checklists CTPAT (7 y 10 puntos) y cliente INTERNO STX |
+
+## Decisiones de arquitectura
+
+1. **En línea primero, con cola local.** El servidor es la única fuente de verdad. Si no hay señal, la app guarda el registro en una cola local y lo envía al regresar la conexión. Cualquier usuario puede seguir operando desde cualquier teléfono.
+2. **Los movimientos son eventos.** Cada entrada, salida o cambio es un registro nuevo. Lo único que cambia de un movimiento es su `estado` (pendiente → confirmado, conflicto → descartado), y cada cambio queda en `auditoria`.
+3. **El estado del patio lo calcula el servidor** (`estado_actual`) a partir de los movimientos confirmados. La app no lo puede modificar directamente.
+4. **La app no escribe directo en las tablas de operación.** Usa funciones RPC que validan rol y reglas en una sola transacción.
+5. **IDs generados en el teléfono (UUID).** Si un registro se envía dos veces, el servidor lo reconoce y no lo duplica.
+6. **Conflictos sin pérdida.** Algunos registros no cuadran con el estado actual: una caja que entra cuando ya está dentro, una salida de algo que no está o un registro que llega con hora anterior al último movimiento. Esos se guardan como `conflicto` y el despachador los aplica o descarta.
+7. **Anomalías.** Si cualquier punto de una inspección tiene anomalía, el movimiento queda `pendiente_autorizacion` y la unidad no se da por movida. Solo puede autorizar el administrador o un despachador con `puede_autorizar = true`. La autorización se guarda aparte, y la inspección original no cambia.
+8. **Personas y vehículos particulares** usan la tabla `accesos` con una verificación simple (`verificado = true` + observaciones). El vehículo particular registra empresa, conductor y acompañantes.
+
+## Diagrama de relaciones
+
+```mermaid
+erDiagram
+  perfiles ||--o{ movimientos : registra
+  unidades ||--o| estado_actual : "estado de"
+  unidades ||--o{ movimientos : "caja / tractocamión"
+  empresas ||--o{ unidades : ""
+  empresas ||--o{ operadores : ""
+  clientes ||--o{ movimientos : ""
+  operadores ||--o{ movimientos : ""
+  movimientos ||--o{ sellos : ""
+  movimientos ||--o{ inspecciones : "1 por elemento"
+  movimientos ||--o| autorizaciones : "si hubo anomalía"
+  plantillas_inspeccion ||--o{ plantilla_puntos : ""
+  inspecciones ||--o{ inspeccion_puntos : ""
+  plantilla_puntos ||--o{ inspeccion_puntos : ""
+  inspeccion_puntos ||--o{ evidencias : fotos
+  empleados ||--o{ accesos : ""
+  accesos ||--o| accesos : "salida -> entrada"
+  dispositivos ||--o{ movimientos : ""
+```
+
+## Funciones que usa la app (RPC)
+
+| Función | Quién | Para qué |
+|---|---|---|
+| `registrar_movimiento(payload)` | caseta, despachador, admin | Entrada/salida de caja o trompo con sellos e inspecciones |
+| `registrar_cambio(payload)` | caseta, despachador, admin | Patio ↔ taller; aclarar condición o cliente. Cambiar situación: solo despachador/admin |
+| `registrar_acceso(payload)` | caseta, despachador, admin | Empleados, visitantes/mecánicos y vehículos particulares |
+| `autorizar_movimiento(id, motivo)` | admin, despachador autorizado | Liberar un movimiento con anomalía |
+| `resolver_conflicto(id, accion, motivo)` | despachador, admin | `aplicar` o `descartar` un conflicto |
+| `registrar_dispositivo(id, nombre)` | caseta, despachador, admin | Alta del teléfono la primera vez |
+| `reportar_error_sync(...)` | cualquier usuario activo | La app reporta envíos fallidos |
+
+Los ejemplos de payload están comentados en `20261201000002_funciones.sql`.
+
+## Vistas para el panel del despachador
+
+- `v_resumen_patio`: cajas en patio (cargadas y vacías), tractos, taller, retenidas, pendientes y conflictos.
+- `v_unidades`: cada unidad con ubicación, condición, cliente, tiempo en patio y último movimiento.
+- `v_personas_dentro`: empleados, visitantes y vehículos particulares dentro ahora.
+- `v_pendientes`: movimientos por autorizar o en conflicto.
+
+## Roles
+
+| Rol | Puede |
+|---|---|
+| `admin` | Todo: usuarios, catálogos, autorizar, resolver conflictos, ver auditoría |
+| `despachador` | Consultar, resolver conflictos, cambiar situación operativa; autorizar anomalías **solo** con `puede_autorizar` |
+| `caseta` | Registrar movimientos, inspecciones y accesos; dar de alta clientes, empresas y operadores nuevos |
+| `consulta` | Solo lectura |
+
+Los usuarios nuevos nacen con rol `consulta`. El administrador les asigna su rol en la tabla `perfiles`.
+
+## Cómo aplicarlo en Supabase
+
+1. Crea el proyecto en supabase.com (plan Free).
+2. En **SQL Editor**, ejecuta los 4 archivos de `supabase/migrations/` **en orden**.
+3. En **Authentication → Users**, crea tu usuario. Después, en **SQL Editor**:
+   ```sql
+   update perfiles set rol = 'admin', nombre = 'Tu nombre' where id = (select id from auth.users where email = 'tu@correo');
+   ```
+
+## Pruebas
+
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 43 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+
+## Pendiente antes de producción
+
+- **Inventario inicial:** el día de arranque hay que registrar como entrada todo lo que ya está en patio. Si no, las primeras salidas quedarán en conflicto.
+- Validar los textos de los checklists con el responsable de CTPAT.
+- Definir la retención de fotos y respaldos (el plan Pro incluye respaldos diarios).
