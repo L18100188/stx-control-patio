@@ -1,0 +1,2 @@
+# stx-control-patio
+CRUD + INVENTARIO + ENTRADAS/SALIDAS
