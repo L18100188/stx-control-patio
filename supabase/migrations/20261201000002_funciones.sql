@@ -527,13 +527,14 @@ $$;
 
 -- ---------------------------------------------------------------------
 -- Alta automática de perfil al crear un usuario en Supabase Auth.
--- Nace con rol 'consulta'; el administrador le asigna su rol.
+-- Nace DESACTIVADO con rol 'consulta': no ve nada hasta que el
+-- administrador lo active y le asigne su rol.
 -- ---------------------------------------------------------------------
 create or replace function _crear_perfil() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  insert into perfiles (id, nombre)
-  values (new.id, coalesce(nullif(new.raw_user_meta_data->>'nombre', ''), new.email, 'Usuario'))
+  insert into perfiles (id, nombre, activo)
+  values (new.id, coalesce(nullif(new.raw_user_meta_data->>'nombre', ''), new.email, 'Usuario'), false)
   on conflict (id) do nothing;
   return new;
 end $$;

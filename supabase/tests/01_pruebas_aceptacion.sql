@@ -56,6 +56,7 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-00000000000c', 'caseta@prueba', '{"nombre":"Guardia caseta"}'),
   ('00000000-0000-0000-0000-0000000000c2', 'caseta2@prueba','{"nombre":"Guardia caseta 2"}'),
   ('00000000-0000-0000-0000-0000000000f0', 'consulta@prueba','{"nombre":"Consulta"}');
+update perfiles set activo = true;  -- el admin los activa
 update perfiles set rol = 'admin'                              where id = '00000000-0000-0000-0000-00000000000a';
 update perfiles set rol = 'despachador', puede_autorizar = true where id = '00000000-0000-0000-0000-00000000000d';
 update perfiles set rol = 'despachador'                        where id = '00000000-0000-0000-0000-0000000000d2';
@@ -65,6 +66,8 @@ update perfiles set rol = 'caseta'                             where id in ('000
 insert into empresas (id, nombre)  values ('10000000-0000-0000-0000-000000000001', 'Transportes Norte');
 insert into clientes (id, nombre)  values ('20000000-0000-0000-0000-000000000001', 'Cliente Uno');
 insert into empleados (id, nombre, numero_empleado) values ('30000000-0000-0000-0000-000000000001', 'Ana Oficina', 'E-01');
+
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000ee', 'nuevo@prueba');
 
 -- A partir de aquí todo corre como usuario autenticado, igual que la app
 set role authenticated;
@@ -286,6 +289,10 @@ select pruebas.como('00000000-0000-0000-0000-00000000000a');
 select pruebas.ok((select count(*) from auditoria) > 0, 'Administrador ve la auditoría');
 select pruebas.falla($q$ update perfiles set rol = 'caseta' where id = auth.uid() $q$,
   'propio rol', 'El admin no puede quitarse su propio rol');
+
+select pruebas.como('00000000-0000-0000-0000-0000000000ee');
+select pruebas.ok((select count(*) from movimientos) = 0 and mi_rol() is null,
+  'Usuario recién creado (sin activar) no ve nada');
 
 reset role;
 set role anon;

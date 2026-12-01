@@ -73,7 +73,7 @@ Los ejemplos de payload están comentados en `20261201000002_funciones.sql`.
 | `caseta` | Registrar movimientos, inspecciones y accesos; dar de alta clientes, empresas y operadores nuevos |
 | `consulta` | Solo lectura |
 
-Los usuarios nuevos nacen con rol `consulta`. El administrador les asigna su rol en la tabla `perfiles`.
+Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El administrador los activa y les asigna su rol en la tabla `perfiles`.
 
 ## Cómo aplicarlo en Supabase
 
@@ -81,12 +81,12 @@ Los usuarios nuevos nacen con rol `consulta`. El administrador les asigna su rol
 2. En **SQL Editor**, ejecuta los 4 archivos de `supabase/migrations/` **en orden**.
 3. En **Authentication → Users**, crea tu usuario. Después, en **SQL Editor**:
    ```sql
-   update perfiles set rol = 'admin', nombre = 'Tu nombre' where id = (select id from auth.users where email = 'tu@correo');
+   update perfiles set rol = 'admin', activo = true, nombre = 'Tu nombre' where id = (select id from auth.users where email = 'tu@correo');
    ```
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 43 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 44 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 
