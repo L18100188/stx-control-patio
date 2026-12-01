@@ -7,6 +7,7 @@ Sistema de control de entradas y salidas de cajas, tractocamiones, vehículos pa
 ## Estructura
 
 ```
+app/            App Flutter (Android para caseta + web para despachador)
 supabase/
   migrations/   SQL de la base de datos (aplicar en orden)
   tests/        Pruebas del modelo de datos
@@ -19,8 +20,11 @@ docs/
 | Etapa | Estado |
 |---|---|
 | Modelo de datos, SQL, RLS y funciones | ✅ Listo y probado |
-| Proyecto Supabase | Pendiente |
-| App de caseta (Flutter) | Pendiente |
+| Proyecto Supabase | ✅ Creado y con la base cargada |
+| App Flutter: inicio de sesión, menú por rol, resumen del patio | ✅ Base lista |
+| App de caseta: registro de entradas/salidas e inspecciones | Pendiente |
 | Panel web | Pendiente |
 
-Ver [docs/modelo-de-datos.md](docs/modelo-de-datos.md).
+- [Modelo de datos](docs/modelo-de-datos.md)
+- [Instalación del entorno](docs/instalacion-entorno.md)
+- [Cómo correr la app](app/README.md)

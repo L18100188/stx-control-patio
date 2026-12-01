@@ -1,0 +1,128 @@
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../models/perfil.dart';
+import '../widgets/resumen_patio.dart';
+
+class HomeScreen extends StatelessWidget {
+  final Perfil perfil;
+
+  const HomeScreen({super.key, required this.perfil});
+
+  @override
+  Widget build(BuildContext context) {
+    final opciones = <_Opcion>[
+      if (perfil.puedeOperar) ...const [
+        _Opcion('Entrada de unidad', Icons.login, 'Caja, trompo y sellos'),
+        _Opcion('Salida de unidad', Icons.logout, 'Caja, trompo y sellos'),
+        _Opcion('Personal', Icons.badge_outlined, 'Entradas y salidas de empleados'),
+        _Opcion('Visitantes', Icons.engineering_outlined, 'Visitantes y mecánicos'),
+        _Opcion('Vehículo particular', Icons.directions_car_outlined, 'Conductor y acompañantes'),
+      ],
+      const _Opcion('Patio', Icons.grid_view, 'Unidades dentro y su estado'),
+      if (perfil.puedeSupervisar)
+        const _Opcion('Pendientes', Icons.warning_amber, 'Anomalías y conflictos'),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('STX Control de Patio'),
+        actions: [
+          IconButton(
+            tooltip: 'Cerrar sesión',
+            icon: const Icon(Icons.logout),
+            onPressed: () => _confirmarSalida(context),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text('Hola, ${perfil.nombre}', style: Theme.of(context).textTheme.titleLarge),
+                Text(perfil.rolTexto, style: Theme.of(context).textTheme.bodyMedium),
+                const SizedBox(height: 16),
+                const ResumenPatio(),
+                const SizedBox(height: 16),
+                LayoutBuilder(
+                  builder: (context, c) => GridView.count(
+                    crossAxisCount: c.maxWidth > 600 ? 3 : 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 1.25,
+                    children: [for (final o in opciones) _TarjetaOpcion(o)],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmarSalida(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Cerrar sesión?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Cerrar sesión')),
+        ],
+      ),
+    );
+    if (ok == true) await Supabase.instance.client.auth.signOut();
+  }
+}
+
+class _Opcion {
+  final String titulo;
+  final IconData icono;
+  final String descripcion;
+  const _Opcion(this.titulo, this.icono, this.descripcion);
+}
+
+class _TarjetaOpcion extends StatelessWidget {
+  final _Opcion opcion;
+  const _TarjetaOpcion(this.opcion);
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('${opcion.titulo}: próximamente'))),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(opcion.icono, size: 36, color: tema.colorScheme.primary),
+              const SizedBox(height: 8),
+              Text(opcion.titulo,
+                  textAlign: TextAlign.center,
+                  style: tema.textTheme.titleSmall,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 4),
+              Text(opcion.descripcion,
+                  textAlign: TextAlign.center,
+                  style: tema.textTheme.bodySmall,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
