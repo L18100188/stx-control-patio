@@ -3,21 +3,38 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/perfil.dart';
 import '../widgets/resumen_patio.dart';
+import 'movimiento_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   final Perfil perfil;
 
   const HomeScreen({super.key, required this.perfil});
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _version = 0; // cambia para recargar el resumen
+
+  Perfil get perfil => widget.perfil;
+
+  Future<void> _abrir(Widget pantalla) async {
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => pantalla));
+    if (mounted) setState(() => _version++);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final opciones = <_Opcion>[
-      if (perfil.puedeOperar) ...const [
-        _Opcion('Entrada de unidad', Icons.login, 'Caja, trompo y sellos'),
-        _Opcion('Salida de unidad', Icons.logout, 'Caja, trompo y sellos'),
-        _Opcion('Personal', Icons.badge_outlined, 'Entradas y salidas de empleados'),
-        _Opcion('Visitantes', Icons.engineering_outlined, 'Visitantes y mecánicos'),
-        _Opcion('Vehículo particular', Icons.directions_car_outlined, 'Conductor y acompañantes'),
+      if (perfil.puedeOperar) ...[
+        _Opcion('Entrada de unidad', Icons.login, 'Caja, trompo y sellos',
+            () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.entrada))),
+        _Opcion('Salida de unidad', Icons.logout, 'Caja, trompo y sellos',
+            () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.salida))),
+        const _Opcion('Personal', Icons.badge_outlined, 'Entradas y salidas de empleados'),
+        const _Opcion('Visitantes', Icons.engineering_outlined, 'Visitantes y mecánicos'),
+        const _Opcion('Vehículo particular', Icons.directions_car_outlined, 'Conductor y acompañantes'),
       ],
       const _Opcion('Patio', Icons.grid_view, 'Unidades dentro y su estado'),
       if (perfil.puedeSupervisar)
@@ -45,7 +62,7 @@ class HomeScreen extends StatelessWidget {
                 Text('Hola, ${perfil.nombre}', style: Theme.of(context).textTheme.titleLarge),
                 Text(perfil.rolTexto, style: Theme.of(context).textTheme.bodyMedium),
                 const SizedBox(height: 16),
-                const ResumenPatio(),
+                ResumenPatio(key: ValueKey(_version)),
                 const SizedBox(height: 16),
                 LayoutBuilder(
                   builder: (context, c) => GridView.count(
@@ -85,7 +102,8 @@ class _Opcion {
   final String titulo;
   final IconData icono;
   final String descripcion;
-  const _Opcion(this.titulo, this.icono, this.descripcion);
+  final VoidCallback? onTap; // null = próximamente
+  const _Opcion(this.titulo, this.icono, this.descripcion, [this.onTap]);
 }
 
 class _TarjetaOpcion extends StatelessWidget {
@@ -98,7 +116,7 @@ class _TarjetaOpcion extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => ScaffoldMessenger.of(context)
+        onTap: opcion.onTap ?? () => ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text('${opcion.titulo}: próximamente'))),
         child: Padding(
