@@ -261,6 +261,9 @@ class Repositorio {
   Future<void> autorizar(String movimientoId, String motivo) =>
       _db.rpc('autorizar_movimiento', params: {'p_movimiento': movimientoId, 'p_motivo': motivo});
 
+  Future<void> rechazar(String movimientoId, String motivo) =>
+      _db.rpc('rechazar_movimiento', params: {'p_movimiento': movimientoId, 'p_motivo': motivo});
+
   Future<String> resolverConflicto(String movimientoId, String accion, String motivo) async {
     final r = await _db.rpc('resolver_conflicto',
         params: {'p_movimiento': movimientoId, 'p_accion': accion, 'p_motivo': motivo});
@@ -302,7 +305,11 @@ class Repositorio {
 
 /// Mensaje entendible a partir de un error de Supabase.
 String mensajeDeError(Object e) {
-  if (e is PostgrestException) return e.message;
+  if (e is PostgrestException) {
+    if (e.message.contains('empleados_numero_uq')) return 'Ya existe un empleado con ese número.';
+    if (e.code == '23505') return 'Ese registro ya existe.';
+    return e.message;
+  }
   if (e is AuthException) return e.message;
   final texto = e.toString();
   if (texto.contains('SocketException') || texto.contains('Failed host lookup') ||

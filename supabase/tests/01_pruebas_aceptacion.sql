@@ -339,6 +339,44 @@ select pruebas.ok((registrar_movimiento(jsonb_build_object('id', '70000000-0000-
   'Reenvío devuelve el mismo folio sin duplicar');
 select pruebas.ok((select count(*) from correos_pendientes) = 0, 'Caseta no ve la cola de correos');
 
+
+-- ---------------------------------------------------------------------
+-- Rechazo de movimientos con anomalía
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', '80000000-0000-0000-0000-000000000001', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'EXT-1', 'condicion_caja', 'vacia', 'fecha_local', '2026-12-01T14:00:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja', 3))));
+select pruebas.falla($q$ select rechazar_movimiento('80000000-0000-0000-0000-000000000001', 'no') $q$,
+  'no tiene permiso', 'Caseta no puede rechazar');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.ok((rechazar_movimiento('80000000-0000-0000-0000-000000000001', 'Línea externa: daño en puertas')->>'estado') = 'rechazado',
+  'Despachador autorizado rechaza la entrada');
+select pruebas.ok(not exists (select 1 from v_unidades where numero = 'EXT-1') and intercambio_abierto('EXT-1') is null
+              and not exists (select 1 from v_pendientes where id = '80000000-0000-0000-0000-000000000001'),
+  'Entrada rechazada: la caja no entra, su intercambio se cancela y sale de pendientes');
+select pruebas.ok((select decision = 'rechazado' from autorizaciones where movimiento_id = '80000000-0000-0000-0000-000000000001'),
+  'El rechazo queda registrado con su motivo');
+
+-- Salida rechazada: C-600 sigue dentro y su intercambio se reabre
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', '80000000-0000-0000-0000-000000000002', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-600', 'condicion_caja', 'vacia', 'fecha_local', '2026-12-01T14:10:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))));
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', '80000000-0000-0000-0000-000000000003', 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-600', 'condicion_caja', 'vacia', 'fecha_local', '2026-12-01T14:20:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja', 5))));
+select pruebas.ok(intercambio_abierto('C-600') is null, 'La salida pendiente ocupa el intercambio');
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select rechazar_movimiento('80000000-0000-0000-0000-000000000003', 'No se libera: daño');
+select pruebas.ok((select ubicacion from v_unidades where numero = 'C-600') = 'patio'
+              and intercambio_abierto('C-600') is not null,
+  'Salida rechazada: la caja sigue en patio y su intercambio se reabre');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------

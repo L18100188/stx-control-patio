@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
@@ -28,7 +30,26 @@ class _PatioScreenState extends State<PatioScreen> {
   final _busqueda = TextEditingController();
   late Future<List<UnidadDentro>> _unidades = _repo.unidadesDentro();
   String _filtro = 'cajas';
+  bool _soloNumeros = false;
   DateTime _actualizado = DateTime.now();
+  Timer? _auto;
+
+  @override
+  void initState() {
+    super.initState();
+    // Se actualiza sola cada minuto
+    _auto = Timer.periodic(const Duration(minutes: 1), (_) => _recargar());
+  }
+
+  Future<void> _abrirDetalle(UnidadDentro u) async {
+    final cambio = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _DetalleUnidad(u: u, perfil: widget.perfil),
+    );
+    if (cambio == true) _recargar();
+  }
 
   void _recargar() => setState(() {
         _unidades = _repo.unidadesDentro();
@@ -37,6 +58,7 @@ class _PatioScreenState extends State<PatioScreen> {
 
   @override
   void dispose() {
+    _auto?.cancel();
     _busqueda.dispose();
     super.dispose();
   }
@@ -56,7 +78,14 @@ class _PatioScreenState extends State<PatioScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Patio'),
-        actions: [IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar)],
+        actions: [
+          IconButton(
+            tooltip: _soloNumeros ? 'Ver con detalle' : 'Ver solo números',
+            icon: Icon(_soloNumeros ? Icons.view_agenda_outlined : Icons.apps),
+            onPressed: () => setState(() => _soloNumeros = !_soloNumeros),
+          ),
+          IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar),
+        ],
       ),
       body: FutureBuilder<List<UnidadDentro>>(
         future: _unidades,
@@ -118,19 +147,16 @@ class _PatioScreenState extends State<PatioScreen> {
                 const SizedBox(height: 8),
                 if (lista.isEmpty)
                   const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Sin unidades'))),
-                for (final u in lista)
-                  _TarjetaUnidad(
-                    u: u,
-                    onTap: () async {
-                      final cambio = await showModalBottomSheet<bool>(
-                        context: context,
-                        isScrollControlled: true,
-                        useSafeArea: true,
-                        builder: (_) => _DetalleUnidad(u: u, perfil: widget.perfil),
-                      );
-                      if (cambio == true) _recargar();
-                    },
+                if (_soloNumeros) ...[
+                  const _Leyenda(),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [for (final u in lista) _ChipNumero(u: u, onTap: () => _abrirDetalle(u))],
                   ),
+                ] else
+                  for (final u in lista) _TarjetaUnidad(u: u, onTap: () => _abrirDetalle(u)),
               ],
             ),
           );
@@ -178,6 +204,57 @@ class _TarjetaUnidad extends StatelessWidget {
   }
 }
 
+/// Vista compacta: solo el número, con color según su estado.
+Color _colorUnidad(UnidadDentro u) {
+  if (u.situacion == 'retenida') return Colors.red;
+  if (u.ubicacion == 'taller') return Colors.purple;
+  if (u.tipo == 'tractocamion') return Colors.teal;
+  return u.condicion == 'cargada' ? Colors.blue : Colors.grey;
+}
+
+class _ChipNumero extends StatelessWidget {
+  final UnidadDentro u;
+  final VoidCallback onTap;
+  const _ChipNumero({required this.u, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _colorUnidad(u);
+    return Material(
+      color: color.withValues(alpha: 0.22),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: color)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Text(u.numero, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+        ),
+      ),
+    );
+  }
+}
+
+class _Leyenda extends StatelessWidget {
+  const _Leyenda();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(String t, Color c) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 12, height: 12, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3))),
+          const SizedBox(width: 4),
+          Text(t, style: const TextStyle(fontSize: 12)),
+        ]);
+    return Wrap(spacing: 12, runSpacing: 4, children: [
+      item('Cargada', Colors.blue),
+      item('Vacía', Colors.grey),
+      item('Tracto', Colors.teal),
+      item('Taller', Colors.purple),
+      item('Retenida', Colors.red),
+    ]);
+  }
+}
+
 class _Etiqueta extends StatelessWidget {
   final String texto;
   final Color color;
@@ -220,7 +297,7 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
       ),
     );
     final observaciones = obs.text.trim();
-    obs.dispose();
+    Future.delayed(const Duration(seconds: 1), obs.dispose);
     if (ok != true || !mounted) return;
     setState(() => _enviando = true);
     try {

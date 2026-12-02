@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/repositorio.dart';
@@ -16,8 +18,24 @@ class PendientesScreen extends StatefulWidget {
 class _PendientesScreenState extends State<PendientesScreen> {
   final _repo = Repositorio();
   late Future<List<Pendiente>> _lista = _repo.pendientes();
+  Timer? _auto;
 
-  void _recargar() => setState(() => _lista = _repo.pendientes());
+  @override
+  void initState() {
+    super.initState();
+    // Se actualiza sola cada 30 segundos
+    _auto = Timer.periodic(const Duration(seconds: 30), (_) => _recargar());
+  }
+
+  @override
+  void dispose() {
+    _auto?.cancel();
+    super.dispose();
+  }
+
+  void _recargar() => setState(() {
+        _lista = _repo.pendientes();
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -126,6 +144,12 @@ class _DetallePendienteState extends State<_DetallePendiente> {
     }
     final textos = {
       'autorizar': ('¿Autorizar y liberar?', 'La anomalía queda registrada y la unidad se libera.'),
+      'rechazar': (
+        widget.p.tipoMovimiento == 'entrada' ? '¿Rechazar la entrada?' : '¿Rechazar la salida?',
+        widget.p.tipoMovimiento == 'entrada'
+            ? 'La unidad NO entra a STX. El registro y la anomalía quedan en el historial.'
+            : 'La unidad NO sale y se queda en patio. El registro y la anomalía quedan en el historial.',
+      ),
       'aplicar': ('¿Aceptar el registro?', 'El movimiento se aplicará al estado del patio.'),
       'descartar': ('¿Descartar el registro?', 'Quedará en el historial como descartado y no cambia el patio.'),
     };
@@ -149,6 +173,11 @@ class _DetallePendienteState extends State<_DetallePendiente> {
       if (accion == 'autorizar') {
         await _repo.autorizar(widget.p.id, _motivo.text.trim());
         mensaje = 'Autorizado. La unidad quedó liberada.';
+      } else if (accion == 'rechazar') {
+        await _repo.rechazar(widget.p.id, _motivo.text.trim());
+        mensaje = widget.p.tipoMovimiento == 'entrada'
+            ? 'Entrada rechazada. La unidad no entra.'
+            : 'Salida rechazada. La unidad se queda en patio.';
       } else {
         final estado = await _repo.resolverConflicto(widget.p.id, accion, _motivo.text.trim());
         mensaje = switch (estado) {
@@ -249,12 +278,20 @@ class _DetallePendienteState extends State<_DetallePendiente> {
                 icon: const Icon(Icons.block),
                 label: const Text('Descartar'),
               ),
-            ] else
+            ] else ...[
               FilledButton.icon(
                 onPressed: _enviando ? null : () => _ejecutar('autorizar'),
                 icon: const Icon(Icons.verified_user),
                 label: const Text('Autorizar y liberar'),
               ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700, foregroundColor: Colors.white),
+                onPressed: _enviando ? null : () => _ejecutar('rechazar'),
+                icon: const Icon(Icons.do_not_disturb_on_outlined),
+                label: Text(p.tipoMovimiento == 'entrada' ? 'Rechazar entrada' : 'Rechazar salida'),
+              ),
+            ],
           ],
         ],
       ),

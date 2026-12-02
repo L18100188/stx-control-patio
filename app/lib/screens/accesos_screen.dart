@@ -37,7 +37,9 @@ class _AccesosScreenState extends State<AccesosScreen> {
     return (dentro, empleados);
   }
 
-  void _recargar() => setState(() => _datos = _cargar());
+  void _recargar() => setState(() {
+        _datos = _cargar();
+      });
 
   @override
   void dispose() {
@@ -147,9 +149,12 @@ class _AccesosScreenState extends State<AccesosScreen> {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
       }
     }
-    for (final c in [nombre, numero, depto]) {
-      c.dispose();
-    }
+    // Se liberan después de que termine la animación de cierre del diálogo
+    Future.delayed(const Duration(seconds: 1), () {
+      for (final c in [nombre, numero, depto]) {
+        c.dispose();
+      }
+    });
   }
 
   @override

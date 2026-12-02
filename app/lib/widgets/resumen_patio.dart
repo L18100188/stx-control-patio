@@ -31,7 +31,9 @@ class _ResumenPatioState extends State<ResumenPatio> {
                 IconButton(
                   tooltip: 'Actualizar',
                   icon: const Icon(Icons.refresh),
-                  onPressed: () => setState(() => _datos = _cargar()),
+                  onPressed: () => setState(() {
+                    _datos = _cargar();
+                  }),
                 ),
               ],
             );
