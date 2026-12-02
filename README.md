@@ -11,6 +11,7 @@ app/            App Flutter (Android para caseta + web para despachador)
 supabase/
   migrations/   SQL de la base de datos (aplicar en orden)
   tests/        Pruebas del modelo de datos
+  functions/    Función del servidor que genera PDF y envía correos
 docs/
   modelo-de-datos.md
 ```
@@ -28,3 +29,4 @@ docs/
 - [Modelo de datos](docs/modelo-de-datos.md)
 - [Instalación del entorno](docs/instalacion-entorno.md)
 - [Cómo correr la app](app/README.md)
+- [Correos automáticos y formatos PDF](docs/correos-y-formatos.md)

@@ -1,0 +1,75 @@
+# Correos automáticos y formatos PDF
+
+Cada **entrada o salida de caja** genera un correo con:
+- Asunto, por ejemplo: `[STX Patio] ENTRADA caja STXU-120455 · Cargada · Sin anomalías`
+- Datos: caja, tracto, condición, cliente, empresa, operador, sellos, anomalías (o **"Sin anomalías"**), estado, folio de intercambio y quién registró.
+- Adjuntos:
+  - **Check List CTPAT** (17 puntos) del movimiento.
+  - **Intercambio** con su folio. En la entrada solo trae el lado izquierdo; en la salida trae los dos lados.
+
+Los trompos no generan correo ni intercambio.
+
+El correo lo envía el **servidor** (función `enviar-correo` de Supabase), no el teléfono.
+
+---
+
+## Configuración (una sola vez)
+
+### 1. Contraseña de aplicación de Gmail
+En la cuenta de Gmail que envía:
+1. Entra a **https://myaccount.google.com/security** y activa la **Verificación en 2 pasos**. Conviene usar el teléfono del administrador, no el de un guardia.
+2. Entra a **https://myaccount.google.com/apppasswords**, crea una contraseña llamada `STX Patio` y copia las **16 letras**.
+
+> Si alguien cambia la contraseña normal de la cuenta, Google anula esta contraseña de aplicación y hay que crear otra.
+
+### 2. Guardar los secretos en Supabase
+**Edge Functions → Secrets → Add new secret**:
+
+| Name | Value |
+|---|---|
+| `GMAIL_USER` | la cuenta de Gmail que envía |
+| `GMAIL_APP_PASSWORD` | las 16 letras del paso 1 |
+
+### 3. Crear la función
+1. **Edge Functions → Deploy a new function → Via Editor**.
+2. Nombre: **`enviar-correo`**.
+3. Borra el código de ejemplo y pega todo el contenido de `supabase/functions/enviar-correo/index.ts`.
+4. **Deploy**.
+
+### 4. Activar el aviso automático (webhook)
+**Database → Webhooks → Create a new hook** (si lo pide, primero **Enable webhooks**):
+- **Name:** `correo_movimiento`
+- **Table:** `correos_pendientes`
+- **Events:** solo ✅ **Insert**
+- **Type:** **Supabase Edge Functions**
+- **Edge Function:** `enviar-correo` (método POST)
+- **Create webhook**
+
+### 5. Destinatarios
+En **SQL Editor**:
+```sql
+insert into correo_destinatarios (email) values ('correo@empresa.com');
+```
+Puedes agregar varios. Para dejar de enviar a alguno:
+```sql
+update correo_destinatarios set activo = false where email = 'correo@empresa.com';
+```
+
+---
+
+## Revisar que funciona
+
+Correos pendientes o con error (en **SQL Editor**):
+```sql
+select c.creado_en, c.enviado_en, c.intentos, c.ultimo_error, u.numero as caja
+from correos_pendientes c
+join movimientos m on m.id = c.movimiento_id
+left join unidades u on u.id = m.caja_id
+order by c.creado_en desc
+limit 20;
+```
+
+- `enviado_en` con fecha → se envió.
+- `ultimo_error` con texto → no se envió. Cada vez que llega un movimiento nuevo, se reintenta hasta 5 veces.
+
+Para forzar el envío de lo pendiente sin esperar al siguiente movimiento: **Edge Functions → enviar-correo → Test** (botón *Send request*). También se puede abrir la URL de la función agregando `?esperar=1` para ver el resultado.
