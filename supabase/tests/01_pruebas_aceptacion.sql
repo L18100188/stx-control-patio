@@ -377,6 +377,33 @@ select pruebas.ok((select ubicacion from v_unidades where numero = 'C-600') = 'p
   'Salida rechazada: la caja sigue en patio y su intercambio se reabre');
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 
+
+-- ---------------------------------------------------------------------
+-- Reportes
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((select count(*) from v_rep_movimientos) = 0 and (select count(*) from v_rep_accesos) = 0,
+  'Caseta no ve los reportes');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.ok((select count(*) from v_rep_movimientos) >= 10, 'Despachador ve el reporte de movimientos');
+select pruebas.ok((select sellos = 'S1 (íntegro)' from v_rep_movimientos
+                    where id = '40000000-0000-0000-0000-000000000001'), 'Movimientos muestra sellos');
+select pruebas.ok((select folio_intercambio is not null from v_rep_movimientos
+                    where id = '70000000-0000-0000-0000-000000000001'), 'Movimientos muestra el folio de intercambio');
+select pruebas.ok((select decision = 'rechazado' and decidio = 'Despachador autorizado' and anomalias = 1
+                     from v_rep_movimientos where id = '80000000-0000-0000-0000-000000000001'),
+  'Movimientos muestra anomalías y quién decidió');
+select pruebas.ok((select count(*) from v_rep_accesos where tipo = 'vehiculo_particular' and acompanantes = 'María, José') = 1,
+  'Accesos muestra acompañantes');
+select pruebas.ok((select entradas = 1 and not sigue_dentro and horas_dentro >= 0 from v_rep_asistencia where nombre = 'Ana Oficina'),
+  'Asistencia calcula entradas y horas por día');
+select pruebas.ok((select count(*) from v_rep_anomalias where decision = 'autorizado') >= 1
+              and (select count(*) from v_rep_anomalias where decision = 'rechazado') = 2,
+  'Anomalías con su decisión');
+select pruebas.ok((select punto from v_rep_anomalias where movimiento_id = '80000000-0000-0000-0000-000000000001') = 10,
+  'Anomalía de remolque numerada como en el formato (3 -> 10)');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
@@ -21,6 +22,13 @@ class StxApp extends StatelessWidget {
     return MaterialApp(
       title: 'STX Control de Patio',
       debugShowCheckedModeBanner: false,
+      locale: const Locale('es', 'MX'),
+      supportedLocales: const [Locale('es', 'MX'), Locale('es')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       theme: temaStx(Brightness.light),
       darkTheme: temaStx(Brightness.dark),
       home: Config.completa ? const AuthGate() : const _FaltaConfiguracion(),

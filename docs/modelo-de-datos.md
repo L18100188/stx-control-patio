@@ -11,6 +11,7 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20261202000005_caja_cargada_o_vacia.sql` | La caja solo puede ser cargada o vacía |
 | `20261202000006_ctpat_intercambio_firmas_correo.sql` | Formato CTPAT 17 puntos, intercambio con folio, firmas y cola de correos |
 | `20261203000007_rechazar_movimiento.sql` | Rechazar entradas o salidas con anomalía |
+| `20261203000008_reportes.sql` | Vistas de reportes: movimientos, accesos, asistencia y anomalías |
 
 ## Decisiones de arquitectura
 
@@ -89,7 +90,7 @@ Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El 
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 65 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 74 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 

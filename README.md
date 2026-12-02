@@ -26,6 +26,7 @@ docs/
 | Entradas/salidas de cajas y trompos con CTPAT, intercambio y firmas | ✅ |
 | Correo automático con PDF (CTPAT e Intercambio) | ✅ |
 | Pendientes, Personal, Visitantes, Vehículo particular y Patio | ✅ |
+| Reportes con Excel (movimientos, accesos, asistencia, anomalías) | ✅ |
 | Panel web | Pendiente |
 
 - [Modelo de datos](docs/modelo-de-datos.md)

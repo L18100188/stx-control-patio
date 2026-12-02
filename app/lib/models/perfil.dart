@@ -25,6 +25,7 @@ class Perfil {
 
   bool get puedeOperar => rol == Rol.admin || rol == Rol.despachador || rol == Rol.caseta;
   bool get puedeSupervisar => rol == Rol.admin || rol == Rol.despachador;
+  bool get puedeVerReportes => rol != Rol.caseta;
   bool get autorizaAnomalias => rol == Rol.admin || (rol == Rol.despachador && puedeAutorizar);
 
   String get rolTexto => switch (rol) {
