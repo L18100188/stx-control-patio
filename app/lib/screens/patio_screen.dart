@@ -1,0 +1,332 @@
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
+import '../data/repositorio.dart';
+import '../models/perfil.dart';
+import '../util.dart';
+
+/// Inventario en vivo: cajas y tractocamiones dentro de STX.
+class PatioScreen extends StatefulWidget {
+  final Perfil perfil;
+  const PatioScreen({super.key, required this.perfil});
+
+  @override
+  State<PatioScreen> createState() => _PatioScreenState();
+}
+
+const _filtros = {
+  'cajas': 'Cajas',
+  'cargadas': 'Cargadas',
+  'vacias': 'Vacías',
+  'tractos': 'Tractos',
+  'taller': 'Taller',
+  'retenidas': 'Retenidas',
+};
+
+class _PatioScreenState extends State<PatioScreen> {
+  final _repo = Repositorio();
+  final _busqueda = TextEditingController();
+  late Future<List<UnidadDentro>> _unidades = _repo.unidadesDentro();
+  String _filtro = 'cajas';
+  DateTime _actualizado = DateTime.now();
+
+  void _recargar() => setState(() {
+        _unidades = _repo.unidadesDentro();
+        _actualizado = DateTime.now();
+      });
+
+  @override
+  void dispose() {
+    _busqueda.dispose();
+    super.dispose();
+  }
+
+  bool _pasaFiltro(UnidadDentro u) => switch (_filtro) {
+        'cajas' => u.tipo == 'caja',
+        'cargadas' => u.tipo == 'caja' && u.condicion == 'cargada',
+        'vacias' => u.tipo == 'caja' && u.condicion == 'vacia',
+        'tractos' => u.tipo == 'tractocamion',
+        'taller' => u.ubicacion == 'taller',
+        'retenidas' => u.situacion == 'retenida',
+        _ => true,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Patio'),
+        actions: [IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar)],
+      ),
+      body: FutureBuilder<List<UnidadDentro>>(
+        future: _unidades,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snap.hasError) {
+            return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(mensajeDeError(snap.error!))));
+          }
+          final todas = snap.data!;
+          final q = _busqueda.text.trim().toLowerCase();
+          final lista = todas
+              .where(_pasaFiltro)
+              .where((u) => q.isEmpty ||
+                  u.numero.toLowerCase().contains(q) ||
+                  (u.cliente ?? '').toLowerCase().contains(q) ||
+                  (u.empresa ?? '').toLowerCase().contains(q))
+              .toList()
+            ..sort((a, b) => (a.fechaIngreso ?? DateTime(2100)).compareTo(b.fechaIngreso ?? DateTime(2100)));
+
+          int cuenta(String f) {
+            final antes = _filtro;
+            _filtro = f;
+            final n = todas.where(_pasaFiltro).length;
+            _filtro = antes;
+            return n;
+          }
+
+          return RefreshIndicator(
+            onRefresh: () async => _recargar(),
+            child: ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                TextField(
+                  controller: _busqueda,
+                  decoration: const InputDecoration(
+                    labelText: 'Buscar por número, cliente o empresa',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final e in _filtros.entries)
+                      ChoiceChip(
+                        label: Text('${e.value} (${cuenta(e.key)})'),
+                        selected: _filtro == e.key,
+                        onSelected: (_) => setState(() => _filtro = e.key),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text('Actualizado ${hora(_actualizado)} · ordenadas por más tiempo en patio',
+                    style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 8),
+                if (lista.isEmpty)
+                  const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Sin unidades'))),
+                for (final u in lista)
+                  _TarjetaUnidad(
+                    u: u,
+                    onTap: () async {
+                      final cambio = await showModalBottomSheet<bool>(
+                        context: context,
+                        isScrollControlled: true,
+                        useSafeArea: true,
+                        builder: (_) => _DetalleUnidad(u: u, perfil: widget.perfil),
+                      );
+                      if (cambio == true) _recargar();
+                    },
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TarjetaUnidad extends StatelessWidget {
+  final UnidadDentro u;
+  final VoidCallback onTap;
+  const _TarjetaUnidad({required this.u, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final esCaja = u.tipo == 'caja';
+    final retenida = u.situacion == 'retenida';
+    return Card(
+      shape: retenida
+          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Colors.red))
+          : null,
+      child: ListTile(
+        onTap: onTap,
+        leading: Icon(esCaja ? Icons.inventory_2_outlined : Icons.local_shipping_outlined, size: 30),
+        title: Row(
+          children: [
+            Flexible(child: Text(u.numero, style: const TextStyle(fontWeight: FontWeight.bold))),
+            const SizedBox(width: 8),
+            if (esCaja && u.condicion != null)
+              _Etiqueta(u.condicion == 'cargada' ? 'Cargada' : 'Vacía',
+                  u.condicion == 'cargada' ? Colors.blue : Colors.grey),
+            if (u.ubicacion == 'taller') const _Etiqueta('Taller', Colors.purple),
+            if (retenida) const _Etiqueta('Retenida', Colors.red),
+          ],
+        ),
+        subtitle: Text([
+          if (u.cliente != null) u.cliente!,
+          if (u.empresa != null) u.empresa!,
+          if (u.fechaIngreso != null) 'Entró ${fechaHora(u.fechaIngreso!)} · ${duracionDesde(u.fechaIngreso!)} en patio',
+        ].join('\n')),
+        trailing: const Icon(Icons.chevron_right),
+      ),
+    );
+  }
+}
+
+class _Etiqueta extends StatelessWidget {
+  final String texto;
+  final Color color;
+  const _Etiqueta(this.texto, this.color);
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(right: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(6)),
+        child: Text(texto, style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.bold)),
+      );
+}
+
+class _DetalleUnidad extends StatefulWidget {
+  final UnidadDentro u;
+  final Perfil perfil;
+  const _DetalleUnidad({required this.u, required this.perfil});
+
+  @override
+  State<_DetalleUnidad> createState() => _DetalleUnidadState();
+}
+
+class _DetalleUnidadState extends State<_DetalleUnidad> {
+  final _repo = Repositorio();
+  late final _intercambio = widget.u.tipo == 'caja' ? _repo.intercambioAbierto(widget.u.numero) : null;
+  bool _enviando = false;
+
+  Future<void> _cambio(Map<String, dynamic> datos, String pregunta, String exito) async {
+    final obs = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(pregunta),
+        content: TextField(controller: obs, decoration: const InputDecoration(labelText: 'Observaciones (opcional)')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Confirmar')),
+        ],
+      ),
+    );
+    final observaciones = obs.text.trim();
+    obs.dispose();
+    if (ok != true || !mounted) return;
+    setState(() => _enviando = true);
+    try {
+      final r = await _repo.registrarCambio({
+        'id': const Uuid().v4(),
+        'unidad_id': widget.u.id,
+        'fecha_local': DateTime.now().toUtc().toIso8601String(),
+        if (observaciones.isNotEmpty) 'observaciones': observaciones,
+        ...datos,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(r.estado == 'conflicto' ? 'Guardado con conflicto: ${r.motivoConflicto}' : exito),
+      ));
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.u;
+    final tema = Theme.of(context);
+    final p = widget.perfil;
+
+    Widget dato(String k, String? v) => v == null
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 130, child: Text(k, style: tema.textTheme.bodySmall)),
+              Expanded(child: Text(v, style: const TextStyle(fontWeight: FontWeight.w600))),
+            ]),
+          );
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('${u.tipo == 'caja' ? 'Caja' : 'Tractocamión'} ${u.numero}', style: tema.textTheme.titleLarge),
+          const SizedBox(height: 12),
+          dato('Ubicación', u.ubicacion == 'taller' ? 'Taller' : 'Patio'),
+          dato('Condición', u.condicion == null ? null : (u.condicion == 'cargada' ? 'Cargada' : 'Vacía')),
+          dato('Situación', switch (u.situacion) {
+            'retenida' => 'Retenida',
+            'en_operacion' => 'En operación',
+            _ => 'Disponible',
+          }),
+          dato('Cliente', u.cliente),
+          dato('Empresa', u.empresa),
+          dato('Entró', u.fechaIngreso == null ? null : fechaHora(u.fechaIngreso!)),
+          dato('Tiempo en patio', u.fechaIngreso == null ? null : duracionDesde(u.fechaIngreso!)),
+          dato('Último registro', u.registradoPor),
+          if (_intercambio != null)
+            FutureBuilder(
+              future: _intercambio,
+              builder: (context, snap) => dato(
+                'Intercambio',
+                snap.connectionState != ConnectionState.done
+                    ? '…'
+                    : snap.data == null
+                        ? 'Sin intercambio abierto'
+                        : 'Folio ${snap.data!.folio} (abierto)',
+              ),
+            ),
+          const SizedBox(height: 16),
+          if (p.puedeOperar)
+            OutlinedButton.icon(
+              onPressed: _enviando
+                  ? null
+                  : () => u.ubicacion == 'taller'
+                      ? _cambio({'tipo': 'cambio_ubicacion', 'ubicacion_destino': 'patio'},
+                          '¿Regresar ${u.numero} al patio?', 'Regresó al patio')
+                      : _cambio({'tipo': 'cambio_ubicacion', 'ubicacion_destino': 'taller'},
+                          '¿Enviar ${u.numero} a taller?', 'Enviada a taller'),
+              icon: Icon(u.ubicacion == 'taller' ? Icons.u_turn_left : Icons.build_outlined),
+              label: Text(u.ubicacion == 'taller' ? 'Regresar al patio' : 'Enviar a taller'),
+            ),
+          if (p.puedeSupervisar) ...[
+            const SizedBox(height: 8),
+            u.situacion == 'retenida'
+                ? FilledButton.icon(
+                    onPressed: _enviando
+                        ? null
+                        : () => _cambio({'tipo': 'actualizacion', 'situacion': 'disponible'},
+                            '¿Liberar ${u.numero}?', 'Unidad liberada'),
+                    icon: const Icon(Icons.lock_open),
+                    label: const Text('Liberar'),
+                  )
+                : OutlinedButton.icon(
+                    onPressed: _enviando
+                        ? null
+                        : () => _cambio({'tipo': 'actualizacion', 'situacion': 'retenida'},
+                            '¿Retener ${u.numero}?', 'Unidad retenida'),
+                    icon: const Icon(Icons.lock_outline),
+                    label: const Text('Retener'),
+                  ),
+          ],
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+}

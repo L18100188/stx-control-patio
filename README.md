@@ -23,7 +23,9 @@ docs/
 | Modelo de datos, SQL, RLS y funciones | ✅ Listo y probado |
 | Proyecto Supabase | ✅ Creado y con la base cargada |
 | App Flutter: inicio de sesión, menú por rol, resumen del patio | ✅ Base lista |
-| App de caseta: registro de entradas/salidas e inspecciones | Pendiente |
+| Entradas/salidas de cajas y trompos con CTPAT, intercambio y firmas | ✅ |
+| Correo automático con PDF (CTPAT e Intercambio) | ✅ |
+| Pendientes, Personal, Visitantes, Vehículo particular y Patio | ✅ |
 | Panel web | Pendiente |
 
 - [Modelo de datos](docs/modelo-de-datos.md)

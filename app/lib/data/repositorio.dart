@@ -39,16 +39,22 @@ class UnidadDentro {
   final String? condicion;
   final String? cliente;
   final String ubicacion;
+  final String situacion; // disponible | en_operacion | retenida
+  final String? empresa;
   final DateTime? fechaIngreso;
+  final String? registradoPor;
 
   const UnidadDentro({
     required this.id,
     required this.tipo,
     required this.numero,
     required this.ubicacion,
+    this.situacion = 'disponible',
     this.condicion,
     this.cliente,
+    this.empresa,
     this.fechaIngreso,
+    this.registradoPor,
   });
 
   factory UnidadDentro.desdeMapa(Map<String, dynamic> m) => UnidadDentro(
@@ -58,8 +64,104 @@ class UnidadDentro {
         ubicacion: m['ubicacion'] as String,
         condicion: m['condicion'] as String?,
         cliente: m['cliente'] as String?,
+        empresa: m['empresa'] as String?,
+        situacion: m['situacion'] as String? ?? 'disponible',
+        registradoPor: m['registrado_por'] as String?,
         fechaIngreso: m['fecha_ingreso'] == null ? null : DateTime.parse(m['fecha_ingreso'] as String),
       );
+}
+
+/// Movimiento que requiere atención del despachador (vista v_pendientes).
+class Pendiente {
+  final String id;
+  final String estado; // pendiente_autorizacion | conflicto
+  final String tipoMovimiento;
+  final String? tipoOperacion;
+  final String? caja;
+  final String? tractocamion;
+  final String? motivoConflicto;
+  final DateTime fecha;
+  final String? registradoPor;
+  final bool tieneAnomalia;
+
+  const Pendiente({
+    required this.id,
+    required this.estado,
+    required this.tipoMovimiento,
+    required this.fecha,
+    required this.tieneAnomalia,
+    this.tipoOperacion,
+    this.caja,
+    this.tractocamion,
+    this.motivoConflicto,
+    this.registradoPor,
+  });
+
+  factory Pendiente.desdeMapa(Map<String, dynamic> m) => Pendiente(
+        id: m['id'] as String,
+        estado: m['estado'] as String,
+        tipoMovimiento: m['tipo_movimiento'] as String,
+        tipoOperacion: m['tipo_operacion'] as String?,
+        caja: m['caja'] as String?,
+        tractocamion: m['tractocamion'] as String?,
+        motivoConflicto: m['motivo_conflicto'] as String?,
+        fecha: DateTime.parse(m['fecha_local'] as String),
+        registradoPor: m['registrado_por'] as String?,
+        tieneAnomalia: m['tiene_anomalia'] as bool? ?? false,
+      );
+
+  String get unidades => [if (caja != null) 'Caja $caja', if (tractocamion != null) 'Tracto $tractocamion'].join(' · ');
+}
+
+/// Punto de inspección con anomalía.
+class AnomaliaPunto {
+  final String elemento;
+  final int orden;
+  final String descripcion;
+  final String? observaciones;
+  const AnomaliaPunto(this.elemento, this.orden, this.descripcion, this.observaciones);
+}
+
+/// Persona o vehículo particular dentro de STX (vista v_personas_dentro).
+class PersonaDentro {
+  final String entradaId;
+  final String tipo; // empleado | visitante | vehiculo_particular
+  final String nombre;
+  final String? empresa;
+  final List<String> acompanantes;
+  final DateTime horaEntrada;
+  final String? empleadoId;
+
+  const PersonaDentro({
+    required this.entradaId,
+    required this.tipo,
+    required this.nombre,
+    required this.horaEntrada,
+    this.empresa,
+    this.acompanantes = const [],
+    this.empleadoId,
+  });
+
+  factory PersonaDentro.desdeMapa(Map<String, dynamic> m) => PersonaDentro(
+        entradaId: m['entrada_id'] as String,
+        tipo: m['tipo'] as String,
+        nombre: m['nombre'] as String? ?? '',
+        empresa: m['empresa'] as String?,
+        acompanantes: ((m['acompanantes'] as List?) ?? const []).cast<String>(),
+        horaEntrada: DateTime.parse(m['hora_entrada'] as String),
+        empleadoId: m['empleado_id'] as String?,
+      );
+}
+
+class Empleado {
+  final String id;
+  final String nombre;
+  final String? numero;
+  final String? departamento;
+  const Empleado(this.id, this.nombre, this.numero, this.departamento);
+
+  factory Empleado.desdeMapa(Map<String, dynamic> m) => Empleado(
+      m['id'] as String, m['nombre'] as String, m['numero_empleado'] as String?, m['departamento'] as String?);
 }
 
 /// Resultado devuelto por las funciones del servidor.
@@ -130,6 +232,66 @@ class Repositorio {
       folio: (m['folio'] as num).toInt(),
       entrada: m['datos_entrada'] == null ? null : Map<String, dynamic>.from(m['datos_entrada'] as Map),
     );
+  }
+
+  // --------------------------------------------------------------- Pendientes
+  Future<List<Pendiente>> pendientes() async {
+    final filas = await _db.from('v_pendientes').select().order('fecha_local');
+    return filas.map(Pendiente.desdeMapa).toList();
+  }
+
+  Future<List<AnomaliaPunto>> anomaliasDe(String movimientoId) async {
+    final filas = await _db
+        .from('inspecciones')
+        .select('elemento, inspeccion_puntos(resultado, observaciones, plantilla_puntos(orden, descripcion))')
+        .eq('movimiento_id', movimientoId);
+    final lista = <AnomaliaPunto>[];
+    for (final i in filas) {
+      for (final p in (i['inspeccion_puntos'] as List).cast<Map<String, dynamic>>()) {
+        if (p['resultado'] != 'anomalia') continue;
+        final pp = p['plantilla_puntos'] as Map<String, dynamic>;
+        lista.add(AnomaliaPunto(i['elemento'] as String, pp['orden'] as int, pp['descripcion'] as String,
+            p['observaciones'] as String?));
+      }
+    }
+    lista.sort((a, b) => a.elemento == b.elemento ? a.orden.compareTo(b.orden) : b.elemento.compareTo(a.elemento));
+    return lista;
+  }
+
+  Future<void> autorizar(String movimientoId, String motivo) =>
+      _db.rpc('autorizar_movimiento', params: {'p_movimiento': movimientoId, 'p_motivo': motivo});
+
+  Future<String> resolverConflicto(String movimientoId, String accion, String motivo) async {
+    final r = await _db.rpc('resolver_conflicto',
+        params: {'p_movimiento': movimientoId, 'p_accion': accion, 'p_motivo': motivo});
+    return (r as Map)['estado'] as String;
+  }
+
+  // --------------------------------------------------------------- Accesos
+  Future<List<PersonaDentro>> personasDentro() async {
+    final filas = await _db.from('v_personas_dentro').select().order('hora_entrada', ascending: false);
+    return filas.map(PersonaDentro.desdeMapa).toList();
+  }
+
+  Future<List<Empleado>> empleados() async {
+    final filas = await _db.from('empleados').select().eq('activo', true).order('nombre');
+    return filas.map(Empleado.desdeMapa).toList();
+  }
+
+  Future<void> agregarEmpleado(String nombre, {String? numero, String? departamento}) =>
+      _db.from('empleados').insert({
+        'nombre': nombre.trim(),
+        if (numero != null && numero.trim().isNotEmpty) 'numero_empleado': numero.trim(),
+        if (departamento != null && departamento.trim().isNotEmpty) 'departamento': departamento.trim(),
+      });
+
+  Future<void> registrarAcceso(Map<String, dynamic> payload) =>
+      _db.rpc('registrar_acceso', params: {'p': payload});
+
+  // --------------------------------------------------------------- Patio
+  Future<ResultadoRegistro> registrarCambio(Map<String, dynamic> payload) async {
+    final r = await _db.rpc('registrar_cambio', params: {'p': payload});
+    return ResultadoRegistro.desdeMapa(Map<String, dynamic>.from(r as Map));
   }
 
   Future<ResultadoRegistro> registrarMovimiento(Map<String, dynamic> payload) async {

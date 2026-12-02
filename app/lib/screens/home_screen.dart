@@ -3,7 +3,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/perfil.dart';
 import '../widgets/resumen_patio.dart';
+import 'accesos_screen.dart';
 import 'movimiento_screen.dart';
+import 'patio_screen.dart';
+import 'pendientes_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final Perfil perfil;
@@ -32,13 +35,17 @@ class _HomeScreenState extends State<HomeScreen> {
             () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.entrada))),
         _Opcion('Salida de unidad', Icons.logout, 'Caja, trompo y sellos',
             () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.salida))),
-        const _Opcion('Personal', Icons.badge_outlined, 'Entradas y salidas de empleados'),
-        const _Opcion('Visitantes', Icons.engineering_outlined, 'Visitantes y mecánicos'),
-        const _Opcion('Vehículo particular', Icons.directions_car_outlined, 'Conductor y acompañantes'),
+        _Opcion('Personal', Icons.badge_outlined, 'Entradas y salidas de empleados',
+            () => _abrir(AccesosScreen(tipo: TipoAcceso.empleado, perfil: perfil))),
+        _Opcion('Visitantes', Icons.engineering_outlined, 'Visitantes y mecánicos',
+            () => _abrir(AccesosScreen(tipo: TipoAcceso.visitante, perfil: perfil))),
+        _Opcion('Vehículo particular', Icons.directions_car_outlined, 'Conductor y acompañantes',
+            () => _abrir(AccesosScreen(tipo: TipoAcceso.vehiculo, perfil: perfil))),
       ],
-      const _Opcion('Patio', Icons.grid_view, 'Unidades dentro y su estado'),
-      if (perfil.puedeSupervisar)
-        const _Opcion('Pendientes', Icons.warning_amber, 'Anomalías y conflictos'),
+      _Opcion('Patio', Icons.grid_view, 'Unidades dentro y su estado', () => _abrir(PatioScreen(perfil: perfil))),
+      if (perfil.puedeOperar || perfil.puedeSupervisar)
+        _Opcion('Pendientes', Icons.warning_amber, 'Anomalías y conflictos',
+            () => _abrir(PendientesScreen(perfil: perfil))),
     ];
 
     return Scaffold(
