@@ -44,7 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
             () => _abrir(AccesosScreen(tipo: TipoAcceso.vehiculo, perfil: perfil))),
       ],
       _Opcion('Patio', Icons.grid_view, 'Unidades dentro y su estado', () => _abrir(PatioScreen(perfil: perfil))),
-      if (perfil.puedeOperar || perfil.puedeSupervisar)
+      if (perfil.puedeSupervisar)
         _Opcion('Pendientes', Icons.warning_amber, 'Anomalías y conflictos',
             () => _abrir(PendientesScreen(perfil: perfil))),
       if (perfil.puedeVerReportes)

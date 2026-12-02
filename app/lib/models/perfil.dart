@@ -23,7 +23,8 @@ class Perfil {
         activo: m['activo'] as bool? ?? false,
       );
 
-  bool get puedeOperar => rol == Rol.admin || rol == Rol.despachador || rol == Rol.caseta;
+  /// Registrar entradas y salidas: administrador y guardia.
+  bool get puedeOperar => rol == Rol.admin || rol == Rol.caseta;
   bool get puedeSupervisar => rol == Rol.admin || rol == Rol.despachador;
   bool get puedeVerReportes => rol != Rol.caseta;
   bool get autorizaAnomalias => rol == Rol.admin || (rol == Rol.despachador && puedeAutorizar);
@@ -31,7 +32,7 @@ class Perfil {
   String get rolTexto => switch (rol) {
         Rol.admin => 'Administrador',
         Rol.despachador => 'Despachador',
-        Rol.caseta => 'Caseta',
+        Rol.caseta => 'Guardia',
         Rol.consulta => 'Consulta',
       };
 }

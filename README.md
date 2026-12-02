@@ -33,3 +33,4 @@ docs/
 - [Instalación del entorno](docs/instalacion-entorno.md)
 - [Cómo correr la app](app/README.md)
 - [Correos automáticos y formatos PDF](docs/correos-y-formatos.md)
+- [Usuarios y roles](docs/usuarios.md)

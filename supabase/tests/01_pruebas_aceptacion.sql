@@ -404,6 +404,28 @@ select pruebas.ok((select punto from v_rep_anomalias where movimiento_id = '8000
   'Anomalía de remolque numerada como en el formato (3 -> 10)');
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 
+
+-- ---------------------------------------------------------------------
+-- Roles: el despachador no registra entradas/salidas
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla($q$ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', 'T-D1', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion')))) $q$,
+  'no tiene permiso', 'Despachador no registra entradas');
+select pruebas.falla($q$ select registrar_acceso(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'visitante',
+  'sentido', 'entrada', 'nombre', 'X', 'empresa', 'Y', 'verificado', true)) $q$,
+  'no tiene permiso', 'Despachador no registra accesos');
+select pruebas.falla($q$ select registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'cambio_ubicacion',
+  'unidad_id', (select id from unidades where numero = 'C-600'), 'ubicacion_destino', 'taller')) $q$,
+  'no tiene permiso', 'Despachador no mueve unidades a taller');
+select pruebas.ok((registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'actualizacion',
+  'unidad_id', (select id from unidades where numero = 'C-600'), 'situacion', 'retenida',
+  'fecha_local', '2026-12-01T15:00:00-06'))->>'estado') = 'confirmado',
+  'Despachador puede retener una unidad');
+select pruebas.ok((select situacion from v_unidades where numero = 'C-600') = 'retenida', 'La unidad queda retenida');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------
