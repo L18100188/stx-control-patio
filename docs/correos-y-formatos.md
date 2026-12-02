@@ -11,6 +11,8 @@ Los trompos llevan solo el Check List CTPAT (puntos 1 a 7); no generan intercamb
 
 El correo lo envía el **servidor** (función `enviar-correo` de Supabase), no el teléfono.
 
+**Espacio:** los PDF no se guardan; solo viajan en el correo. Las imágenes de las firmas se borran de Supabase en cuanto ya no hacen falta: al enviarse el correo, o, en las entradas de caja, al enviarse el correo de salida. Se conservan solo los datos (quién firmó, cuándo y la inspección). **El correo es la copia oficial de los PDF: no lo borres.**
+
 ---
 
 ## Configuración (una sola vez)

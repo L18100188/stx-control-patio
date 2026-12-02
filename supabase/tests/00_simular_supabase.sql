@@ -2,6 +2,7 @@
 -- PostgreSQL local. NO se ejecuta en Supabase (allá ya existe todo esto).
 do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
+do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;
 create schema auth;
 grant usage on schema auth to authenticated, anon;
 create table auth.users (

@@ -548,6 +548,7 @@ async function cargarMovimiento(db: SupabaseClient, id: string): Promise<DatosMo
   const numero = (x: unknown) => (x as { numero?: string } | null)?.numero ?? null;
 
   const firmasPng: Firma[] = await Promise.all((firmas.data ?? []).map(async (f) => {
+    if (!f.ruta_storage) return { firmante: f.firmante, nombre: f.nombre, png: null }; // imagen ya borrada
     const { data } = await db.storage.from('evidencias').download(f.ruta_storage);
     return { firmante: f.firmante, nombre: f.nombre, png: data ? new Uint8Array(await data.arrayBuffer()) : null };
   }));
@@ -645,7 +646,24 @@ async function procesar(): Promise<Json> {
       await db.from('correos_pendientes').update({ intentos: item.intentos + 1, ultimo_error: msg.slice(0, 1000) }).eq('id', item.id);
     }
   }
-  return { enviados, pendientes_revisados: cola?.length ?? 0, errores };
+  const firmasBorradas = await borrarFirmasUsadas(db).catch((e) => {
+    errores.push(`Limpieza de firmas: ${e instanceof Error ? e.message : e}`);
+    return 0;
+  });
+  return { enviados, pendientes_revisados: cola?.length ?? 0, firmas_borradas: firmasBorradas, errores };
+}
+
+/** Borra de Storage las imágenes de firmas que ya no se usarán en ningún PDF. */
+async function borrarFirmasUsadas(db: SupabaseClient): Promise<number> {
+  const { data, error } = await db.rpc('firmas_por_borrar', { p_limite: 200 });
+  if (error) throw new Error(error.message);
+  const firmas = (data ?? []) as { id: string; ruta_storage: string }[];
+  if (!firmas.length) return 0;
+  const { error: e2 } = await db.storage.from('evidencias').remove(firmas.map((f) => f.ruta_storage));
+  if (e2) throw new Error(e2.message);
+  const { error: e3 } = await db.rpc('marcar_firmas_borradas', { p_ids: firmas.map((f) => f.id) });
+  if (e3) throw new Error(e3.message);
+  return firmas.length;
 }
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;

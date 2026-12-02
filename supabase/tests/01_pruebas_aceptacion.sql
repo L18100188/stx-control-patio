@@ -427,6 +427,27 @@ select pruebas.ok((registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 
 select pruebas.ok((select situacion from v_unidades where numero = 'C-600') = 'retenida', 'La unidad queda retenida');
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 
+
+-- ---------------------------------------------------------------------
+-- Borrado de imágenes de firmas
+-- ---------------------------------------------------------------------
+reset role;
+update correos_pendientes set enviado_en = now();  -- simula que ya se enviaron
+select pruebas.ok(exists (select 1 from firmas_por_borrar() b join firmas f on f.id = b.id
+                           where f.movimiento_id = '70000000-0000-0000-0000-000000000001'),
+  'Firmas de una entrada cuyo intercambio ya cerró se pueden borrar');
+select pruebas.ok(not exists (select 1 from firmas_por_borrar() b join firmas f on f.id = b.id
+                               where f.movimiento_id = '80000000-0000-0000-0000-000000000002'),
+  'Firmas de una caja que sigue en patio se conservan');
+select marcar_firmas_borradas(array(select id from firmas_por_borrar()));
+select pruebas.ok((select count(*) from firmas where ruta_storage is null and imagen_borrada_en is not null) > 0
+              and (select count(*) from firmas where movimiento_id = '70000000-0000-0000-0000-000000000001' and nombre is not null) = 2,
+  'Se borra la imagen pero se conserva quién firmó');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select pruebas.falla($q$ select * from firmas_por_borrar() $q$, 'permission denied', 'La app no puede usar la limpieza de firmas');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------
