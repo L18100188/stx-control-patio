@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Elemento de un catálogo (cliente, empresa, operador).
@@ -65,13 +67,15 @@ class ResultadoRegistro {
   final String estado; // confirmado | pendiente_autorizacion | conflicto
   final String? motivoConflicto;
   final bool duplicado;
+  final int? folioIntercambio;
 
-  const ResultadoRegistro(this.estado, this.motivoConflicto, this.duplicado);
+  const ResultadoRegistro(this.estado, this.motivoConflicto, this.duplicado, this.folioIntercambio);
 
   factory ResultadoRegistro.desdeMapa(Map<String, dynamic> m) => ResultadoRegistro(
         m['estado'] as String? ?? 'confirmado',
         m['motivo_conflicto'] as String?,
         m['duplicado'] as bool? ?? false,
+        (m['folio_intercambio'] as num?)?.toInt(),
       );
 }
 
@@ -104,6 +108,28 @@ class Repositorio {
   Future<List<UnidadDentro>> unidadesDentro() async {
     final filas = await _db.from('v_unidades').select().neq('ubicacion', 'fuera').order('numero');
     return filas.map(UnidadDentro.desdeMapa).toList();
+  }
+
+  /// Sube la firma (PNG) y devuelve su ruta en Storage.
+  Future<String> subirFirma(String movimientoId, String firmante, Uint8List png) async {
+    final ruta = 'firmas/$movimientoId/$firmante.png';
+    await _db.storage.from('evidencias').uploadBinary(
+          ruta,
+          png,
+          fileOptions: const FileOptions(contentType: 'image/png', upsert: true),
+        );
+    return ruta;
+  }
+
+  /// Intercambio abierto de una caja (folio y datos de su entrada), o null.
+  Future<({int folio, Map<String, dynamic>? entrada})?> intercambioAbierto(String numeroCaja) async {
+    final r = await _db.rpc('intercambio_abierto', params: {'p_caja_numero': numeroCaja});
+    if (r == null) return null;
+    final m = Map<String, dynamic>.from(r as Map);
+    return (
+      folio: (m['folio'] as num).toInt(),
+      entrada: m['datos_entrada'] == null ? null : Map<String, dynamic>.from(m['datos_entrada'] as Map),
+    );
   }
 
   Future<ResultadoRegistro> registrarMovimiento(Map<String, dynamic> payload) async {

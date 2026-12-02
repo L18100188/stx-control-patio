@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/repositorio.dart';
 import '../widgets/checklist_inspeccion.dart';
+import '../widgets/firma.dart';
+import '../widgets/formatos.dart';
 import '../widgets/selector_catalogo.dart';
 
 enum TipoMovimiento { entrada, salida }
@@ -52,6 +56,13 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   InspeccionCtrl? _inspCaja;
   InspeccionCtrl? _inspTracto;
 
+  final _ctpat = CtpatCtrl();
+  late final _intercambio = IntercambioCtrl(esEntrada: _esEntrada);
+  final _firmaGuardia = FirmaCtrl();
+  final _firmaOperador = FirmaCtrl();
+  final _nombreOperador = TextEditingController();
+  Timer? _esperaCaja;
+
   bool _mostrarErrores = false;
   bool _enviando = false;
 
@@ -68,9 +79,13 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
 
   @override
   void dispose() {
-    for (final c in [_caja, _tracto, _observaciones, ..._sellos.map((s) => s.numero)]) {
+    for (final c in [_caja, _tracto, _observaciones, _nombreOperador, ..._sellos.map((s) => s.numero)]) {
       c.dispose();
     }
+    for (final c in [_ctpat, _intercambio, _firmaGuardia, _firmaOperador]) {
+      c.dispose();
+    }
+    _esperaCaja?.cancel();
     _inspCaja?.dispose();
     _inspTracto?.dispose();
     super.dispose();
@@ -110,10 +125,15 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       if (!i.completa) e.add('${i.titulo} incompleta');
       if (!i.anomaliasDescritas) e.add('Describir anomalías en ${i.titulo.toLowerCase()}');
     }
+    if (!_ctpat.plagasRevisadas) e.add('Revisar "libre de plagas" del formato CTPAT');
+    if (_llevaCaja) e.addAll(_intercambio.errores());
+    if (_firmaGuardia.vacia) e.add('Firma del guardia');
+    if (_nombreOperador.text.trim().isEmpty) e.add('Nombre del operador');
+    if (_firmaOperador.vacia) e.add('Firma del operador');
     return e;
   }
 
-  Map<String, dynamic> _payload() => {
+  Map<String, dynamic> _payload({required String rutaGuardia, required String rutaOperador}) => {
         'id': _id,
         'tipo_movimiento': widget.tipo.name,
         'tipo_operacion': _operacion,
@@ -138,6 +158,15 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
         'inspecciones': [
           for (final i in [_inspCaja, _inspTracto].whereType<InspeccionCtrl>()) i.aJson(),
         ],
+        'ctpat': _ctpat.aJson(
+          conRemolque: _llevaCaja,
+          chasis: _intercambio.chasis.text.trim().isEmpty ? null : _intercambio.chasis.text.trim().toUpperCase(),
+        ),
+        if (_llevaCaja) 'intercambio': _intercambio.aJson(),
+        'firmas': {
+          'guardia': {'ruta': rutaGuardia},
+          'operador': {'nombre': _nombreOperador.text.trim(), 'ruta': rutaOperador},
+        },
       };
 
   Future<void> _confirmar() async {
@@ -158,7 +187,9 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
 
     setState(() => _enviando = true);
     try {
-      final r = await _repo.registrarMovimiento(_payload());
+      final rutaGuardia = await _repo.subirFirma(_id, 'guardia', await _firmaGuardia.aPng());
+      final rutaOperador = await _repo.subirFirma(_id, 'operador', await _firmaOperador.aPng());
+      final r = await _repo.registrarMovimiento(_payload(rutaGuardia: rutaGuardia, rutaOperador: rutaOperador));
       if (!mounted) return;
       await _mostrarResultado(r);
       if (mounted) Navigator.pop(context, true);
@@ -203,7 +234,11 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       builder: (c) => AlertDialog(
         icon: Icon(icono, color: color, size: 48),
         title: Text(titulo),
-        content: Text(r.duplicado ? 'Este registro ya se había enviado antes.\n\n$texto' : texto),
+        content: Text([
+          if (r.duplicado) 'Este registro ya se había enviado antes.',
+          texto,
+          if (r.folioIntercambio != null) 'Intercambio folio ${r.folioIntercambio}.',
+        ].join('\n\n')),
         actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Aceptar'))],
       ),
     );
@@ -223,11 +258,33 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     setState(() {
       if (tipo == 'caja') {
         _caja.text = elegida.numero;
+        _buscarIntercambio();
         if (elegida.condicion == 'cargada' || elegida.condicion == 'vacia') {
           _condicion = elegida.condicion;
         }
       } else {
         _tracto.text = elegida.numero;
+      }
+    });
+  }
+
+  /// En la salida, trae el intercambio abierto de la caja para completarlo.
+  void _buscarIntercambio() {
+    if (_esEntrada) return;
+    _esperaCaja?.cancel();
+    _esperaCaja = Timer(const Duration(milliseconds: 700), () async {
+      final numero = _caja.text.trim();
+      if (numero.isEmpty) return;
+      try {
+        final abierto = await _repo.intercambioAbierto(numero);
+        if (!mounted || _caja.text.trim() != numero) return;
+        if (abierto == null) {
+          _intercambio.cambiar(() => _intercambio.folioAbierto = null);
+        } else {
+          _intercambio.prellenar(abierto.folio, abierto.entrada);
+        }
+      } catch (_) {
+        // Sin conexión: se intentará de nuevo al cambiar el número
       }
     });
   }
@@ -260,7 +317,10 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                     onPressed: () => _elegirDelPatio(tipo),
                   ),
           ),
-          onChanged: (_) => setState(() {}),
+          onChanged: (_) {
+            setState(() {});
+            if (tipo == 'caja') _buscarIntercambio();
+          },
         );
 
     return Scaffold(
@@ -311,7 +371,10 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                   catalogo: Catalogo.operadores,
                   valor: _operador,
                   empresaId: _empresa?.id,
-                  onCambio: (v) => setState(() => _operador = v),
+                  onCambio: (v) => setState(() {
+                    _operador = v;
+                    if (v != null) _nombreOperador.text = v.nombre;
+                  }),
                 ),
 
                 if (_llevaCaja) ...[
@@ -361,11 +424,40 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                 ],
                 if (_inspCaja != null) ChecklistInspeccion(ctrl: _inspCaja!, mostrarErrores: err),
 
+                seccion('Formato CTPAT'),
+                SeccionCtpat(ctrl: _ctpat, conRemolque: _llevaCaja, mostrarErrores: err),
+
+                if (_llevaCaja) ...[
+                  seccion('Intercambio'),
+                  SeccionIntercambio(ctrl: _intercambio, mostrarErrores: err),
+                ],
+
                 seccion('Observaciones'),
                 TextField(
                   controller: _observaciones,
                   maxLines: 3,
                   decoration: const InputDecoration(hintText: 'Opcional'),
+                ),
+
+                seccion('Firmas'),
+                CampoFirma(ctrl: _firmaGuardia, titulo: 'Firma del guardia', mostrarError: err),
+                espacio,
+                TextField(
+                  controller: _nombreOperador,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(
+                    labelText: 'Nombre del operador *',
+                    errorText: err && _nombreOperador.text.trim().isEmpty ? 'Obligatorio' : null,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                espacio,
+                CampoFirma(ctrl: _firmaOperador, titulo: 'Firma del operador', mostrarError: err),
+                const SizedBox(height: 8),
+                Text(
+                  'Al firmar, el guardia certifica la inspección de seguridad y el operador declara haber '
+                  'estado presente y que las condiciones señaladas son correctas.',
+                  style: tema.textTheme.bodySmall,
                 ),
 
                 const SizedBox(height: 24),
