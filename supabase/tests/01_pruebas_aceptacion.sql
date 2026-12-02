@@ -110,6 +110,12 @@ select pruebas.ok((registrar_movimiento(jsonb_build_object(
   'inspecciones', jsonb_build_array(pruebas.insp('caja'), pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
   'Entrada de caja cargada con tractocamión queda confirmada');
 
+select pruebas.falla($q$ select registrar_movimiento(jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'C-999', 'condicion_caja', 'no_especificada',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja')))) $q$,
+  'cargada_o_vacia', 'Caja sin indicar cargada o vacía se rechaza');
+
 -- ---------------------------------------------------------------------
 -- 4. Caja con tractocamión genera dos inspecciones independientes
 -- ---------------------------------------------------------------------

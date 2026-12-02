@@ -20,8 +20,18 @@ class MovimientoScreen extends StatefulWidget {
 class _SelloForm {
   String tipo = 'botella';
   String condicion = 'integro';
+  bool confirmado = false; // el guardia confirmó que los datos son correctos
   final numero = TextEditingController();
+
+  bool get sinSello => condicion == 'sin_sello';
 }
+
+const _textoCondicionSello = {
+  'integro': 'Íntegro',
+  'danado': 'Dañado',
+  'violado': 'Violado',
+  'sin_sello': 'Sin sello',
+};
 
 class _MovimientoScreenState extends State<MovimientoScreen> {
   final _repo = Repositorio();
@@ -36,7 +46,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   ItemCatalogo? _empresa;
   ItemCatalogo? _operador;
   ItemCatalogo? _cliente;
-  String _condicion = 'vacia';
+  String? _condicion; // cargada | vacia (el guardia debe elegir)
   final List<_SelloForm> _sellos = [];
 
   InspeccionCtrl? _inspCaja;
@@ -88,11 +98,13 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   List<String> _errores() {
     final e = <String>[];
     if (_llevaCaja && _caja.text.trim().isEmpty) e.add('Número de caja');
+    if (_llevaCaja && _condicion == null) e.add('Indicar si la caja va cargada o vacía');
     if (_llevaTracto && _tracto.text.trim().isEmpty) e.add('Número económico del tractocamión');
     if (_cargada && _esEntrada && _cliente == null) e.add('Cliente (caja cargada)');
     if (_cargada && _sellos.isEmpty) e.add('Sello (caja cargada; si no trae, agrega uno "Sin sello")');
-    for (final s in _sellos) {
-      if (s.condicion != 'sin_sello' && s.numero.text.trim().isEmpty) e.add('Número de sello');
+    for (final (i, s) in _sellos.indexed) {
+      if (!s.sinSello && s.numero.text.trim().isEmpty) e.add('Número del sello ${i + 1}');
+      if (!s.confirmado) e.add('Confirmar el sello ${i + 1}');
     }
     for (final i in [_inspCaja, _inspTracto].whereType<InspeccionCtrl>()) {
       if (!i.completa) e.add('${i.titulo} incompleta');
@@ -211,7 +223,9 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     setState(() {
       if (tipo == 'caja') {
         _caja.text = elegida.numero;
-        if (elegida.condicion != null) _condicion = elegida.condicion!;
+        if (elegida.condicion == 'cargada' || elegida.condicion == 'vacia') {
+          _condicion = elegida.condicion;
+        }
       } else {
         _tracto.text = elegida.numero;
       }
@@ -303,14 +317,22 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                 if (_llevaCaja) ...[
                   seccion('Carga'),
                   SegmentedButton<String>(
+                    emptySelectionAllowed: true,
                     segments: const [
                       ButtonSegment(value: 'cargada', label: Text('Cargada')),
                       ButtonSegment(value: 'vacia', label: Text('Vacía')),
-                      ButtonSegment(value: 'no_especificada', label: Text('No sé')),
                     ],
-                    selected: {_condicion},
-                    onSelectionChanged: (s) => setState(() => _condicion = s.first),
+                    selected: {?_condicion},
+                    onSelectionChanged: (s) {
+                      if (s.isNotEmpty) setState(() => _condicion = s.first);
+                    },
                   ),
+                  if (err && _condicion == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text('Indica si la caja va cargada o vacía',
+                          style: TextStyle(color: tema.colorScheme.error, fontSize: 12)),
+                    ),
                   espacio,
                   SelectorCatalogo(
                     catalogo: Catalogo.clientes,
@@ -362,17 +384,91 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     );
   }
 
+  /// Pide al guardia revisar el sello antes de darlo por bueno.
+  Future<void> _confirmarSello(int i, _SelloForm s) async {
+    FocusScope.of(context).unfocus();
+    if (!s.sinSello && s.numero.text.trim().isEmpty) {
+      setState(() => _mostrarErrores = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Escribe el número del sello antes de confirmarlo')));
+      return;
+    }
+    final tema = Theme.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        title: Text('¿Los datos del sello ${i + 1} son correctos?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!s.sinSello) ...[
+              const Text('Número del sello'),
+              const SizedBox(height: 4),
+              Text(s.numero.text.trim().toUpperCase(),
+                  textAlign: TextAlign.center,
+                  style: tema.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, letterSpacing: 2)),
+              const SizedBox(height: 12),
+              Text('Tipo: ${s.tipo == 'botella' ? 'Botella' : 'Plástico'}'),
+            ],
+            Text('Condición: ${_textoCondicionSello[s.condicion]}', style: tema.textTheme.titleMedium),
+            const SizedBox(height: 12),
+            const Text('Compáralo con el sello físico de la caja.', textAlign: TextAlign.center),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Corregir')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sí, es correcto')),
+        ],
+      ),
+    );
+    if (ok == true) setState(() => s.confirmado = true);
+  }
+
   Widget _tarjetaSello(int i, _SelloForm s) {
-    final sinSello = s.condicion == 'sin_sello';
+    final tema = Theme.of(context);
+
+    if (s.confirmado) {
+      return Card(
+        margin: const EdgeInsets.only(bottom: 12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: Colors.green, width: 2),
+        ),
+        child: ListTile(
+          leading: const Icon(Icons.verified, color: Colors.green, size: 32),
+          title: Text(s.sinSello ? 'Sello ${i + 1}: SIN SELLO' : 'Sello ${i + 1}: ${s.numero.text.trim().toUpperCase()}',
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: Text([
+            if (!s.sinSello) s.tipo == 'botella' ? 'Botella' : 'Plástico',
+            _textoCondicionSello[s.condicion]!,
+            'Confirmado',
+          ].join(' · ')),
+          trailing: IconButton(
+            tooltip: 'Corregir',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => setState(() => s.confirmado = false),
+          ),
+        ),
+      );
+    }
+
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: _mostrarErrores ? tema.colorScheme.error : Colors.orange, width: 2),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                Text('Sello ${i + 1}', style: Theme.of(context).textTheme.titleSmall),
+                Text('Sello ${i + 1}', style: tema.textTheme.titleSmall),
+                const SizedBox(width: 8),
+                const Text('· sin confirmar', style: TextStyle(color: Colors.orange)),
                 const Spacer(),
                 IconButton(
                   tooltip: 'Quitar sello',
@@ -386,15 +482,13 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
             DropdownButtonFormField<String>(
               initialValue: s.condicion,
               decoration: const InputDecoration(labelText: 'Condición'),
-              items: const [
-                DropdownMenuItem(value: 'integro', child: Text('Íntegro')),
-                DropdownMenuItem(value: 'danado', child: Text('Dañado')),
-                DropdownMenuItem(value: 'violado', child: Text('Violado')),
-                DropdownMenuItem(value: 'sin_sello', child: Text('Sin sello')),
+              items: [
+                for (final e in _textoCondicionSello.entries)
+                  DropdownMenuItem(value: e.key, child: Text(e.value)),
               ],
               onChanged: (v) => setState(() => s.condicion = v!),
             ),
-            if (!sinSello) ...[
+            if (!s.sinSello) ...[
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -425,6 +519,12 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                 ],
               ),
             ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => _confirmarSello(i, s),
+              icon: const Icon(Icons.check),
+              label: const Text('Confirmar sello'),
+            ),
           ],
         ),
       ),
