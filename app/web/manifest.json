@@ -1,11 +1,11 @@
 {
-    "name": "stx_control_patio",
-    "short_name": "stx_control_patio",
+    "name": "STX Control de Patio",
+    "short_name": "STX Patio",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#1B3550",
+    "theme_color": "#1B3550",
+    "description": "Control de patio, inspecciones CTPAT y reportes",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
