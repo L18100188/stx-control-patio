@@ -1,13 +1,13 @@
 # Correos automáticos y formatos PDF
 
-Cada **entrada o salida de caja** genera un correo con:
+Cada **entrada o salida** (de caja o de trompo) genera un correo con:
 - Asunto, por ejemplo: `[STX Patio] ENTRADA caja STXU-120455 · Cargada · Sin anomalías`
 - Datos: caja, tracto, condición, cliente, empresa, operador, sellos, anomalías (o **"Sin anomalías"**), estado, folio de intercambio y quién registró.
 - Adjuntos:
   - **Check List CTPAT** (17 puntos) del movimiento.
   - **Intercambio** con su folio. En la entrada solo trae el lado izquierdo; en la salida trae los dos lados.
 
-Los trompos no generan correo ni intercambio.
+Los trompos llevan solo el Check List CTPAT (puntos 1 a 7); no generan intercambio.
 
 El correo lo envía el **servidor** (función `enviar-correo` de Supabase), no el teléfono.
 

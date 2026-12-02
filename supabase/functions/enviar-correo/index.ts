@@ -487,7 +487,8 @@ export async function pdfIntercambio(it: DatosIntercambio): Promise<Uint8Array> 
 export function asunto(m: DatosMovimiento): string {
   const a = anomalias(m);
   const que = m.tipo === 'entrada' ? 'ENTRADA' : 'SALIDA';
-  return `[STX Patio] ${que} caja ${m.caja} · ${textoCondicion(m.condicion)} · ${a.length ? `CON ${a.length} ANOMALÍA(S)` : 'Sin anomalías'}`;
+  const unidad = m.operacion === 'caja' ? `caja ${m.caja} · ${textoCondicion(m.condicion)}` : `trompo ${m.tracto}`;
+  return `[STX Patio] ${que} ${unidad} · ${a.length ? `CON ${a.length} ANOMALÍA(S)` : 'Sin anomalías'}`;
 }
 
 const esc = (t: unknown) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -503,23 +504,23 @@ export function cuerpoHtml(m: DatosMovimiento, folio: number | null): string {
     `<tr><td style="padding:6px 10px;color:#555;border-bottom:1px solid #eee;white-space:nowrap">${k}</td>` +
     `<td style="padding:6px 10px;border-bottom:1px solid #eee"><b>${v}</b></td></tr>`;
   return `<div style="font-family:Arial,sans-serif;max-width:620px">
-  <h2 style="color:#1b3550;margin:0 0 4px">${m.tipo === 'entrada' ? 'Entrada' : 'Salida'} de caja ${esc(m.caja)}</h2>
+  <h2 style="color:#1b3550;margin:0 0 4px">${m.tipo === 'entrada' ? 'Entrada' : 'Salida'} de ${m.operacion === 'caja' ? `caja ${esc(m.caja)}` : `trompo ${esc(m.tracto)}`}</h2>
   <div style="color:#555;margin-bottom:14px">${fmtFecha(m.fecha)} ${fmtHora(m.fecha)} · STX Control de Patio</div>
   <table style="border-collapse:collapse;width:100%;font-size:14px">
-    ${fila('Caja', esc(m.caja))}
+    ${m.operacion === 'caja' ? fila('Caja', esc(m.caja)) : fila('Operación', 'Trompo (tractocamión sin caja)')}
     ${fila('Tractocamión', esc(m.tracto ?? '—'))}
-    ${fila('Condición', textoCondicion(m.condicion))}
+    ${m.operacion === 'caja' ? fila('Condición', textoCondicion(m.condicion)) : ''}
     ${fila('Cliente', esc(m.cliente ?? '—'))}
     ${fila('Empresa transportista', esc(m.empresa ?? '—'))}
     ${fila('Operador', esc(m.operador ?? m.firmas.find((f) => f.firmante === 'operador')?.nombre ?? '—'))}
-    ${fila('Sello(s)', m.sellos.length ? m.sellos.map((s) => esc(textoSello(s))).join('<br>') : 'Sin sello registrado')}
+    ${m.operacion === 'caja' ? fila('Sello(s)', m.sellos.length ? m.sellos.map((s) => esc(textoSello(s))).join('<br>') : 'Sin sello registrado') : ''}
     ${fila('Inspección', a.length ? `<span style="color:#b00020">${a.map(esc).join('<br>')}</span>` : '<span style="color:#1a7f37">Sin anomalías</span>')}
     ${fila('Estado', estado)}
     ${folio ? fila('Intercambio', `Folio ${folio}`) : ''}
     ${fila('Registró', esc(m.registro ?? '—'))}
     ${m.observaciones ? fila('Observaciones', esc(m.observaciones)) : ''}
   </table>
-  <p style="color:#777;font-size:12px;margin-top:16px">Se adjuntan el Check List CTPAT y el Intercambio en PDF.</p>
+  <p style="color:#777;font-size:12px;margin-top:16px">${folio ? 'Se adjuntan el Check List CTPAT y el Intercambio en PDF.' : 'Se adjunta el Check List CTPAT en PDF.'}</p>
 </div>`;
 }
 
@@ -625,7 +626,7 @@ async function procesar(): Promise<Json> {
       const it = await cargarIntercambio(db, item.movimiento_id);
       const fecha = fmtFecha(m.fecha).replaceAll('/', '-');
       const adjuntos = [
-        { filename: `CTPAT_${m.caja}_${m.tipo}_${fecha}.pdf`, content: Buffer.from(await pdfCtpat(m)) },
+        { filename: `CTPAT_${m.caja ?? m.tracto}_${m.tipo}_${fecha}.pdf`, content: Buffer.from(await pdfCtpat(m)) },
       ];
       if (it) adjuntos.push({ filename: `Intercambio_folio_${it.folio}.pdf`, content: Buffer.from(await pdfIntercambio(it)) });
 

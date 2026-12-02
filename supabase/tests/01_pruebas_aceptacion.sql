@@ -327,13 +327,14 @@ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
   'id', '70000000-0000-0000-0000-000000000003', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
   'tractocamion_numero', 'T-77', 'fecha_local', '2026-12-01T13:30:00-06',
   'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))));
-select pruebas.ok(not exists (select 1 from intercambios where entrada_movimiento_id = '70000000-0000-0000-0000-000000000003')
-              and not exists (select 1 from correos_pendientes where movimiento_id = '70000000-0000-0000-0000-000000000003'),
-  'Trompo no genera intercambio ni correo');
+select pruebas.ok(not exists (select 1 from intercambios where entrada_movimiento_id = '70000000-0000-0000-0000-000000000003'),
+  'Trompo no genera intercambio');
 select pruebas.como('00000000-0000-0000-0000-00000000000d');
 select pruebas.ok((select count(*) from correos_pendientes where movimiento_id in
                     ('70000000-0000-0000-0000-000000000001', '70000000-0000-0000-0000-000000000002')) = 2,
   'Cada entrada y salida de caja deja un correo pendiente');
+select pruebas.ok(exists (select 1 from correos_pendientes where movimiento_id = '70000000-0000-0000-0000-000000000003'),
+  'El trompo también deja correo pendiente (CTPAT)');
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 select pruebas.ok((registrar_movimiento(jsonb_build_object('id', '70000000-0000-0000-0000-000000000001'))->>'folio_intercambio') is not null,
   'Reenvío devuelve el mismo folio sin duplicar');
