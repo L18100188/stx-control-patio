@@ -579,7 +579,15 @@ export interface UnidadInventario {
   cliente: string | null;
   empresa: string | null;
   fecha_ingreso: string | null;
+  anomalias_entrada?: number;
+  detalle_anomalias_entrada?: string | null;
+  danos_entrada?: string | null;
 }
+
+/** Fallas con las que entró la unidad (inspección e intercambio). */
+const fallas = (u: UnidadInventario) =>
+  [u.anomalias_entrada ? `Inspección: ${u.detalle_anomalias_entrada ?? u.anomalias_entrada}` : '',
+   u.danos_entrada ? `Intercambio: ${u.danos_entrada}` : ''].filter(Boolean).join(' · ');
 
 export interface Inventario {
   fecha: Date;
@@ -614,6 +622,7 @@ export function cuerpoInventario(inv: Inventario): string {
     ['Tractos', tractos.length, '#00897b'],
     ['En taller', n((u) => u.ubicacion === 'taller'), '#8e24aa'],
     ['Retenidas', n((u) => u.situacion === 'retenida'), '#d0312d'],
+    ['Entraron con fallas', n((u) => !!fallas(u)), '#ef6c00'],
     [`Más de ${inv.diasAlerta} días`, n((u) => (dias(u, ahora) ?? 0) >= inv.diasAlerta), '#c62828'],
   ];
   const celda = 'padding:5px 8px;border-bottom:1px solid #eee;font-size:13px';
@@ -623,10 +632,10 @@ export function cuerpoInventario(inv: Inventario): string {
         <tr style="background:#1b3550;color:#fff;text-align:left">
           <th style="${celda}">Número</th>${conCarga ? `<th style="${celda}">Condición</th><th style="${celda}">Cliente</th>` : ''}
           <th style="${celda}">Empresa</th><th style="${celda}">Ubicación</th><th style="${celda}">Situación</th>
-          <th style="${celda}">Entró</th><th style="${celda}">Días</th></tr>
+          <th style="${celda}">Entró</th><th style="${celda}">Días</th><th style="${celda}">Fallas al entrar</th></tr>
         ${lista.map((u) => {
           const d = dias(u, ahora);
-          const alerta = (d ?? 0) >= inv.diasAlerta || u.situacion === 'retenida';
+          const alerta = (d ?? 0) >= inv.diasAlerta || u.situacion === 'retenida' || !!fallas(u);
           return `<tr style="${alerta ? 'background:#fff3e0' : ''}">
             <td style="${celda}"><b>${esc(u.numero)}</b></td>
             ${conCarga ? `<td style="${celda}">${textoCondicion(u.condicion)}</td><td style="${celda}">${esc(u.cliente ?? '—')}</td>` : ''}
@@ -635,6 +644,7 @@ export function cuerpoInventario(inv: Inventario): string {
             <td style="${celda}${u.situacion === 'retenida' ? ';color:#b00020;font-weight:bold' : ''}">${textoSituacion(u.situacion)}</td>
             <td style="${celda}">${u.fecha_ingreso ? `${fmtFecha(new Date(u.fecha_ingreso))} ${fmtHora(new Date(u.fecha_ingreso))}` : '—'}</td>
             <td style="${celda}${(d ?? 0) >= inv.diasAlerta ? ';color:#c62828;font-weight:bold' : ''}">${d ?? '—'}</td>
+            <td style="${celda};color:#c25e00;font-size:12px">${fallas(u) ? `⚠ ${esc(fallas(u))}` : ''}</td>
           </tr>`;
         }).join('')}
       </table>`;
@@ -652,7 +662,7 @@ export function cuerpoInventario(inv: Inventario): string {
   <h3 style="color:#1b3550;margin:18px 0 6px">Tractocamiones (${tractos.length})</h3>${tabla(tractos, false)}
   <p style="margin-top:16px;font-size:13px">Personas dentro: <b>${personas.empleado}</b> empleados ·
      <b>${personas.visitante}</b> visitantes · <b>${personas.vehiculo_particular}</b> vehículos particulares.</p>
-  <p style="color:#777;font-size:12px">Resaltadas: retenidas o con ${inv.diasAlerta} días o más en patio. Se adjunta el inventario en Excel.</p>
+  <p style="color:#777;font-size:12px">Resaltadas: retenidas, con fallas al entrar o con ${inv.diasAlerta} días o más en patio. Se adjunta el inventario en Excel.</p>
 </div>`;
 }
 
@@ -663,13 +673,14 @@ export function excelInventario(inv: Inventario): Uint8Array {
     u.cliente ?? '', u.empresa ?? '', u.ubicacion === 'taller' ? 'Taller' : 'Patio', textoSituacion(u.situacion),
     u.fecha_ingreso ? `${fmtFecha(new Date(u.fecha_ingreso))} ${fmtHora(new Date(u.fecha_ingreso))}` : '',
     dias(u, ahora) ?? '',
+    fallas(u),
   ];
   const libro = XLSX.utils.book_new();
   const unidades = XLSX.utils.aoa_to_sheet([
-    ['Número', 'Tipo', 'Condición', 'Cliente', 'Empresa', 'Ubicación', 'Situación', 'Entró', 'Días en patio'],
+    ['Número', 'Tipo', 'Condición', 'Cliente', 'Empresa', 'Ubicación', 'Situación', 'Entró', 'Días en patio', 'Fallas al entrar'],
     ...ordenarPorDias(inv.unidades, ahora).map(fila),
   ]);
-  unidades['!cols'] = [16, 13, 11, 28, 26, 10, 12, 17, 12].map((w) => ({ wch: w }));
+  unidades['!cols'] = [16, 13, 11, 28, 26, 10, 12, 17, 12, 60].map((w) => ({ wch: w }));
   XLSX.utils.book_append_sheet(libro, unidades, 'Patio');
   const tipos: Record<string, string> = { empleado: 'Empleado', visitante: 'Visitante', vehiculo_particular: 'Vehículo particular' };
   const personas = XLSX.utils.aoa_to_sheet([
@@ -684,7 +695,7 @@ export function excelInventario(inv: Inventario): Uint8Array {
 
 async function cargarInventario(db: SupabaseClient): Promise<Inventario> {
   const [u, p, c] = await Promise.all([
-    db.from('v_unidades').select('tipo, numero, ubicacion, condicion, situacion, cliente, empresa, fecha_ingreso')
+    db.from('v_unidades').select('tipo, numero, ubicacion, condicion, situacion, cliente, empresa, fecha_ingreso, anomalias_entrada, detalle_anomalias_entrada, danos_entrada')
       .neq('ubicacion', 'fuera'),
     db.from('v_personas_dentro').select('tipo, nombre, empresa, hora_entrada'),
     db.from('configuracion').select('valor').eq('clave', 'dias_alerta_patio').maybeSingle(),

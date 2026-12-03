@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../data/cola.dart';
 import '../data/repositorio.dart';
 import '../widgets/checklist_inspeccion.dart';
+import '../widgets/fallas_entrada.dart';
 import '../widgets/firma.dart';
 import '../widgets/formatos.dart';
 import '../widgets/selector_catalogo.dart';
@@ -65,6 +66,9 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   final _firmaOperador = FirmaCtrl();
   final _nombreOperador = TextEditingController();
   Timer? _esperaCaja;
+  // Salida: datos de la unidad en patio (para avisar con qué fallas entró)
+  UnidadDentro? _cajaEnPatio;
+  UnidadDentro? _tractoEnPatio;
 
   bool _mostrarErrores = false;
   bool _enviando = false;
@@ -292,12 +296,14 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     setState(() {
       if (tipo == 'caja') {
         _caja.text = elegida.numero;
+        _cajaEnPatio = elegida;
         _buscarIntercambio();
         if (elegida.condicion == 'cargada' || elegida.condicion == 'vacia') {
           _condicion = elegida.condicion;
         }
       } else {
         _tracto.text = elegida.numero;
+        _tractoEnPatio = elegida;
       }
     });
   }
@@ -310,6 +316,12 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       final numero = _caja.text.trim();
       if (numero.isEmpty) return;
       try {
+        // Fallas con las que entró, si la caja está en patio
+        final dentro = await _repo.unidadesDentro();
+        if (!mounted || _caja.text.trim() != numero) return;
+        setState(() => _cajaEnPatio = dentro
+            .where((u) => u.tipo == 'caja' && u.numero.toUpperCase() == numero.toUpperCase())
+            .firstOrNull);
         final abierto = await _repo.intercambioAbierto(numero);
         if (!mounted || _caja.text.trim() != numero) return;
         if (abierto == null) {
@@ -351,8 +363,11 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                     onPressed: () => _elegirDelPatio(tipo),
                   ),
           ),
-          onChanged: (_) {
-            setState(() {});
+          onChanged: (t) {
+            setState(() {
+              // Si cambió el número, el aviso de fallas anterior ya no aplica
+              if (tipo == 'caja' && _cajaEnPatio?.numero != t.trim().toUpperCase()) _cajaEnPatio = null;
+            });
             if (tipo == 'caja') _buscarIntercambio();
           },
         );
@@ -391,8 +406,19 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                   ),
 
                 seccion('Unidades'),
-                if (_llevaCaja) ...[campoNumero(_caja, 'Número de caja', 'caja'), espacio],
+                if (_llevaCaja) ...[
+                  campoNumero(_caja, 'Número de caja', 'caja'),
+                  if (!_esEntrada && _cajaEnPatio != null && _caja.text.trim().isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    FallasEntrada(u: _cajaEnPatio!, titulo: 'Esta caja entró con fallas: revisa si sale igual'),
+                  ],
+                  espacio,
+                ],
                 if (_llevaTracto) campoNumero(_tracto, 'Número económico del tractocamión', 'tractocamion'),
+                if (_llevaTracto && !_esEntrada && _tractoEnPatio != null && _tracto.text.trim() == _tractoEnPatio!.numero) ...[
+                  const SizedBox(height: 8),
+                  FallasEntrada(u: _tractoEnPatio!, titulo: 'Este tracto entró con fallas: revisa si sale igual'),
+                ],
 
                 seccion('Transportista'),
                 SelectorCatalogo(

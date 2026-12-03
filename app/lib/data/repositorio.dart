@@ -45,6 +45,14 @@ class UnidadDentro {
   final String? empresa;
   final DateTime? fechaIngreso;
   final String? registradoPor;
+  // Fallas con las que entró (inspección e intercambio)
+  final int anomaliasEntrada;
+  final String? detalleAnomalias;
+  final String? autorizoEntrada;
+  final String? motivoAutorizacion;
+  final String? danosEntrada;
+
+  bool get tieneFallas => anomaliasEntrada > 0 || (danosEntrada?.isNotEmpty ?? false);
 
   const UnidadDentro({
     required this.id,
@@ -57,6 +65,11 @@ class UnidadDentro {
     this.empresa,
     this.fechaIngreso,
     this.registradoPor,
+    this.anomaliasEntrada = 0,
+    this.detalleAnomalias,
+    this.autorizoEntrada,
+    this.motivoAutorizacion,
+    this.danosEntrada,
   });
 
   factory UnidadDentro.desdeMapa(Map<String, dynamic> m) => UnidadDentro(
@@ -69,6 +82,11 @@ class UnidadDentro {
         empresa: m['empresa'] as String?,
         situacion: m['situacion'] as String? ?? 'disponible',
         registradoPor: m['registrado_por'] as String?,
+        anomaliasEntrada: (m['anomalias_entrada'] as num?)?.toInt() ?? 0,
+        detalleAnomalias: m['detalle_anomalias_entrada'] as String?,
+        autorizoEntrada: m['autorizo_entrada'] as String?,
+        motivoAutorizacion: m['motivo_autorizacion'] as String?,
+        danosEntrada: m['danos_entrada'] as String?,
         fechaIngreso: m['fecha_ingreso'] == null ? null : DateTime.parse(m['fecha_ingreso'] as String),
       );
 }

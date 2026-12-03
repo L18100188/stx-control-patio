@@ -8,6 +8,7 @@ import '../data/repositorio.dart';
 import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../util.dart';
+import '../widgets/fallas_entrada.dart';
 import 'historial_screen.dart';
 
 /// Inventario en vivo: cajas y tractocamiones dentro de STX.
@@ -273,6 +274,7 @@ class _TarjetaUnidad extends StatelessWidget {
                   u.condicion == 'cargada' ? Colors.blue : Colors.grey),
             if (u.ubicacion == 'taller') const _Etiqueta('Taller', Colors.purple),
             if (retenida) const _Etiqueta('Retenida', Colors.red),
+            if (u.tieneFallas) const _Etiqueta('⚠ Fallas', Colors.deepOrange),
             if (alerta)
               _Etiqueta('${DateTime.now().difference(u.fechaIngreso!).inDays} días', Colors.deepOrange)
                   .animate(onPlay: (c) => c.repeat(reverse: true))
@@ -321,6 +323,10 @@ class _ChipNumero extends StatelessWidget {
               padding: EdgeInsets.only(right: 4),
               child: Icon(Icons.schedule, size: 15, color: Colors.deepOrange),
             ),
+            if (u.tieneFallas) const Padding(
+              padding: EdgeInsets.only(right: 4),
+              child: Icon(Icons.warning_amber_rounded, size: 15, color: Colors.deepOrange),
+            ),
             Text(u.numero, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
           ]),
         ),
@@ -348,6 +354,11 @@ class _Leyenda extends StatelessWidget {
       item('Tracto', Colors.teal),
       item('Taller', Colors.purple),
       item('Retenida', Colors.red),
+      const Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.warning_amber_rounded, size: 14, color: Colors.deepOrange),
+        SizedBox(width: 4),
+        Text('Entró con fallas', style: TextStyle(fontSize: 12)),
+      ]),
     ]);
   }
 }
@@ -465,6 +476,7 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
                         : 'Folio ${snap.data!.folio} (abierto)',
               ),
             ),
+          if (u.tieneFallas) ...[const SizedBox(height: 12), FallasEntrada(u: u)],
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: () => Navigator.push(

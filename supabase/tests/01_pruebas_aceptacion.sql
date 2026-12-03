@@ -510,6 +510,27 @@ select pruebas.ok((select count(*) from correos_inventario) = 2, 'El admin ve lo
 select pruebas.falla($q$ select _tick_correos(null) $q$, 'permission denied', 'La app no ejecuta el reloj');
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 
+
+-- ---------------------------------------------------------------------
+-- Fallas de entrada visibles mientras la unidad está en patio
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((select anomalias_entrada = 1 and detalle_anomalias_entrada like '14. Piso%'
+                          and autorizo_entrada = 'Despachador autorizado' and motivo_autorizacion = 'Daño menor documentado'
+                     from v_unidades where numero = 'C-300'),
+  'Patio muestra las anomalías con que entró y quién autorizó');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', '90000000-0000-0000-0000-000000000001', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'DAN-1', 'condicion_caja', 'vacia', 'fecha_local', '2026-12-01T16:00:00-06',
+  'intercambio', jsonb_build_object('danos', jsonb_build_array(jsonb_build_object('zona', 'techo', 'descripcion', 'Abolladura')),
+                                    'llantas', jsonb_build_array(jsonb_build_object('posicion', 3, 'nota', 'Ponchada')),
+                                    'accesorios', jsonb_build_object('gomas', 'falta', 'manivela', 'ok')),
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))));
+select pruebas.ok((select danos_entrada from v_unidades where numero = 'DAN-1')
+                  = 'Techo: Abolladura · Llanta 3: Ponchada · gomas FALTA',
+  'Patio muestra daños, llantas y accesorios del intercambio de entrada');
+select pruebas.ok((select anomalias_entrada = 0 from v_unidades where numero = 'DAN-1'), 'Sin anomalías de inspección: 0');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------
