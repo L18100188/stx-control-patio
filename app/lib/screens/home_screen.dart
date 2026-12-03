@@ -11,6 +11,7 @@ import 'movimiento_screen.dart';
 import 'patio_screen.dart';
 import 'pendientes_screen.dart';
 import 'reportes_screen.dart';
+import 'tablero_screen.dart';
 import 'usuarios_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -50,6 +51,9 @@ class _HomeScreenState extends State<HomeScreen> {
         if (perfil.puedeSupervisar)
           _Opcion('Pendientes', Icons.warning_amber_rounded, 'Anomalías y conflictos', ColoresStx.rojo,
               () => _abrir(PendientesScreen(perfil: perfil))),
+        if (perfil.puedeVerReportes)
+          _Opcion('Tablero', Icons.bar_chart_rounded, 'Gráficas del patio', const Color(0xFF00838F),
+              () => _abrir(const TableroScreen())),
         if (perfil.puedeVerReportes)
           _Opcion('Reportes', Icons.assessment_outlined, 'Historial y Excel', const Color(0xFF0277BD),
               () => _abrir(const ReportesScreen())),

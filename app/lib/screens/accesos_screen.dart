@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/repositorio.dart';
+import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../util.dart';
 
@@ -41,8 +42,21 @@ class _AccesosScreenState extends State<AccesosScreen> {
         _datos = _cargar();
       });
 
+  EscuchaCambios? _escucha;
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      _escucha = EscuchaCambios('accesos', ['accesos'], () {
+        if (mounted) _recargar();
+      });
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    _escucha?.cerrar();
     _busqueda.dispose();
     super.dispose();
   }

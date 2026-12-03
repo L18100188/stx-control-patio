@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../data/repositorio.dart';
+import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../util.dart';
 
@@ -19,17 +20,24 @@ class _PendientesScreenState extends State<PendientesScreen> {
   final _repo = Repositorio();
   late Future<List<Pendiente>> _lista = _repo.pendientes();
   Timer? _auto;
+  EscuchaCambios? _escucha;
 
   @override
   void initState() {
     super.initState();
-    // Se actualiza sola cada 30 segundos
-    _auto = Timer.periodic(const Duration(seconds: 30), (_) => _recargar());
+    // En vivo: se recarga al llegar un pendiente nuevo o una decisión; respaldo cada 2 minutos
+    try {
+      _escucha = EscuchaCambios('pendientes', ['movimientos', 'autorizaciones'], () {
+        if (mounted) _recargar();
+      });
+    } catch (_) {}
+    _auto = Timer.periodic(const Duration(minutes: 2), (_) => _recargar());
   }
 
   @override
   void dispose() {
     _auto?.cancel();
+    _escucha?.cerrar();
     super.dispose();
   }
 

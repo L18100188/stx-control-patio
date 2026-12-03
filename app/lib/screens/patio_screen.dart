@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/repositorio.dart';
+import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../util.dart';
+import 'historial_screen.dart';
 
 /// Inventario en vivo: cajas y tractocamiones dentro de STX.
 class PatioScreen extends StatefulWidget {
@@ -23,6 +26,7 @@ const _filtros = {
   'tractos': 'Tractos',
   'taller': 'Taller',
   'retenidas': 'Retenidas',
+  'alerta': 'Muchos días', // la etiqueta real dice "Más de N días"
 };
 
 class _PatioScreenState extends State<PatioScreen> {
@@ -33,12 +37,76 @@ class _PatioScreenState extends State<PatioScreen> {
   bool _soloNumeros = false;
   DateTime _actualizado = DateTime.now();
   Timer? _auto;
+  EscuchaCambios? _escucha;
+  int _diasAlerta = 7;
 
   @override
   void initState() {
     super.initState();
-    // Se actualiza sola cada minuto
-    _auto = Timer.periodic(const Duration(minutes: 1), (_) => _recargar());
+    _repo.diasAlerta().then((d) {
+      if (mounted) setState(() => _diasAlerta = d);
+    }).catchError((_) {});
+    // En vivo: se recarga cuando alguien registra algo; respaldo cada 5 minutos
+    try {
+      _escucha = EscuchaCambios('patio', ['estado_actual', 'movimientos'], () {
+        if (mounted) _recargar();
+      });
+    } catch (_) {}
+    _auto = Timer.periodic(const Duration(minutes: 5), (_) => _recargar());
+  }
+
+  bool _conAlerta(UnidadDentro u) =>
+      u.fechaIngreso != null && DateTime.now().difference(u.fechaIngreso!).inDays >= _diasAlerta;
+
+  Future<void> _buscarHistorial() async {
+    final c = TextEditingController();
+    final numero = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Historial de una unidad'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(labelText: 'Número de caja o económico'),
+          onSubmitted: (t) => Navigator.pop(d, t),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text), child: const Text('Buscar')),
+        ],
+      ),
+    );
+    Future.delayed(const Duration(seconds: 1), c.dispose);
+    if (numero == null || numero.trim().isEmpty || !mounted) return;
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HistorialScreen(numero: numero.trim().toUpperCase())));
+  }
+
+  Future<void> _cambiarDias() async {
+    final c = TextEditingController(text: '$_diasAlerta');
+    final dias = await showDialog<int>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Alerta de días en patio'),
+        content: TextField(
+          controller: c,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Resaltar unidades con más de… días', suffixText: 'días'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, int.tryParse(c.text.trim())), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    Future.delayed(const Duration(seconds: 1), c.dispose);
+    if (dias == null || dias < 1 || !mounted) return;
+    try {
+      await _repo.cambiarDiasAlerta(dias);
+      setState(() => _diasAlerta = dias);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+    }
   }
 
   Future<void> _abrirDetalle(UnidadDentro u) async {
@@ -59,6 +127,7 @@ class _PatioScreenState extends State<PatioScreen> {
   @override
   void dispose() {
     _auto?.cancel();
+    _escucha?.cerrar();
     _busqueda.dispose();
     super.dispose();
   }
@@ -70,6 +139,7 @@ class _PatioScreenState extends State<PatioScreen> {
         'tractos' => u.tipo == 'tractocamion',
         'taller' => u.ubicacion == 'taller',
         'retenidas' => u.situacion == 'retenida',
+        'alerta' => _conAlerta(u),
         _ => true,
       };
 
@@ -79,6 +149,9 @@ class _PatioScreenState extends State<PatioScreen> {
       appBar: AppBar(
         title: const Text('Patio'),
         actions: [
+          IconButton(tooltip: 'Historial de una unidad', icon: const Icon(Icons.history), onPressed: _buscarHistorial),
+          if (widget.perfil.rol == Rol.admin)
+            IconButton(tooltip: 'Días de alerta', icon: const Icon(Icons.timer_outlined), onPressed: _cambiarDias),
           IconButton(
             tooltip: _soloNumeros ? 'Ver con detalle' : 'Ver solo números',
             icon: Icon(_soloNumeros ? Icons.view_agenda_outlined : Icons.apps),
@@ -135,7 +208,7 @@ class _PatioScreenState extends State<PatioScreen> {
                   children: [
                     for (final e in _filtros.entries)
                       ChoiceChip(
-                        label: Text('${e.value} (${cuenta(e.key)})'),
+                        label: Text('${e.key == 'alerta' ? 'Más de $_diasAlerta días' : e.value} (${cuenta(e.key)})'),
                         selected: _filtro == e.key,
                         onSelected: (_) => setState(() => _filtro = e.key),
                       ),
@@ -153,10 +226,16 @@ class _PatioScreenState extends State<PatioScreen> {
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    children: [for (final u in lista) _ChipNumero(u: u, onTap: () => _abrirDetalle(u))],
+                    children: [
+                      for (final u in lista) _ChipNumero(u: u, alerta: _conAlerta(u), onTap: () => _abrirDetalle(u)),
+                    ],
                   ),
                 ] else
-                  for (final u in lista) _TarjetaUnidad(u: u, onTap: () => _abrirDetalle(u)),
+                  for (final (i, u) in lista.indexed)
+                    _TarjetaUnidad(u: u, alerta: _conAlerta(u), onTap: () => _abrirDetalle(u))
+                        .animate()
+                        .fadeIn(delay: (25 * i.clamp(0, 20)).ms, duration: 250.ms)
+                        .slideX(begin: 0.04),
               ],
             ),
           );
@@ -168,16 +247,19 @@ class _PatioScreenState extends State<PatioScreen> {
 
 class _TarjetaUnidad extends StatelessWidget {
   final UnidadDentro u;
+  final bool alerta;
   final VoidCallback onTap;
-  const _TarjetaUnidad({required this.u, required this.onTap});
+  const _TarjetaUnidad({required this.u, required this.onTap, this.alerta = false});
 
   @override
   Widget build(BuildContext context) {
     final esCaja = u.tipo == 'caja';
     final retenida = u.situacion == 'retenida';
-    return Card(
-      shape: retenida
-          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Colors.red))
+    final card = Card(
+      shape: retenida || alerta
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: retenida ? Colors.red : Colors.deepOrange, width: 1.5))
           : null,
       child: ListTile(
         onTap: onTap,
@@ -191,6 +273,10 @@ class _TarjetaUnidad extends StatelessWidget {
                   u.condicion == 'cargada' ? Colors.blue : Colors.grey),
             if (u.ubicacion == 'taller') const _Etiqueta('Taller', Colors.purple),
             if (retenida) const _Etiqueta('Retenida', Colors.red),
+            if (alerta)
+              _Etiqueta('${DateTime.now().difference(u.fechaIngreso!).inDays} días', Colors.deepOrange)
+                  .animate(onPlay: (c) => c.repeat(reverse: true))
+                  .fade(begin: 1, end: 0.45, duration: 900.ms),
           ],
         ),
         subtitle: Text([
@@ -201,6 +287,7 @@ class _TarjetaUnidad extends StatelessWidget {
         trailing: const Icon(Icons.chevron_right),
       ),
     );
+    return card;
   }
 }
 
@@ -214,13 +301,14 @@ Color _colorUnidad(UnidadDentro u) {
 
 class _ChipNumero extends StatelessWidget {
   final UnidadDentro u;
+  final bool alerta;
   final VoidCallback onTap;
-  const _ChipNumero({required this.u, required this.onTap});
+  const _ChipNumero({required this.u, required this.onTap, this.alerta = false});
 
   @override
   Widget build(BuildContext context) {
     final color = _colorUnidad(u);
-    return Material(
+    final chip = Material(
       color: color.withValues(alpha: 0.22),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: color)),
       child: InkWell(
@@ -228,10 +316,19 @@ class _ChipNumero extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Text(u.numero, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (alerta) const Padding(
+              padding: EdgeInsets.only(right: 4),
+              child: Icon(Icons.schedule, size: 15, color: Colors.deepOrange),
+            ),
+            Text(u.numero, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          ]),
         ),
       ),
     );
+    return alerta
+        ? chip.animate(onPlay: (c) => c.repeat(reverse: true)).scaleXY(end: 1.06, duration: 900.ms)
+        : chip;
   }
 }
 
@@ -369,7 +466,15 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
               ),
             ),
           const SizedBox(height: 16),
-          if (p.puedeOperar)
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(
+                context, MaterialPageRoute<void>(builder: (_) => HistorialScreen(numero: u.numero))),
+            icon: const Icon(Icons.history),
+            label: const Text('Ver historial'),
+          ),
+          const SizedBox(height: 8),
+          // Guardia, admin y despachador pueden mandar a taller
+          if (p.puedeOperar || p.puedeSupervisar)
             OutlinedButton.icon(
               onPressed: _enviando
                   ? null

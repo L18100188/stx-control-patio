@@ -291,6 +291,22 @@ class Repositorio {
   Future<void> registrarAcceso(Map<String, dynamic> payload) =>
       _db.rpc('registrar_acceso', params: {'p': payload});
 
+  // --------------------------------------------------------------- Configuración e historial
+  Future<int> diasAlerta() async {
+    final f = await _db.from('configuracion').select('valor').eq('clave', 'dias_alerta_patio').maybeSingle();
+    return (f?['valor'] as num?)?.toInt() ?? 7;
+  }
+
+  Future<void> cambiarDiasAlerta(int dias) async {
+    final r = await _db.from('configuracion').update({'valor': dias}).eq('clave', 'dias_alerta_patio').select();
+    if (r.isEmpty) throw Exception('Solo el administrador puede cambiar este valor');
+  }
+
+  Future<List<Map<String, dynamic>>> historial(String numero) async {
+    final r = await _db.rpc('historial_unidad', params: {'p_numero': numero});
+    return (r as List).map((m) => Map<String, dynamic>.from(m as Map)).toList();
+  }
+
   // --------------------------------------------------------------- Patio
   Future<ResultadoRegistro> registrarCambio(Map<String, dynamic> payload) async {
     final r = await _db.rpc('registrar_cambio', params: {'p': payload});

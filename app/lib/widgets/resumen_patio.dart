@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../data/tiempo_real.dart';
 import '../util.dart';
 import 'visual.dart';
 
@@ -15,6 +16,27 @@ class ResumenPatio extends StatefulWidget {
 
 class _ResumenPatioState extends State<ResumenPatio> {
   late Future<Map<String, dynamic>> _datos = _cargar();
+  EscuchaCambios? _escucha;
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      _escucha = EscuchaCambios('resumen', ['estado_actual', 'movimientos'], () {
+        if (mounted) {
+          setState(() {
+            _datos = _cargar();
+          });
+        }
+      });
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _escucha?.cerrar();
+    super.dispose();
+  }
 
   // async: cualquier error queda dentro del Future y se muestra en la tarjeta
   Future<Map<String, dynamic>> _cargar() async =>
