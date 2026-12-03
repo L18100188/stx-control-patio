@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/perfil.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
+import '../widgets/visual.dart';
 
 /// Decide qué mostrar según la sesión y el perfil del usuario.
 class AuthGate extends StatefulWidget {
@@ -47,7 +48,7 @@ class _AuthGateState extends State<AuthGate> {
           future: _perfil,
           builder: (context, snap) {
             if (snap.connectionState != ConnectionState.done) {
-              return const Scaffold(body: Center(child: CircularProgressIndicator()));
+              return const PantallaCarga();
             }
             if (snap.hasError) {
               return _Aviso(

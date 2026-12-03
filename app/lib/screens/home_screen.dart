@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/perfil.dart';
+import '../theme.dart';
 import '../widgets/resumen_patio.dart';
+import '../widgets/visual.dart';
 import 'accesos_screen.dart';
 import 'movimiento_screen.dart';
 import 'patio_screen.dart';
@@ -29,68 +32,77 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => _version++);
   }
 
+  List<_Opcion> get _opciones => [
+        if (perfil.puedeOperar) ...[
+          _Opcion('Entrada de unidad', Icons.login_rounded, 'Caja, trompo y sellos', const Color(0xFF2E7D32),
+              () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.entrada))),
+          _Opcion('Salida de unidad', Icons.logout_rounded, 'Caja, trompo y sellos', const Color(0xFFEF6C00),
+              () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.salida))),
+          _Opcion('Personal', Icons.badge_outlined, 'Empleados', const Color(0xFF3949AB),
+              () => _abrir(AccesosScreen(tipo: TipoAcceso.empleado, perfil: perfil))),
+          _Opcion('Visitantes', Icons.engineering_outlined, 'Visitantes y mecánicos', const Color(0xFF00897B),
+              () => _abrir(AccesosScreen(tipo: TipoAcceso.visitante, perfil: perfil))),
+          _Opcion('Vehículo particular', Icons.directions_car_outlined, 'Conductor y acompañantes',
+              const Color(0xFF8E24AA), () => _abrir(AccesosScreen(tipo: TipoAcceso.vehiculo, perfil: perfil))),
+        ],
+        _Opcion('Patio', Icons.grid_view_rounded, 'Inventario en vivo', ColoresStx.azulClaro,
+            () => _abrir(PatioScreen(perfil: perfil))),
+        if (perfil.puedeSupervisar)
+          _Opcion('Pendientes', Icons.warning_amber_rounded, 'Anomalías y conflictos', ColoresStx.rojo,
+              () => _abrir(PendientesScreen(perfil: perfil))),
+        if (perfil.puedeVerReportes)
+          _Opcion('Reportes', Icons.assessment_outlined, 'Historial y Excel', const Color(0xFF0277BD),
+              () => _abrir(const ReportesScreen())),
+        if (perfil.rol == Rol.admin)
+          _Opcion('Usuarios', Icons.manage_accounts_outlined, 'Guardias y despachadores', const Color(0xFF5D4037),
+              () => _abrir(const UsuariosScreen())),
+      ];
+
   @override
   Widget build(BuildContext context) {
-    final opciones = <_Opcion>[
-      if (perfil.puedeOperar) ...[
-        _Opcion('Entrada de unidad', Icons.login, 'Caja, trompo y sellos',
-            () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.entrada))),
-        _Opcion('Salida de unidad', Icons.logout, 'Caja, trompo y sellos',
-            () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.salida))),
-        _Opcion('Personal', Icons.badge_outlined, 'Entradas y salidas de empleados',
-            () => _abrir(AccesosScreen(tipo: TipoAcceso.empleado, perfil: perfil))),
-        _Opcion('Visitantes', Icons.engineering_outlined, 'Visitantes y mecánicos',
-            () => _abrir(AccesosScreen(tipo: TipoAcceso.visitante, perfil: perfil))),
-        _Opcion('Vehículo particular', Icons.directions_car_outlined, 'Conductor y acompañantes',
-            () => _abrir(AccesosScreen(tipo: TipoAcceso.vehiculo, perfil: perfil))),
-      ],
-      _Opcion('Patio', Icons.grid_view, 'Unidades dentro y su estado', () => _abrir(PatioScreen(perfil: perfil))),
-      if (perfil.puedeSupervisar)
-        _Opcion('Pendientes', Icons.warning_amber, 'Anomalías y conflictos',
-            () => _abrir(PendientesScreen(perfil: perfil))),
-      if (perfil.puedeVerReportes)
-        _Opcion('Reportes', Icons.assessment_outlined, 'Historial y Excel', () => _abrir(const ReportesScreen())),
-      if (perfil.rol == Rol.admin)
-        _Opcion('Usuarios', Icons.manage_accounts_outlined, 'Guardias y despachadores', () => _abrir(const UsuariosScreen())),
-    ];
-
+    final opciones = _opciones;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('STX Control de Patio'),
-        actions: [
-          IconButton(
-            tooltip: 'Cerrar sesión',
-            icon: const Icon(Icons.logout),
-            onPressed: () => _confirmarSalida(context),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text('Hola, ${perfil.nombre}', style: Theme.of(context).textTheme.titleLarge),
-                Text(perfil.rolTexto, style: Theme.of(context).textTheme.bodyMedium),
-                const SizedBox(height: 16),
-                ResumenPatio(key: ValueKey(_version)),
-                const SizedBox(height: 16),
-                LayoutBuilder(
-                  builder: (context, c) => GridView.count(
-                    crossAxisCount: c.maxWidth > 600 ? 3 : 2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 1.25,
-                    children: [for (final o in opciones) _TarjetaOpcion(o)],
+      body: RefreshIndicator(
+        onRefresh: () async => setState(() => _version++),
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            _Encabezado(perfil: perfil, onSalir: () => _confirmarSalida(context)),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Transform.translate(
+                        offset: const Offset(0, -28),
+                        child: ResumenPatio(key: ValueKey(_version)),
+                      ),
+                      LayoutBuilder(
+                        builder: (context, c) => GridView.count(
+                          crossAxisCount: c.maxWidth > 760 ? 4 : (c.maxWidth > 520 ? 3 : 2),
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 1.15,
+                          children: [
+                            for (final (i, o) in opciones.indexed)
+                              _TarjetaOpcion(o)
+                                  .animate()
+                                  .fadeIn(delay: (80 * i).ms, duration: 350.ms)
+                                  .slideY(begin: 0.25, curve: Curves.easeOutCubic),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -111,12 +123,77 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+class _Encabezado extends StatelessWidget {
+  final Perfil perfil;
+  final VoidCallback onSalir;
+  const _Encabezado({required this.perfil, required this.onSalir});
+
+  @override
+  Widget build(BuildContext context) {
+    final icono = switch (perfil.rol) {
+      Rol.admin => Icons.admin_panel_settings,
+      Rol.despachador => Icons.support_agent,
+      Rol.caseta => Icons.security,
+      Rol.consulta => Icons.visibility,
+    };
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: ColoresStx.degradado,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+      ),
+      padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 12, 12, 48),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 930),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const LogoEnPildora(alto: 28),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Cerrar sesión',
+                    color: Colors.white,
+                    icon: const Icon(Icons.logout),
+                    onPressed: onSalir,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Text('${saludo()},', style: const TextStyle(color: Colors.white70, fontSize: 16))
+                  .animate()
+                  .fadeIn(duration: 400.ms),
+              Text(perfil.nombre,
+                      style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold))
+                  .animate()
+                  .fadeIn(delay: 100.ms, duration: 400.ms)
+                  .slideX(begin: -0.05),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(icono, color: Colors.white, size: 16),
+                  const SizedBox(width: 6),
+                  Text(perfil.rolTexto, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
+                ]),
+              ).animate().fadeIn(delay: 200.ms),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Opcion {
   final String titulo;
   final IconData icono;
   final String descripcion;
-  final VoidCallback? onTap; // null = próximamente
-  const _Opcion(this.titulo, this.icono, this.descripcion, [this.onTap]);
+  final Color color;
+  final VoidCallback onTap;
+  const _Opcion(this.titulo, this.icono, this.descripcion, this.color, this.onTap);
 }
 
 class _TarjetaOpcion extends StatelessWidget {
@@ -126,32 +203,37 @@ class _TarjetaOpcion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: opcion.onTap ?? () => ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('${opcion.titulo}: próximamente'))),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(opcion.icono, size: 36, color: tema.colorScheme.primary),
-              const SizedBox(height: 8),
-              Text(opcion.titulo,
-                  textAlign: TextAlign.center,
-                  style: tema.textTheme.titleSmall,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 4),
-              Text(opcion.descripcion,
-                  textAlign: TextAlign.center,
-                  style: tema.textTheme.bodySmall,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis),
-            ],
-          ),
+    return TarjetaPresionable(
+      onTap: opcion.onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [opcion.color, Color.lerp(opcion.color, Colors.black, 0.25)!],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: [BoxShadow(color: opcion.color.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))],
+              ),
+              child: Icon(opcion.icono, color: Colors.white, size: 26),
+            ),
+            const Spacer(),
+            Text(opcion.titulo,
+                style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            Text(opcion.descripcion,
+                style: tema.textTheme.bodySmall?.copyWith(color: tema.colorScheme.onSurfaceVariant),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+          ],
         ),
       ),
     );

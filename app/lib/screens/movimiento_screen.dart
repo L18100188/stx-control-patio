@@ -8,6 +8,7 @@ import '../widgets/checklist_inspeccion.dart';
 import '../widgets/firma.dart';
 import '../widgets/formatos.dart';
 import '../widgets/selector_catalogo.dart';
+import '../widgets/visual.dart';
 
 enum TipoMovimiento { entrada, salida }
 
@@ -232,7 +233,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       context: context,
       barrierDismissible: false,
       builder: (c) => AlertDialog(
-        icon: Icon(icono, color: color, size: 48),
+        icon: IconoResultado(icono: icono, color: color),
         title: Text(titulo),
         content: Text([
           if (r.duplicado) 'Este registro ya se había enviado antes.',
