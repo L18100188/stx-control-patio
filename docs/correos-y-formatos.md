@@ -61,6 +61,30 @@ update correo_destinatarios set activo = false where email = 'correo@empresa.com
 
 ---
 
+## Inventario del patio programado
+
+El **admin** entra a **Inventario por correo** en el menú y ahí:
+- Activa o apaga el envío automático y elige **a qué horas** (horario de Nuevo Laredo).
+- Usa **Enviar ahora** para un envío inmediato.
+- Agrega o quita **destinatarios** (los mismos que reciben los demás correos).
+- Ve los **últimos envíos** y si hubo error.
+
+El correo trae un resumen, la tabla de cajas y tractos (resaltando retenidas y las de muchos días) y un **Excel** con el patio y las personas dentro.
+
+### Activar el reloj (una sola vez)
+1. Supabase → **Integrations → Cron** → **Enable** (activa `pg_cron`).
+2. **SQL Editor**, con la URL de tu proyecto:
+   ```sql
+   select cron.schedule(
+     'stx-correos',
+     '*/5 * * * *',
+     $$ select _tick_correos('https://TU-PROYECTO.supabase.co/functions/v1/enviar-correo') $$
+   );
+   ```
+Cada 5 minutos revisa si toca enviar el inventario. Además **reintenta** cualquier correo de movimientos que haya quedado pendiente.
+
+Para ver que corre: `select * from cron.job_run_details order by start_time desc limit 5;`
+
 ## Revisar que funciona
 
 Correos pendientes o con error (en **SQL Editor**):

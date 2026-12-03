@@ -1,0 +1,320 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../data/repositorio.dart';
+import '../util.dart';
+
+/// Solo admin: programación del inventario por correo y destinatarios.
+class InventarioCorreoScreen extends StatefulWidget {
+  const InventarioCorreoScreen({super.key});
+
+  @override
+  State<InventarioCorreoScreen> createState() => _InventarioCorreoScreenState();
+}
+
+class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
+  SupabaseClient get _db => Supabase.instance.client;
+
+  bool _cargando = true;
+  String? _error;
+  bool _activo = false;
+  List<String> _horas = [];
+  bool _cambios = false;
+  bool _guardando = false;
+  bool _enviando = false;
+  List<Map<String, dynamic>> _destinatarios = [];
+  List<Map<String, dynamic>> _envios = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final cfg = await _db.from('configuracion').select('valor').eq('clave', 'reporte_inventario').maybeSingle();
+      final valor = Map<String, dynamic>.from((cfg?['valor'] as Map?) ?? const {});
+      final dest = await _db.from('correo_destinatarios').select().order('email');
+      final env = await _db.from('correos_inventario').select().order('creado_en', ascending: false).limit(10);
+      setState(() {
+        _activo = valor['activo'] == true;
+        _horas = ((valor['horas'] as List?) ?? const []).cast<String>()..sort();
+        _destinatarios = dest;
+        _envios = env;
+        _cambios = false;
+        _cargando = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = mensajeDeError(e);
+        _cargando = false;
+      });
+    }
+  }
+
+  void _aviso(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+
+  Future<void> _agregarHora() async {
+    final h = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 7, minute: 0),
+      helpText: 'Hora de envío (Nuevo Laredo)',
+      builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: true), child: child!),
+    );
+    if (h == null) return;
+    final texto = '${dosDigitos(h.hour)}:${dosDigitos(h.minute)}';
+    if (_horas.contains(texto)) return;
+    setState(() {
+      _horas = [..._horas, texto]..sort();
+      _cambios = true;
+    });
+  }
+
+  Future<void> _guardar() async {
+    setState(() => _guardando = true);
+    try {
+      await _db.rpc('guardar_programacion_inventario', params: {'p_activo': _activo, 'p_horas': _horas});
+      _aviso(_activo
+          ? 'Guardado: se enviará ${_horas.length} ${_horas.length == 1 ? 'vez' : 'veces'} al día'
+          : 'Guardado: envío automático apagado');
+      setState(() => _cambios = false);
+    } catch (e) {
+      _aviso(mensajeDeError(e));
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Future<void> _enviarAhora() async {
+    setState(() => _enviando = true);
+    try {
+      await _db.rpc('solicitar_inventario');
+      await _db.functions.invoke('enviar-correo', queryParameters: {'esperar': '1'});
+      _aviso('Inventario enviado');
+    } catch (e) {
+      _aviso('Se pidió el envío; si no llega en unos minutos revisa "Últimos envíos". ${mensajeDeError(e)}');
+    } finally {
+      if (mounted) {
+        setState(() => _enviando = false);
+        _cargar();
+      }
+    }
+  }
+
+  Future<void> _agregarCorreo() async {
+    final c = TextEditingController();
+    final correo = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Agregar destinatario'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(labelText: 'Correo', hintText: 'nombre@empresa.com'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim().toLowerCase()), child: const Text('Agregar')),
+        ],
+      ),
+    );
+    Future.delayed(const Duration(seconds: 1), c.dispose);
+    if (correo == null || correo.isEmpty) return;
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(correo)) {
+      _aviso('Ese correo no es válido');
+      return;
+    }
+    try {
+      await _db.from('correo_destinatarios').insert({'email': correo});
+      _cargar();
+    } catch (e) {
+      _aviso(mensajeDeError(e));
+    }
+  }
+
+  Future<void> _cambiarDestinatario(Map<String, dynamic> d, {bool? activo, bool borrar = false}) async {
+    try {
+      if (borrar) {
+        await _db.from('correo_destinatarios').delete().eq('id', d['id'] as String);
+      } else {
+        await _db.from('correo_destinatarios').update({'activo': activo}).eq('id', d['id'] as String);
+      }
+      _cargar();
+    } catch (e) {
+      _aviso(mensajeDeError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    Widget titulo(IconData i, String t) => Row(children: [
+          Icon(i, color: tema.colorScheme.primary),
+          const SizedBox(width: 8),
+          Text(t, style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        ]);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Inventario por correo'),
+        actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargar, icon: const Icon(Icons.refresh))],
+      ),
+      body: _cargando
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!)))
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: ListView(
+                      padding: const EdgeInsets.all(12),
+                      children: [
+                        // ---------------------------------------------------- Programación
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              titulo(Icons.schedule_send, 'Envío automático'),
+                              const SizedBox(height: 4),
+                              const Text('El inventario completo del patio (con Excel) se envía a los destinatarios '
+                                  'a las horas que elijas. Horario de Nuevo Laredo.'),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(_activo ? 'Activado' : 'Apagado',
+                                    style: TextStyle(fontWeight: FontWeight.bold, color: _activo ? Colors.green.shade700 : null)),
+                                value: _activo,
+                                onChanged: (v) => setState(() {
+                                  _activo = v;
+                                  _cambios = true;
+                                }),
+                              ),
+                              Text(
+                                _horas.isEmpty
+                                    ? 'Sin horas programadas'
+                                    : '${_horas.length} ${_horas.length == 1 ? 'envío' : 'envíos'} al día:',
+                                style: tema.textTheme.bodyMedium,
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(spacing: 8, runSpacing: 8, children: [
+                                for (final h in _horas)
+                                  InputChip(
+                                    avatar: const Icon(Icons.access_time, size: 18),
+                                    label: Text(h, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                    onDeleted: () => setState(() {
+                                      _horas = _horas.where((x) => x != h).toList();
+                                      _cambios = true;
+                                    }),
+                                  ).animate().fadeIn().scale(begin: const Offset(0.8, 0.8)),
+                                ActionChip(
+                                  avatar: const Icon(Icons.add, size: 18),
+                                  label: const Text('Agregar hora'),
+                                  onPressed: _agregarHora,
+                                ),
+                              ]),
+                              const SizedBox(height: 16),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: FilledButton.icon(
+                                  onPressed: !_cambios || _guardando ? null : _guardar,
+                                  icon: const Icon(Icons.save),
+                                  label: Text(_guardando ? 'Guardando…' : 'Guardar programación'),
+                                ),
+                              ),
+                            ]),
+                          ),
+                        ),
+
+                        // ---------------------------------------------------- Enviar ahora
+                        Card(
+                          child: ListTile(
+                            leading: const Icon(Icons.send),
+                            title: const Text('Enviar el inventario ahora'),
+                            subtitle: const Text('Un envío inmediato, aparte de los programados'),
+                            trailing: FilledButton.tonal(
+                              onPressed: _enviando ? null : _enviarAhora,
+                              child: Text(_enviando ? 'Enviando…' : 'Enviar'),
+                            ),
+                          ),
+                        ),
+
+                        // ---------------------------------------------------- Destinatarios
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              titulo(Icons.alternate_email, 'Destinatarios'),
+                              const SizedBox(height: 4),
+                              const Text('Reciben el inventario y también los correos de entradas, salidas y '
+                                  'autorizaciones.'),
+                              const SizedBox(height: 8),
+                              for (final d in _destinatarios)
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(Icons.mail_outline, color: d['activo'] == true ? null : Colors.grey),
+                                  title: Text(d['email'] as String,
+                                      style: TextStyle(
+                                          decoration: d['activo'] == true ? null : TextDecoration.lineThrough)),
+                                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Switch(
+                                      value: d['activo'] == true,
+                                      onChanged: (v) => _cambiarDestinatario(d, activo: v),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Quitar',
+                                      icon: const Icon(Icons.delete_outline),
+                                      onPressed: () => _cambiarDestinatario(d, borrar: true),
+                                    ),
+                                  ]),
+                                ),
+                              TextButton.icon(
+                                onPressed: _agregarCorreo,
+                                icon: const Icon(Icons.add),
+                                label: const Text('Agregar correo'),
+                              ),
+                            ]),
+                          ),
+                        ),
+
+                        // ---------------------------------------------------- Últimos envíos
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              titulo(Icons.history, 'Últimos envíos'),
+                              const SizedBox(height: 8),
+                              if (_envios.isEmpty) const Text('Todavía no hay envíos'),
+                              for (final e in _envios)
+                                ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(
+                                    e['enviado_en'] != null
+                                        ? Icons.check_circle
+                                        : (e['ultimo_error'] != null ? Icons.error_outline : Icons.schedule),
+                                    color: e['enviado_en'] != null
+                                        ? Colors.green
+                                        : (e['ultimo_error'] != null ? Colors.red : Colors.orange),
+                                  ),
+                                  title: Text('${fechaHora(DateTime.parse(e['programado_para'] as String))}'
+                                      '${e['manual'] == true ? ' · manual' : ''}'),
+                                  subtitle: Text(e['enviado_en'] != null
+                                      ? 'Enviado ${fechaHora(DateTime.parse(e['enviado_en'] as String))}'
+                                      : (e['ultimo_error'] as String? ?? 'Pendiente')),
+                                ),
+                            ]),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+    );
+  }
+}

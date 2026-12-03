@@ -16,6 +16,7 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20261203000010_correo_trompos.sql` | Correo también para los trompos |
 | `20261203000011_borrar_firmas.sql` | Borra las imágenes de firmas cuando ya no se necesitan |
 | `20261203000012_mejoras.sql` | Taller para despachador, correo de decisiones, alerta de días, historial, gráficas y tiempo real |
+| `20261204000013_inventario_por_correo.sql` | Inventario del patio por correo a horas programadas |
 
 ## Decisiones de arquitectura
 
@@ -94,7 +95,7 @@ Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El 
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 94 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 105 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 

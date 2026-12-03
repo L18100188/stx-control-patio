@@ -16,6 +16,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.49.1';
 import { PDFDocument, type PDFFont, type PDFImage, type PDFPage, rgb, StandardFonts } from 'npm:pdf-lib@1.17.1';
 import nodemailer from 'npm:nodemailer@6.9.16';
+import * as XLSX from 'npm:xlsx@0.18.5';
 import { Buffer } from 'node:buffer';
 
 const ZONA_HORARIA = 'America/Matamoros'; // Nuevo Laredo, Tamps.
@@ -567,6 +568,137 @@ export function cuerpoDecision(m: DatosMovimiento, d: Decision): string {
 }
 
 // -----------------------------------------------------------------------------
+// Correo de inventario del patio (programado por el admin)
+// -----------------------------------------------------------------------------
+export interface UnidadInventario {
+  tipo: 'caja' | 'tractocamion';
+  numero: string;
+  ubicacion: string;
+  condicion: string | null;
+  situacion: string;
+  cliente: string | null;
+  empresa: string | null;
+  fecha_ingreso: string | null;
+}
+
+export interface Inventario {
+  fecha: Date;
+  unidades: UnidadInventario[];
+  personas: { tipo: string; nombre: string; empresa: string | null; hora_entrada: string }[];
+  diasAlerta: number;
+}
+
+const dias = (u: UnidadInventario, ahora: Date) =>
+  u.fecha_ingreso ? Math.floor((ahora.getTime() - new Date(u.fecha_ingreso).getTime()) / 86400000) : null;
+const textoSituacion = (s: string) => (s === 'retenida' ? 'Retenida' : s === 'en_operacion' ? 'En operación' : 'Disponible');
+
+function ordenarPorDias(lista: UnidadInventario[], ahora: Date) {
+  return [...lista].sort((a, b) => (dias(b, ahora) ?? -1) - (dias(a, ahora) ?? -1));
+}
+
+export function asuntoInventario(inv: Inventario): string {
+  const cajas = inv.unidades.filter((u) => u.tipo === 'caja').length;
+  const tractos = inv.unidades.length - cajas;
+  const pl = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+  return `[STX Patio] Inventario ${fmtFecha(inv.fecha)} ${fmtHora(inv.fecha)} · ${pl(cajas, 'caja', 'cajas')} · ${pl(tractos, 'tracto', 'tractos')}`;
+}
+
+export function cuerpoInventario(inv: Inventario): string {
+  const ahora = inv.fecha;
+  const cajas = ordenarPorDias(inv.unidades.filter((u) => u.tipo === 'caja'), ahora);
+  const tractos = ordenarPorDias(inv.unidades.filter((u) => u.tipo === 'tractocamion'), ahora);
+  const n = (f: (u: UnidadInventario) => boolean) => inv.unidades.filter(f).length;
+  const resumen: [string, number, string][] = [
+    ['Cajas cargadas', n((u) => u.tipo === 'caja' && u.condicion === 'cargada'), '#0277bd'],
+    ['Cajas vacías', n((u) => u.tipo === 'caja' && u.condicion === 'vacia'), '#607d8b'],
+    ['Tractos', tractos.length, '#00897b'],
+    ['En taller', n((u) => u.ubicacion === 'taller'), '#8e24aa'],
+    ['Retenidas', n((u) => u.situacion === 'retenida'), '#d0312d'],
+    [`Más de ${inv.diasAlerta} días`, n((u) => (dias(u, ahora) ?? 0) >= inv.diasAlerta), '#c62828'],
+  ];
+  const celda = 'padding:5px 8px;border-bottom:1px solid #eee;font-size:13px';
+  const tabla = (lista: UnidadInventario[], conCarga: boolean) => lista.length === 0
+    ? '<p style="color:#777">Ninguna</p>'
+    : `<table style="border-collapse:collapse;width:100%">
+        <tr style="background:#1b3550;color:#fff;text-align:left">
+          <th style="${celda}">Número</th>${conCarga ? `<th style="${celda}">Condición</th><th style="${celda}">Cliente</th>` : ''}
+          <th style="${celda}">Empresa</th><th style="${celda}">Ubicación</th><th style="${celda}">Situación</th>
+          <th style="${celda}">Entró</th><th style="${celda}">Días</th></tr>
+        ${lista.map((u) => {
+          const d = dias(u, ahora);
+          const alerta = (d ?? 0) >= inv.diasAlerta || u.situacion === 'retenida';
+          return `<tr style="${alerta ? 'background:#fff3e0' : ''}">
+            <td style="${celda}"><b>${esc(u.numero)}</b></td>
+            ${conCarga ? `<td style="${celda}">${textoCondicion(u.condicion)}</td><td style="${celda}">${esc(u.cliente ?? '—')}</td>` : ''}
+            <td style="${celda}">${esc(u.empresa ?? '—')}</td>
+            <td style="${celda}">${u.ubicacion === 'taller' ? 'Taller' : 'Patio'}</td>
+            <td style="${celda}${u.situacion === 'retenida' ? ';color:#b00020;font-weight:bold' : ''}">${textoSituacion(u.situacion)}</td>
+            <td style="${celda}">${u.fecha_ingreso ? `${fmtFecha(new Date(u.fecha_ingreso))} ${fmtHora(new Date(u.fecha_ingreso))}` : '—'}</td>
+            <td style="${celda}${(d ?? 0) >= inv.diasAlerta ? ';color:#c62828;font-weight:bold' : ''}">${d ?? '—'}</td>
+          </tr>`;
+        }).join('')}
+      </table>`;
+  const personas = { empleado: 0, visitante: 0, vehiculo_particular: 0 } as Record<string, number>;
+  for (const p of inv.personas) personas[p.tipo] = (personas[p.tipo] ?? 0) + 1;
+
+  return `<div style="font-family:Arial,sans-serif;max-width:900px">
+  <h2 style="color:#1b3550;margin:0 0 4px">Inventario del patio</h2>
+  <div style="color:#555;margin-bottom:14px">${fmtFecha(ahora)} ${fmtHora(ahora)} · STX Control de Patio</div>
+  <table style="border-collapse:separate;border-spacing:6px"><tr>
+    ${resumen.map(([t, v, c]) => `<td style="border:1px solid ${c}55;border-radius:8px;padding:8px 12px;min-width:90px">
+      <div style="font-size:22px;font-weight:bold;color:${c}">${v}</div><div style="font-size:12px;color:#555">${t}</div></td>`).join('')}
+  </tr></table>
+  <h3 style="color:#1b3550;margin:18px 0 6px">Cajas (${cajas.length})</h3>${tabla(cajas, true)}
+  <h3 style="color:#1b3550;margin:18px 0 6px">Tractocamiones (${tractos.length})</h3>${tabla(tractos, false)}
+  <p style="margin-top:16px;font-size:13px">Personas dentro: <b>${personas.empleado}</b> empleados ·
+     <b>${personas.visitante}</b> visitantes · <b>${personas.vehiculo_particular}</b> vehículos particulares.</p>
+  <p style="color:#777;font-size:12px">Resaltadas: retenidas o con ${inv.diasAlerta} días o más en patio. Se adjunta el inventario en Excel.</p>
+</div>`;
+}
+
+export function excelInventario(inv: Inventario): Uint8Array {
+  const ahora = inv.fecha;
+  const fila = (u: UnidadInventario) => [
+    u.numero, u.tipo === 'caja' ? 'Caja' : 'Tractocamión', u.tipo === 'caja' ? textoCondicion(u.condicion) : '',
+    u.cliente ?? '', u.empresa ?? '', u.ubicacion === 'taller' ? 'Taller' : 'Patio', textoSituacion(u.situacion),
+    u.fecha_ingreso ? `${fmtFecha(new Date(u.fecha_ingreso))} ${fmtHora(new Date(u.fecha_ingreso))}` : '',
+    dias(u, ahora) ?? '',
+  ];
+  const libro = XLSX.utils.book_new();
+  const unidades = XLSX.utils.aoa_to_sheet([
+    ['Número', 'Tipo', 'Condición', 'Cliente', 'Empresa', 'Ubicación', 'Situación', 'Entró', 'Días en patio'],
+    ...ordenarPorDias(inv.unidades, ahora).map(fila),
+  ]);
+  unidades['!cols'] = [16, 13, 11, 28, 26, 10, 12, 17, 12].map((w) => ({ wch: w }));
+  XLSX.utils.book_append_sheet(libro, unidades, 'Patio');
+  const tipos: Record<string, string> = { empleado: 'Empleado', visitante: 'Visitante', vehiculo_particular: 'Vehículo particular' };
+  const personas = XLSX.utils.aoa_to_sheet([
+    ['Tipo', 'Nombre', 'Empresa / depto.', 'Entró'],
+    ...inv.personas.map((p) => [tipos[p.tipo] ?? p.tipo, p.nombre, p.empresa ?? '',
+      `${fmtFecha(new Date(p.hora_entrada))} ${fmtHora(new Date(p.hora_entrada))}`]),
+  ]);
+  personas['!cols'] = [20, 30, 26, 17].map((w) => ({ wch: w }));
+  XLSX.utils.book_append_sheet(libro, personas, 'Personas dentro');
+  return new Uint8Array(XLSX.write(libro, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
+}
+
+async function cargarInventario(db: SupabaseClient): Promise<Inventario> {
+  const [u, p, c] = await Promise.all([
+    db.from('v_unidades').select('tipo, numero, ubicacion, condicion, situacion, cliente, empresa, fecha_ingreso')
+      .neq('ubicacion', 'fuera'),
+    db.from('v_personas_dentro').select('tipo, nombre, empresa, hora_entrada'),
+    db.from('configuracion').select('valor').eq('clave', 'dias_alerta_patio').maybeSingle(),
+  ]);
+  for (const r of [u, p, c]) if (r.error) throw new Error(r.error.message);
+  return {
+    fecha: new Date(),
+    unidades: (u.data ?? []) as UnidadInventario[],
+    personas: p.data ?? [],
+    diasAlerta: Number(c.data?.valor ?? 7),
+  };
+}
+
+// -----------------------------------------------------------------------------
 // Lectura de datos
 // -----------------------------------------------------------------------------
 async function cargarMovimiento(db: SupabaseClient, id: string): Promise<DatosMovimiento> {
@@ -709,6 +841,38 @@ async function procesar(): Promise<Json> {
       await db.from('correos_pendientes').update({ intentos: item.intentos + 1, ultimo_error: msg.slice(0, 1000) }).eq('id', item.id);
     }
   }
+  // Inventario programado (o pedido con "Enviar ahora")
+  const { data: inventarios } = await db.from('correos_inventario').select('id, intentos')
+    .is('enviado_en', null).lt('intentos', MAX_INTENTOS).order('creado_en').limit(3);
+  if (inventarios?.length) {
+    let inv: Inventario | null = null;
+    for (const item of inventarios) {
+      try {
+        inv ??= await cargarInventario(db);
+        const nombre = `Inventario_STX_${fmtFecha(inv.fecha).replaceAll('/', '-')}_${fmtHora(inv.fecha).replace(':', 'h')}.xlsx`;
+        await transporte.sendMail({
+          from: `STX Control de Patio <${usuario}>`,
+          to: destinos.map((d) => d.email).join(', '),
+          subject: asuntoInventario(inv),
+          html: cuerpoInventario(inv),
+          attachments: [{ filename: nombre, content: Buffer.from(excelInventario(inv)) }],
+        });
+        await db.from('correos_inventario').update({ enviado_en: new Date().toISOString(), intentos: item.intentos + 1, ultimo_error: null }).eq('id', item.id);
+        enviados++;
+        // Si se juntaron varios atrasados, basta con un solo correo con el inventario actual
+        const resto = inventarios.filter((x) => x.id !== item.id).map((x) => x.id);
+        if (resto.length) {
+          await db.from('correos_inventario').update({ enviado_en: new Date().toISOString(), ultimo_error: 'Incluido en el envío anterior' }).in('id', resto);
+        }
+        break;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        errores.push(`Inventario: ${msg}`);
+        await db.from('correos_inventario').update({ intentos: item.intentos + 1, ultimo_error: msg.slice(0, 1000) }).eq('id', item.id);
+      }
+    }
+  }
+
   const firmasBorradas = await borrarFirmasUsadas(db).catch((e) => {
     errores.push(`Limpieza de firmas: ${e instanceof Error ? e.message : e}`);
     return 0;

@@ -482,6 +482,34 @@ do $$ declare n int; begin
   perform pruebas.ok(n = 0, 'El guardia no puede cambiar la configuración');
 end $$;
 
+
+-- ---------------------------------------------------------------------
+-- Inventario por correo programado
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.falla($q$ select guardar_programacion_inventario(true, array['07:00']) $q$, 'administrador',
+  'El guardia no programa el inventario');
+select pruebas.falla($q$ select solicitar_inventario() $q$, 'administrador', 'El guardia no pide el inventario');
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select pruebas.falla($q$ select guardar_programacion_inventario(true, array['25:00']) $q$, 'no válida', 'Hora inválida se rechaza');
+select pruebas.falla($q$ select guardar_programacion_inventario(true, array[]::text[]) $q$, 'al menos una hora',
+  'Activo sin horas se rechaza');
+select pruebas.ok((guardar_programacion_inventario(true, array['15:00', '07:00', '07:00'])->'horas') = '["07:00", "15:00"]',
+  'Guarda horas ordenadas y sin repetir');
+-- Programar la hora actual (Nuevo Laredo) para que toque ahora
+select guardar_programacion_inventario(true,
+  array[to_char((now() - interval '1 minute') at time zone 'America/Matamoros', 'HH24:MI')]);
+reset role;
+select pruebas.ok(_inventarios_programados() = 1, 'Llega la hora: se crea el envío de inventario');
+select pruebas.ok(_inventarios_programados() = 0, 'No se duplica en la misma hora');
+select pruebas.ok((_tick_correos(null)->>'pendientes')::int > 0, 'El reloj detecta correos pendientes');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select pruebas.ok((solicitar_inventario()->>'id') is not null, 'El admin puede pedir el inventario ahora');
+select pruebas.ok((select count(*) from correos_inventario) = 2, 'El admin ve los envíos de inventario');
+select pruebas.falla($q$ select _tick_correos(null) $q$, 'permission denied', 'La app no ejecuta el reloj');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------

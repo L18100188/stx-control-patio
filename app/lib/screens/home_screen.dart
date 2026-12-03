@@ -11,6 +11,7 @@ import '../widgets/resumen_patio.dart';
 import '../widgets/visual.dart';
 import 'accesos_screen.dart';
 import 'movimiento_screen.dart';
+import 'inventario_correo_screen.dart';
 import 'patio_screen.dart';
 import 'pendientes_screen.dart';
 import 'reportes_screen.dart';
@@ -105,6 +106,9 @@ class _HomeScreenState extends State<HomeScreen> {
         const Color(0xFF0277BD),
         () => _abrir(const ReportesScreen()),
       ),
+    if (perfil.rol == Rol.admin)
+      _Opcion('Inventario por correo', Icons.schedule_send_outlined, 'Horarios y destinatarios', const Color(0xFF6A1B9A),
+          () => _abrir(const InventarioCorreoScreen())),
     if (perfil.rol == Rol.admin)
       _Opcion(
         'Usuarios',
