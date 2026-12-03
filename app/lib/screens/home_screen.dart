@@ -139,22 +139,26 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       Transform.translate(offset: const Offset(0, -16), child: const AvisoCola()),
                       LayoutBuilder(
-                        builder: (context, c) => GridView.count(
-                          crossAxisCount: c.maxWidth > 760 ? 4 : (c.maxWidth > 520 ? 3 : 2),
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          mainAxisSpacing: 12,
-                          crossAxisSpacing: 12,
+                        builder: (context, c) {
+                          final columnas = c.maxWidth > 760 ? 4 : (c.maxWidth > 520 ? 3 : 2);
+                          const espacio = 12.0;
+                          final ancho = (c.maxWidth - espacio * (columnas - 1)) / columnas;
                           // En pantalla ancha las tarjetas son más bajas para no dejar espacio vacío
-                          childAspectRatio: c.maxWidth > 760 ? 1.45 : 1.15,
-                          children: [
-                            for (final (i, o) in opciones.indexed)
-                              _TarjetaOpcion(o)
-                                  .animate()
-                                  .fadeIn(delay: (80 * i).ms, duration: 350.ms)
-                                  .slideY(begin: 0.25, curve: Curves.easeOutCubic),
-                          ],
-                        ),
+                          final alto = ancho / (c.maxWidth > 760 ? 1.45 : 1.15);
+                          // Wrap centrado: la última fila incompleta queda al centro
+                          return Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: espacio,
+                            runSpacing: espacio,
+                            children: [
+                              for (final (i, o) in opciones.indexed)
+                                SizedBox(width: ancho, height: alto, child: _TarjetaOpcion(o))
+                                    .animate()
+                                    .fadeIn(delay: (80 * i).ms, duration: 350.ms)
+                                    .slideY(begin: 0.25, curve: Curves.easeOutCubic),
+                            ],
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -276,11 +280,12 @@ class _TarjetaOpcion extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, c) {
           // El ícono crece con la tarjeta: más grande en PC, cómodo en celular
-          final caja = (math.min(c.maxWidth, c.maxHeight) * 0.46).clamp(50.0, 90.0);
+          final caja = (math.min(c.maxWidth, c.maxHeight - 62) * 0.72).clamp(50.0, 84.0);
           return Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Container(
                   width: caja,
@@ -303,9 +308,10 @@ class _TarjetaOpcion extends StatelessWidget {
                   ),
                   child: Icon(opcion.icono, color: Colors.white, size: caja * 0.55),
                 ),
-                const Spacer(),
+                const SizedBox(height: 12),
                 Text(
                   opcion.titulo,
+                  textAlign: TextAlign.center,
                   style: (caja > 60 ? tema.textTheme.titleMedium : tema.textTheme.titleSmall)?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -315,6 +321,7 @@ class _TarjetaOpcion extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   opcion.descripcion,
+                  textAlign: TextAlign.center,
                   style: tema.textTheme.bodySmall?.copyWith(color: tema.colorScheme.onSurfaceVariant),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
