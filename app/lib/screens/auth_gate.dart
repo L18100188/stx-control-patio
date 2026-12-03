@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../data/cola.dart';
 import '../models/perfil.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
@@ -20,12 +21,17 @@ class _AuthGateState extends State<AuthGate> {
   Future<Perfil?>? _perfil;
 
   Future<Perfil?> _cargarPerfil(String id) async {
-    final fila = await Supabase.instance.client
-        .from('perfiles')
-        .select()
-        .eq('id', id)
-        .maybeSingle();
-    return fila == null ? null : Perfil.desdeMapa(fila);
+    try {
+      final fila = await Supabase.instance.client.from('perfiles').select().eq('id', id).maybeSingle();
+      if (fila != null) await CacheLocal.guardar('perfil_$id', fila);
+      return fila == null ? null : Perfil.desdeMapa(fila);
+    } catch (e) {
+      // Sin señal: se usa el último perfil conocido de este usuario
+      if (!esErrorDeRed(e)) rethrow;
+      final local = await CacheLocal.leer('perfil_$id');
+      if (local == null) rethrow;
+      return Perfil.desdeMapa(Map<String, dynamic>.from(local as Map));
+    }
   }
 
   void _recargar() => setState(() => _usuarioCargado = null);

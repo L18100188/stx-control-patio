@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../data/cola.dart';
 import '../data/repositorio.dart';
 import '../widgets/checklist_inspeccion.dart';
 import '../widgets/firma.dart';
@@ -187,15 +189,46 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     }
 
     setState(() => _enviando = true);
+    final pngGuardia = await _firmaGuardia.aPng();
+    final pngOperador = await _firmaOperador.aPng();
     try {
-      final rutaGuardia = await _repo.subirFirma(_id, 'guardia', await _firmaGuardia.aPng());
-      final rutaOperador = await _repo.subirFirma(_id, 'operador', await _firmaOperador.aPng());
-      final r = await _repo.registrarMovimiento(_payload(rutaGuardia: rutaGuardia, rutaOperador: rutaOperador));
+      final r = await () async {
+        final rutaGuardia = await _repo.subirFirma(_id, 'guardia', pngGuardia);
+        final rutaOperador = await _repo.subirFirma(_id, 'operador', pngOperador);
+        return _repo.registrarMovimiento(_payload(rutaGuardia: rutaGuardia, rutaOperador: rutaOperador));
+      }()
+          .timeout(const Duration(seconds: 30));
       if (!mounted) return;
       await _mostrarResultado(r);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
+      if (esErrorDeRed(e)) {
+        // Sin señal: se guarda en el teléfono y se envía solo al volver la conexión
+        final unidad = _llevaCaja ? 'caja ${_caja.text.trim().toUpperCase()}' : 'trompo ${_tracto.text.trim().toUpperCase()}';
+        await ColaEnvios.instancia.agregar(RegistroPendiente(
+          id: _id,
+          tipo: 'movimiento',
+          descripcion: '${_esEntrada ? 'Entrada' : 'Salida'} de $unidad',
+          payload: _payload(rutaGuardia: 'firmas/$_id/guardia.png', rutaOperador: 'firmas/$_id/operador.png'),
+          firmas: {'guardia': base64Encode(pngGuardia), 'operador': base64Encode(pngOperador)},
+        ));
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (c) => AlertDialog(
+            icon: const IconoResultado(icono: Icons.cloud_upload_outlined, color: Colors.blueGrey),
+            title: const Text('Guardado en el teléfono'),
+            content: const Text('No hay conexión. El registro quedó guardado y se enviará solo en cuanto '
+                'regrese la señal. Puedes ver los pendientes en el menú principal.\n\n'
+                'Si hay anomalías, la unidad sigue RETENIDA hasta que se envíe y se autorice.'),
+            actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Entendido'))],
+          ),
+        );
+        if (mounted) Navigator.pop(context, true);
+        return;
+      }
       await showDialog<void>(
         context: context,
         builder: (c) => AlertDialog(

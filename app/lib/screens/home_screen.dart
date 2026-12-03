@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/perfil.dart';
 import '../theme.dart';
+import '../widgets/aviso_cola.dart';
 import '../widgets/resumen_patio.dart';
 import '../widgets/visual.dart';
 import 'accesos_screen.dart';
@@ -84,6 +85,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         offset: const Offset(0, -28),
                         child: ResumenPatio(key: ValueKey(_version)),
                       ),
+                      Transform.translate(offset: const Offset(0, -16), child: const AvisoCola()),
                       LayoutBuilder(
                         builder: (context, c) => GridView.count(
                           crossAxisCount: c.maxWidth > 760 ? 4 : (c.maxWidth > 520 ? 3 : 2),

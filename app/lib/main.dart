@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
+import 'data/cola.dart';
 import 'screens/auth_gate.dart';
 import 'theme.dart';
 
@@ -10,6 +11,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (Config.completa) {
     await Supabase.initialize(url: Config.supabaseUrl, publishableKey: Config.supabaseKey);
+    // Registros guardados sin señal: se reenvían solos
+    await ColaEnvios.instancia.iniciar();
   }
   runApp(const StxApp());
 }

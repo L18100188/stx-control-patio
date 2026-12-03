@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'cola.dart';
+
 /// Elemento de un catálogo (cliente, empresa, operador).
 class ItemCatalogo {
   final String id;
@@ -185,9 +187,19 @@ class ResultadoRegistro {
 class Repositorio {
   SupabaseClient get _db => Supabase.instance.client;
 
+  /// Consulta en línea y guarda copia local; sin señal usa la copia.
+  Future<List<Map<String, dynamic>>> _filas(String clave, Future<List<Map<String, dynamic>>> Function() q) =>
+      CacheLocal.enLineaOLocal<List<Map<String, dynamic>>>(
+        clave,
+        q,
+        aJson: (r) => r,
+        desdeJson: (j) => [for (final m in j as List) Map<String, dynamic>.from(m as Map)],
+      );
+
   Future<List<ItemCatalogo>> catalogo(Catalogo c) async {
     final columnas = c == Catalogo.operadores ? 'id, nombre, empresa_id' : 'id, nombre';
-    final filas = await _db.from(c.tabla).select(columnas).eq('activo', true).order('nombre');
+    final filas = await _filas('catalogo_${c.tabla}',
+        () async => await _db.from(c.tabla).select(columnas).eq('activo', true).order('nombre'));
     return filas.map(ItemCatalogo.desdeMapa).toList();
   }
 
@@ -199,16 +211,19 @@ class Repositorio {
   }
 
   Future<List<PuntoPlantilla>> puntosPlantilla(String codigo) async {
-    final filas = await _db
-        .from('plantilla_puntos')
-        .select('orden, descripcion, plantillas_inspeccion!inner(codigo)')
-        .eq('plantillas_inspeccion.codigo', codigo)
-        .order('orden');
+    final filas = await _filas(
+        'plantilla_$codigo',
+        () async => await _db
+            .from('plantilla_puntos')
+            .select('orden, descripcion, plantillas_inspeccion!inner(codigo)')
+            .eq('plantillas_inspeccion.codigo', codigo)
+            .order('orden'));
     return filas.map((m) => PuntoPlantilla(m['orden'] as int, m['descripcion'] as String)).toList();
   }
 
   Future<List<UnidadDentro>> unidadesDentro() async {
-    final filas = await _db.from('v_unidades').select().neq('ubicacion', 'fuera').order('numero');
+    final filas = await _filas('unidades_dentro',
+        () async => await _db.from('v_unidades').select().neq('ubicacion', 'fuera').order('numero'));
     return filas.map(UnidadDentro.desdeMapa).toList();
   }
 
@@ -272,12 +287,13 @@ class Repositorio {
 
   // --------------------------------------------------------------- Accesos
   Future<List<PersonaDentro>> personasDentro() async {
-    final filas = await _db.from('v_personas_dentro').select().order('hora_entrada', ascending: false);
+    final filas = await _filas('personas_dentro',
+        () async => await _db.from('v_personas_dentro').select().order('hora_entrada', ascending: false));
     return filas.map(PersonaDentro.desdeMapa).toList();
   }
 
   Future<List<Empleado>> empleados() async {
-    final filas = await _db.from('empleados').select().eq('activo', true).order('nombre');
+    final filas = await _filas('empleados', () async => await _db.from('empleados').select().eq('activo', true).order('nombre'));
     return filas.map(Empleado.desdeMapa).toList();
   }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../data/cola.dart';
 import '../data/repositorio.dart';
 import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
@@ -99,6 +100,19 @@ class _AccesosScreenState extends State<AccesosScreen> {
         return;
       } catch (e) {
         if (!mounted) return;
+        if (esErrorDeRed(e)) {
+          await ColaEnvios.instancia.agregar(RegistroPendiente(
+            id: payload['id'] as String,
+            tipo: 'acceso',
+            descripcion: '$exito (sin conexión): ${widget.tipo.titulo}',
+            payload: payload,
+          ));
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Sin conexión: quedó guardado en el teléfono y se enviará solo'),
+          ));
+          return;
+        }
         final reintentar = await showDialog<bool>(
           context: context,
           builder: (c) => AlertDialog(
