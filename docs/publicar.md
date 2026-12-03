@@ -78,8 +78,9 @@ Se publica gratis en **Cloudflare**. El despachador solo abre una dirección en 
 ### B1. Generar el panel
 ```
 cd C:\dev\stx-control-patio\app
-flutter build web --release --dart-define-from-file=config.json
+flutter build web --release --pwa-strategy=none --dart-define-from-file=config.json
 ```
+`--pwa-strategy=none` evita que el navegador muestre una versión vieja guardada. El archivo `web/_headers` le indica a Cloudflare que no guarde en caché los archivos principales.
 Queda en la carpeta `app\build\web`. Para abrirla: `explorer build`.
 
 ### B2. Publicarlo (primera vez)
@@ -90,7 +91,7 @@ Queda en la carpeta `app\build\web`. Para abrirla: `explorer build`.
 5. La primera vez, el candado de seguridad tarda entre **5 y 15 minutos** en activarse. Mientras tanto, Chrome puede mostrar `ERR_SSL_VERSION_OR_CIPHER_MISMATCH`: solo hay que esperar.
 
 ### B3. Actualizarlo
-1. Repite el paso **B1**.
+1. Repite el paso **B1** (con `--pwa-strategy=none`).
 2. En Cloudflare entra al proyecto → **Create deployment** o **Upload** → arrastra otra vez la carpeta `web`.
 
 ### Notas

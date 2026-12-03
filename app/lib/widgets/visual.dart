@@ -9,8 +9,13 @@ class LogoStx extends StatelessWidget {
   const LogoStx({super.key, this.alto = 48});
 
   @override
-  Widget build(BuildContext context) =>
-      Image.asset('assets/logo_stx.png', height: alto, fit: BoxFit.contain, filterQuality: FilterQuality.medium);
+  Widget build(BuildContext context) => Image.asset(
+        // En modo oscuro: letras blancas (el rojo se conserva)
+        Theme.of(context).brightness == Brightness.dark ? 'assets/logo_stx_oscuro.png' : 'assets/logo_stx.png',
+        height: alto,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+      );
 }
 
 /// Logo dentro de una "píldora" blanca, para fondos oscuros.
@@ -26,7 +31,7 @@ class LogoEnPildora extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 2))],
         ),
-        child: LogoStx(alto: alto),
+        child: Image.asset('assets/logo_stx.png', height: alto, fit: BoxFit.contain),
       );
 }
 
@@ -51,7 +56,7 @@ class PantallaCarga extends StatelessWidget {
                   borderRadius: BorderRadius.circular(28),
                   boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 30, offset: Offset(0, 10))],
                 ),
-                child: const LogoStx(alto: 70),
+                child: Image.asset('assets/logo_stx.png', height: 70),
               )
                   .animate()
                   .fadeIn(duration: 500.ms)
