@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config.dart';
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -31,7 +33,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       await Supabase.instance.client.auth.signInWithPassword(
-        email: _correo.text.trim(),
+        email: Config.correoDeUsuario(_correo.text),
         password: _contrasena.text,
       );
       // AuthGate detecta la sesión y cambia de pantalla.
@@ -46,7 +48,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String _traducir(String mensaje) {
     final m = mensaje.toLowerCase();
-    if (m.contains('invalid login')) return 'Correo o contraseña incorrectos.';
+    if (m.contains('invalid login')) return 'Usuario o contraseña incorrectos.';
     if (m.contains('email not confirmed')) return 'El correo no ha sido confirmado.';
     if (m.contains('rate limit') || m.contains('too many')) {
       return 'Demasiados intentos. Espera un momento.';
@@ -78,14 +80,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextFormField(
                         controller: _correo,
                         decoration: const InputDecoration(
-                          labelText: 'Correo',
-                          prefixIcon: Icon(Icons.email_outlined),
+                          labelText: 'Usuario o correo',
+                          prefixIcon: Icon(Icons.person_outline),
                         ),
                         keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
+                        autocorrect: false,
+                        autofillHints: const [AutofillHints.username],
                         textInputAction: TextInputAction.next,
-                        validator: (v) =>
-                            (v == null || !v.contains('@')) ? 'Escribe un correo válido' : null,
+                        validator: (v) => (v == null || v.trim().length < 3) ? 'Escribe tu usuario' : null,
                       ),
                       const SizedBox(height: 16),
                       TextFormField(

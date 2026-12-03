@@ -8,6 +8,7 @@ import 'movimiento_screen.dart';
 import 'patio_screen.dart';
 import 'pendientes_screen.dart';
 import 'reportes_screen.dart';
+import 'usuarios_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final Perfil perfil;
@@ -49,6 +50,8 @@ class _HomeScreenState extends State<HomeScreen> {
             () => _abrir(PendientesScreen(perfil: perfil))),
       if (perfil.puedeVerReportes)
         _Opcion('Reportes', Icons.assessment_outlined, 'Historial y Excel', () => _abrir(const ReportesScreen())),
+      if (perfil.rol == Rol.admin)
+        _Opcion('Usuarios', Icons.manage_accounts_outlined, 'Guardias y despachadores', () => _abrir(const UsuariosScreen())),
     ];
 
     return Scaffold(
