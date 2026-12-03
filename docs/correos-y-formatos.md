@@ -9,6 +9,8 @@ Cada **entrada o salida** (de caja o de trompo) genera un correo con:
 
 Los trompos llevan solo el Check List CTPAT (puntos 1 a 7); no generan intercambio.
 
+Cuando una anomalía se **autoriza o rechaza**, llega otro correo con la decisión, quién la tomó y el motivo (sin PDF).
+
 El correo lo envía el **servidor** (función `enviar-correo` de Supabase), no el teléfono.
 
 **Espacio:** los PDF no se guardan; solo viajan en el correo. Las imágenes de las firmas se borran de Supabase en cuanto ya no hacen falta: al enviarse el correo, o, en las entradas de caja, al enviarse el correo de salida. Se conservan solo los datos (quién firmó, cuándo y la inspección). **El correo es la copia oficial de los PDF: no lo borres.**
