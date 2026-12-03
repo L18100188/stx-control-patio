@@ -2,9 +2,9 @@
 
 | Rol en la app | `rol` en la base | Ve en el menú | Puede |
 |---|---|---|---|
-| **Administrador** | `admin` | Todo | Todo: registrar, autorizar o rechazar, reportes, catálogos y empleados |
+| **Administrador** | `admin` | Todo, incluido Usuarios | Todo: registrar, autorizar o rechazar, tablero, reportes, usuarios, catálogos y empleados |
 | **Guardia** | `caseta` | Entrada y salida de unidad, Personal, Visitantes, Vehículo particular, Patio | Registrar entradas y salidas; consultar el patio; enviar a taller |
-| **Despachador** | `despachador` | Patio, Pendientes, Reportes | Consultar; retener o liberar unidades; resolver conflictos; autorizar o rechazar anomalías **solo si** `puede_autorizar = true`. No registra entradas ni salidas |
+| **Despachador** | `despachador` | Patio, Pendientes, Tablero, Reportes | Consultar; mandar a taller; retener o liberar unidades; resolver conflictos; autorizar o rechazar anomalías **solo si** `puede_autorizar = true`. No registra entradas ni salidas |
 
 Los permisos se validan en el servidor, no solo en el menú.
 
