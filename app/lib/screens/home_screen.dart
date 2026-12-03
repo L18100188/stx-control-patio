@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -35,33 +37,83 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   List<_Opcion> get _opciones => [
-        if (perfil.puedeOperar) ...[
-          _Opcion('Entrada de unidad', Icons.login_rounded, 'Caja, trompo y sellos', const Color(0xFF2E7D32),
-              () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.entrada))),
-          _Opcion('Salida de unidad', Icons.logout_rounded, 'Caja, trompo y sellos', const Color(0xFFEF6C00),
-              () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.salida))),
-          _Opcion('Personal', Icons.badge_outlined, 'Empleados', const Color(0xFF3949AB),
-              () => _abrir(AccesosScreen(tipo: TipoAcceso.empleado, perfil: perfil))),
-          _Opcion('Visitantes', Icons.engineering_outlined, 'Visitantes y mecánicos', const Color(0xFF00897B),
-              () => _abrir(AccesosScreen(tipo: TipoAcceso.visitante, perfil: perfil))),
-          _Opcion('Vehículo particular', Icons.directions_car_outlined, 'Conductor y acompañantes',
-              const Color(0xFF8E24AA), () => _abrir(AccesosScreen(tipo: TipoAcceso.vehiculo, perfil: perfil))),
-        ],
-        _Opcion('Patio', Icons.grid_view_rounded, 'Inventario en vivo', ColoresStx.azulClaro,
-            () => _abrir(PatioScreen(perfil: perfil))),
-        if (perfil.puedeSupervisar)
-          _Opcion('Pendientes', Icons.warning_amber_rounded, 'Anomalías y conflictos', ColoresStx.rojo,
-              () => _abrir(PendientesScreen(perfil: perfil))),
-        if (perfil.puedeVerReportes)
-          _Opcion('Tablero', Icons.bar_chart_rounded, 'Gráficas del patio', const Color(0xFF00838F),
-              () => _abrir(const TableroScreen())),
-        if (perfil.puedeVerReportes)
-          _Opcion('Reportes', Icons.assessment_outlined, 'Historial y Excel', const Color(0xFF0277BD),
-              () => _abrir(const ReportesScreen())),
-        if (perfil.rol == Rol.admin)
-          _Opcion('Usuarios', Icons.manage_accounts_outlined, 'Guardias y despachadores', const Color(0xFF5D4037),
-              () => _abrir(const UsuariosScreen())),
-      ];
+    if (perfil.puedeOperar) ...[
+      _Opcion(
+        'Entrada de unidad',
+        Icons.login_rounded,
+        'Caja, trompo y sellos',
+        const Color(0xFF2E7D32),
+        () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.entrada)),
+      ),
+      _Opcion(
+        'Salida de unidad',
+        Icons.logout_rounded,
+        'Caja, trompo y sellos',
+        const Color(0xFFEF6C00),
+        () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.salida)),
+      ),
+      _Opcion(
+        'Personal',
+        Icons.badge_outlined,
+        'Empleados',
+        const Color(0xFF3949AB),
+        () => _abrir(AccesosScreen(tipo: TipoAcceso.empleado, perfil: perfil)),
+      ),
+      _Opcion(
+        'Visitantes',
+        Icons.engineering_outlined,
+        'Visitantes y mecánicos',
+        const Color(0xFF00897B),
+        () => _abrir(AccesosScreen(tipo: TipoAcceso.visitante, perfil: perfil)),
+      ),
+      _Opcion(
+        'Vehículo particular',
+        Icons.directions_car_outlined,
+        'Conductor y acompañantes',
+        const Color(0xFF8E24AA),
+        () => _abrir(AccesosScreen(tipo: TipoAcceso.vehiculo, perfil: perfil)),
+      ),
+    ],
+    _Opcion(
+      'Patio',
+      Icons.grid_view_rounded,
+      'Inventario en vivo',
+      ColoresStx.azulClaro,
+      () => _abrir(PatioScreen(perfil: perfil)),
+    ),
+    if (perfil.puedeSupervisar)
+      _Opcion(
+        'Pendientes',
+        Icons.warning_amber_rounded,
+        'Anomalías y conflictos',
+        ColoresStx.rojo,
+        () => _abrir(PendientesScreen(perfil: perfil)),
+      ),
+    if (perfil.puedeVerReportes)
+      _Opcion(
+        'Tablero',
+        Icons.bar_chart_rounded,
+        'Gráficas del patio',
+        const Color(0xFF00838F),
+        () => _abrir(const TableroScreen()),
+      ),
+    if (perfil.puedeVerReportes)
+      _Opcion(
+        'Reportes',
+        Icons.assessment_outlined,
+        'Historial y Excel',
+        const Color(0xFF0277BD),
+        () => _abrir(const ReportesScreen()),
+      ),
+    if (perfil.rol == Rol.admin)
+      _Opcion(
+        'Usuarios',
+        Icons.manage_accounts_outlined,
+        'Guardias y despachadores',
+        const Color(0xFF5D4037),
+        () => _abrir(const UsuariosScreen()),
+      ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +145,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           physics: const NeverScrollableScrollPhysics(),
                           mainAxisSpacing: 12,
                           crossAxisSpacing: 12,
-                          childAspectRatio: 1.15,
+                          // En pantalla ancha las tarjetas son más bajas para no dejar espacio vacío
+                          childAspectRatio: c.maxWidth > 760 ? 1.45 : 1.15,
                           children: [
                             for (final (i, o) in opciones.indexed)
                               _TarjetaOpcion(o)
@@ -167,23 +220,32 @@ class _Encabezado extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 20),
-              Text('${saludo()},', style: const TextStyle(color: Colors.white70, fontSize: 16))
-                  .animate()
-                  .fadeIn(duration: 400.ms),
-              Text(perfil.nombre,
-                      style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold))
-                  .animate()
-                  .fadeIn(delay: 100.ms, duration: 400.ms)
-                  .slideX(begin: -0.05),
+              Text(
+                '${saludo()},',
+                style: const TextStyle(color: Colors.white70, fontSize: 16),
+              ).animate().fadeIn(duration: 400.ms),
+              Text(
+                perfil.nombre,
+                style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold),
+              ).animate().fadeIn(delay: 100.ms, duration: 400.ms).slideX(begin: -0.05),
               const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(icono, color: Colors.white, size: 16),
-                  const SizedBox(width: 6),
-                  Text(perfil.rolTexto, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
-                ]),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icono, color: Colors.white, size: 16),
+                    const SizedBox(width: 6),
+                    Text(
+                      perfil.rolTexto,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ),
               ).animate().fadeIn(delay: 200.ms),
             ],
           ),
@@ -211,36 +273,56 @@ class _TarjetaOpcion extends StatelessWidget {
     final tema = Theme.of(context);
     return TarjetaPresionable(
       onTap: opcion.onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [opcion.color, Color.lerp(opcion.color, Colors.black, 0.25)!],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          // El ícono crece con la tarjeta: más grande en PC, cómodo en celular
+          final caja = (math.min(c.maxWidth, c.maxHeight) * 0.46).clamp(50.0, 90.0);
+          return Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: caja,
+                  height: caja,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [opcion.color, Color.lerp(opcion.color, Colors.black, 0.25)!],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(caja * 0.28),
+                    boxShadow: [
+                      BoxShadow(
+                        color: opcion.color.withValues(alpha: 0.35),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Icon(opcion.icono, color: Colors.white, size: caja * 0.55),
                 ),
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [BoxShadow(color: opcion.color.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))],
-              ),
-              child: Icon(opcion.icono, color: Colors.white, size: 26),
+                const Spacer(),
+                Text(
+                  opcion.titulo,
+                  style: (caja > 60 ? tema.textTheme.titleMedium : tema.textTheme.titleSmall)?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  opcion.descripcion,
+                  style: tema.textTheme.bodySmall?.copyWith(color: tema.colorScheme.onSurfaceVariant),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
-            const Spacer(),
-            Text(opcion.titulo,
-                style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 2),
-            Text(opcion.descripcion,
-                style: tema.textTheme.bodySmall?.copyWith(color: tema.colorScheme.onSurfaceVariant),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
