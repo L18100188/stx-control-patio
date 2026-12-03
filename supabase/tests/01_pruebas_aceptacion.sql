@@ -417,9 +417,12 @@ select pruebas.falla($q$ select registrar_movimiento(pruebas.extra() || jsonb_bu
 select pruebas.falla($q$ select registrar_acceso(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'visitante',
   'sentido', 'entrada', 'nombre', 'X', 'empresa', 'Y', 'verificado', true)) $q$,
   'no tiene permiso', 'Despachador no registra accesos');
-select pruebas.falla($q$ select registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'cambio_ubicacion',
-  'unidad_id', (select id from unidades where numero = 'C-600'), 'ubicacion_destino', 'taller')) $q$,
-  'no tiene permiso', 'Despachador no mueve unidades a taller');
+select pruebas.ok((registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'cambio_ubicacion',
+  'unidad_id', (select id from unidades where numero = 'C-600'), 'ubicacion_destino', 'taller',
+  'fecha_local', '2026-12-01T14:50:00-06'))->>'estado') = 'confirmado', 'Despachador puede mandar a taller');
+select pruebas.falla($q$ select registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'actualizacion',
+  'unidad_id', (select id from unidades where numero = 'C-600'), 'condicion_caja', 'cargada')) $q$,
+  'no tiene permiso', 'Despachador no cambia la condición de la caja');
 select pruebas.ok((registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'actualizacion',
   'unidad_id', (select id from unidades where numero = 'C-600'), 'situacion', 'retenida',
   'fecha_local', '2026-12-01T15:00:00-06'))->>'estado') = 'confirmado',
@@ -447,6 +450,37 @@ set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-00000000000a');
 select pruebas.falla($q$ select * from firmas_por_borrar() $q$, 'permission denied', 'La app no puede usar la limpieza de firmas');
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
+
+-- ---------------------------------------------------------------------
+-- Mejoras: correo de decisiones, historial, gráficas, alerta de días
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.ok((select count(*) from correos_pendientes where tipo = 'decision'
+                    and movimiento_id in ('40000000-0000-0000-0000-0000000000a1', '80000000-0000-0000-0000-000000000001')) = 2,
+  'Autorizar y rechazar generan correo de decisión');
+select pruebas.ok((select count(*) from historial_unidad('c-500')) = 2
+              and (select count(*) from historial_unidad('C-300') where tipo_movimiento = 'cambio_ubicacion') = 1,
+  'Historial de una unidad con entradas, salidas y cambios');
+select pruebas.ok((select detalle_anomalias like '10.%' and decision = 'rechazado' from historial_unidad('EXT-1')),
+  'El historial muestra anomalías y decisión');
+select pruebas.ok((datos_graficas('2026-11-30', '2026-12-01')->'totales'->>'entradas')::int >= 5
+              and jsonb_array_length(datos_graficas('2026-11-30', '2026-12-01')->'por_dia') = 2,
+  'Datos para gráficas por día');
+select pruebas.ok((datos_graficas('2026-11-30', '2026-12-01')->'totales'->>'horas_promedio_patio') is not null,
+  'Gráficas calculan tiempo promedio en patio');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.falla($q$ select datos_graficas('2026-11-01', '2026-12-31') $q$, 'gráficas', 'El guardia no ve gráficas');
+select pruebas.ok((select count(*) from historial_unidad('C-500')) = 2, 'El guardia sí ve el historial de una caja');
+reset role;
+update configuracion set valor = '0' where clave = 'dias_alerta_patio';
+set role authenticated;
+select pruebas.ok((select con_alerta > 0 and dias_alerta = 0 from v_resumen_patio), 'Resumen cuenta unidades con alerta de días');
+do $$ declare n int; begin
+  update configuracion set valor = '3' where clave = 'dias_alerta_patio';
+  get diagnostics n = row_count;
+  perform pruebas.ok(n = 0, 'El guardia no puede cambiar la configuración');
+end $$;
 
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve

@@ -524,6 +524,48 @@ export function cuerpoHtml(m: DatosMovimiento, folio: number | null): string {
 </div>`;
 }
 
+// Correo de decisión (anomalía autorizada o rechazada)
+export interface Decision {
+  decision: 'autorizado' | 'rechazado';
+  quien: string;
+  motivo: string;
+  fecha: Date;
+}
+
+export function asuntoDecision(m: DatosMovimiento, d: Decision): string {
+  const que = d.decision === 'autorizado' ? 'AUTORIZADA' : 'RECHAZADA';
+  const mov = m.tipo === 'entrada' ? 'entrada' : 'salida';
+  const unidad = m.operacion === 'caja' ? `caja ${m.caja}` : `trompo ${m.tracto}`;
+  return `[STX Patio] ${que} ${mov} de ${unidad} con anomalía`;
+}
+
+export function cuerpoDecision(m: DatosMovimiento, d: Decision): string {
+  const ok = d.decision === 'autorizado';
+  const color = ok ? '#1a7f37' : '#b00020';
+  const efecto = ok
+    ? (m.tipo === 'entrada' ? 'La unidad quedó registrada dentro de STX.' : 'La unidad quedó liberada para salir.')
+    : (m.tipo === 'entrada' ? 'La unidad NO entra a STX.' : 'La unidad NO sale y permanece en patio.');
+  const fila = (k: string, v: string) =>
+    `<tr><td style="padding:6px 10px;color:#555;border-bottom:1px solid #eee;white-space:nowrap">${k}</td>` +
+    `<td style="padding:6px 10px;border-bottom:1px solid #eee"><b>${v}</b></td></tr>`;
+  return `<div style="font-family:Arial,sans-serif;max-width:620px">
+  <h2 style="color:${color};margin:0 0 4px">${ok ? 'Anomalía autorizada' : 'Movimiento rechazado'}</h2>
+  <div style="color:#555;margin-bottom:14px">${fmtFecha(d.fecha)} ${fmtHora(d.fecha)} · STX Control de Patio</div>
+  <p style="font-size:15px"><b>${esc(efecto)}</b></p>
+  <table style="border-collapse:collapse;width:100%;font-size:14px">
+    ${fila('Movimiento', `${m.tipo === 'entrada' ? 'Entrada' : 'Salida'} del ${fmtFecha(m.fecha)} ${fmtHora(m.fecha)}`)}
+    ${m.operacion === 'caja' ? fila('Caja', esc(m.caja)) : fila('Operación', 'Trompo')}
+    ${fila('Tractocamión', esc(m.tracto ?? '—'))}
+    ${fila('Empresa transportista', esc(m.empresa ?? '—'))}
+    ${fila('Anomalías', `<span style="color:#b00020">${anomalias(m).map(esc).join('<br>') || '—'}</span>`)}
+    ${fila('Decisión', `<span style="color:${color}">${ok ? 'AUTORIZADA' : 'RECHAZADA'}</span>`)}
+    ${fila('Decidió', esc(d.quien))}
+    ${fila('Motivo', esc(d.motivo))}
+    ${fila('Registró el guardia', esc(m.registro ?? '—'))}
+  </table>
+</div>`;
+}
+
 // -----------------------------------------------------------------------------
 // Lectura de datos
 // -----------------------------------------------------------------------------
@@ -611,7 +653,7 @@ async function procesar(): Promise<Json> {
   if (e1) throw new Error(e1.message);
   if (!destinos?.length) return { enviados: 0, aviso: 'No hay destinatarios activos en correo_destinatarios' };
 
-  const { data: cola, error: e2 } = await db.from('correos_pendientes').select('id, movimiento_id, intentos')
+  const { data: cola, error: e2 } = await db.from('correos_pendientes').select('id, movimiento_id, intentos, tipo')
     .is('enviado_en', null).lt('intentos', MAX_INTENTOS).order('creado_en').limit(POR_CORRIDA);
   if (e2) throw new Error(e2.message);
 
@@ -624,6 +666,27 @@ async function procesar(): Promise<Json> {
   for (const item of cola ?? []) {
     try {
       const m = await cargarMovimiento(db, item.movimiento_id);
+
+      if (item.tipo === 'decision') {
+        const { data: au, error: e3 } = await db.from('autorizaciones')
+          .select('decision, motivo, fecha, quien:perfiles!autorizaciones_autorizado_por_fkey(nombre)')
+          .eq('movimiento_id', item.movimiento_id).single();
+        if (e3) throw new Error(e3.message);
+        const d: Decision = {
+          decision: au.decision, motivo: au.motivo, fecha: new Date(au.fecha),
+          quien: (au.quien as unknown as { nombre?: string } | null)?.nombre ?? '—',
+        };
+        await transporte.sendMail({
+          from: `STX Control de Patio <${usuario}>`,
+          to: destinos.map((x) => x.email).join(', '),
+          subject: asuntoDecision(m, d),
+          html: cuerpoDecision(m, d),
+        });
+        await db.from('correos_pendientes').update({ enviado_en: new Date().toISOString(), intentos: item.intentos + 1, ultimo_error: null }).eq('id', item.id);
+        enviados++;
+        continue;
+      }
+
       const it = await cargarIntercambio(db, item.movimiento_id);
       const fecha = fmtFecha(m.fecha).replaceAll('/', '-');
       const adjuntos = [
