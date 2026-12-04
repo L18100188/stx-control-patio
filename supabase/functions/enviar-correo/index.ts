@@ -714,6 +714,131 @@ async function cargarInventario(db: SupabaseClient): Promise<Inventario> {
 }
 
 // -----------------------------------------------------------------------------
+// Avisos: recordatorio de pendientes y resultado del conteo físico
+// -----------------------------------------------------------------------------
+export interface PendienteAviso {
+  caja: string | null;
+  tractocamion: string | null;
+  tipo_movimiento: string;
+  estado: string;
+  motivo_conflicto: string | null;
+  motivo_retencion: string | null;
+  tiene_anomalia: boolean;
+  fecha_local: string;
+  registrado_por: string | null;
+}
+
+const minutosDesde = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+const espera = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`);
+
+export function correoRecordatorio(lista: PendienteAviso[]): { asunto: string; html: string } {
+  const celda = 'padding:6px 8px;border-bottom:1px solid #eee;font-size:13px';
+  const motivo = (p: PendienteAviso) =>
+    p.estado === 'conflicto' ? `Conflicto: ${p.motivo_conflicto ?? ''}`
+      : [p.motivo_retencion ? `Salida de unidad ${p.motivo_retencion}` : '', p.tiene_anomalia ? 'Anomalía en inspección' : '']
+          .filter(Boolean).join(' · ');
+  return {
+    asunto: `[STX Patio] ⏰ ${lista.length} pendiente(s) sin autorizar`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:760px">
+  <h2 style="color:#c25e00;margin:0 0 4px">Pendientes sin decisión</h2>
+  <p>Estas unidades están <b>esperando</b> que un despachador autorizado o el administrador las autorice o rechace
+     en la sección <b>Pendientes</b> de la app. Mientras tanto, <b>no se deben liberar</b>.</p>
+  <table style="border-collapse:collapse;width:100%">
+    <tr style="background:#1b3550;color:#fff;text-align:left">
+      <th style="${celda}">Unidad</th><th style="${celda}">Movimiento</th><th style="${celda}">Motivo</th>
+      <th style="${celda}">Esperando</th><th style="${celda}">Registró</th></tr>
+    ${lista.map((p) => `<tr>
+      <td style="${celda}"><b>${esc([p.caja, p.tractocamion].filter(Boolean).join(' / '))}</b></td>
+      <td style="${celda}">${p.tipo_movimiento === 'entrada' ? 'Entrada' : 'Salida'}</td>
+      <td style="${celda};color:#b00020">${esc(motivo(p))}</td>
+      <td style="${celda}"><b>${espera(minutosDesde(p.fecha_local))}</b></td>
+      <td style="${celda}">${esc(p.registrado_por ?? '—')}</td></tr>`).join('')}
+  </table>
+</div>`,
+  };
+}
+
+export interface ResultadoConteo {
+  iniciado_por: string | null;
+  cerrado_por: string | null;
+  iniciado_en: string;
+  cerrado_en: string;
+  notas: string | null;
+  en_sistema: number;
+  encontradas: number;
+  no_encontradas: string[];
+  sin_registro: string[];
+}
+
+export function correoConteo(c: ResultadoConteo): { asunto: string; html: string } {
+  const dif = c.no_encontradas.length + c.sin_registro.length;
+  const lista = (titulo: string, color: string, nums: string[], explica: string) => nums.length === 0 ? '' : `
+    <h3 style="color:${color};margin:16px 0 4px">${titulo} (${nums.length})</h3>
+    <p style="margin:0 0 6px;color:#555;font-size:13px">${explica}</p>
+    <p style="font-size:15px"><b>${nums.map(esc).join(' · ')}</b></p>`;
+  return {
+    asunto: dif === 0
+      ? `[STX Patio] Conteo de patio sin diferencias ✓ (${c.encontradas} unidades)`
+      : `[STX Patio] ⚠ Conteo de patio: ${dif} diferencia(s)`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:700px">
+  <h2 style="color:${dif ? '#b00020' : '#1a7f37'};margin:0 0 4px">Conteo físico del patio ${dif ? 'con diferencias' : 'sin diferencias'}</h2>
+  <div style="color:#555;margin-bottom:12px">${fmtFecha(new Date(c.cerrado_en))} ${fmtHora(new Date(c.cerrado_en))} ·
+    hecho por ${esc(c.cerrado_por ?? c.iniciado_por ?? '—')} (inició ${fmtHora(new Date(c.iniciado_en))})</div>
+  <p>En el sistema había <b>${c.en_sistema}</b> unidades; se encontraron <b>${c.encontradas}</b>.</p>
+  ${lista('En el sistema pero NO se encontraron', '#b00020', c.no_encontradas,
+          'Posible salida sin registrar o unidad mal ubicada. Revisar con cámaras y registros.')}
+  ${lista('Encontradas SIN registro de entrada', '#c25e00', c.sin_registro,
+          'Posible entrada sin registrar. Registrar su entrada o aclarar.')}
+  ${c.notas ? `<p><b>Notas del guardia:</b> ${esc(c.notas)}</p>` : ''}
+</div>`,
+  };
+}
+
+async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html: string) => Promise<void>, errores: string[]) {
+  const { data: avisos } = await db.from('correos_avisos').select('id, tipo, referencia, intentos')
+    .is('enviado_en', null).lt('intentos', MAX_INTENTOS).order('creado_en').limit(10);
+  let enviados = 0;
+  for (const a of avisos ?? []) {
+    try {
+      let correo: { asunto: string; html: string } | null = null;
+      if (a.tipo === 'recordatorio') {
+        const ids = (a.referencia?.movimientos ?? []) as string[];
+        const { data, error } = await db.from('v_pendientes')
+          .select('caja, tractocamion, tipo_movimiento, estado, motivo_conflicto, motivo_retencion, tiene_anomalia, fecha_local, registrado_por')
+          .in('id', ids).order('fecha_local');
+        if (error) throw new Error(error.message);
+        if (data?.length) correo = correoRecordatorio(data as PendienteAviso[]); // si ya se resolvieron, no se envía
+      } else if (a.tipo === 'conteo') {
+        const id = a.referencia?.conteo_id as string;
+        const [r, it] = await Promise.all([
+          db.from('v_conteos').select('*').eq('id', id).single(),
+          db.from('conteo_items').select('numero, en_sistema, encontrada').eq('conteo_id', id).order('numero'),
+        ]);
+        if (r.error) throw new Error(r.error.message);
+        if (it.error) throw new Error(it.error.message);
+        const items = it.data ?? [];
+        correo = correoConteo({
+          ...r.data,
+          en_sistema: Number(r.data.en_sistema),
+          encontradas: Number(r.data.encontradas),
+          no_encontradas: items.filter((x) => x.en_sistema && x.encontrada === false).map((x) => x.numero),
+          sin_registro: items.filter((x) => !x.en_sistema).map((x) => x.numero),
+        });
+      }
+      if (correo) await enviar(correo.asunto, correo.html);
+      await db.from('correos_avisos').update({ enviado_en: new Date().toISOString(), intentos: a.intentos + 1,
+        ultimo_error: correo ? null : 'Ya no había pendientes' }).eq('id', a.id);
+      if (correo) enviados++;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      errores.push(`Aviso ${a.tipo}: ${msg}`);
+      await db.from('correos_avisos').update({ intentos: a.intentos + 1, ultimo_error: msg.slice(0, 1000) }).eq('id', a.id);
+    }
+  }
+  return enviados;
+}
+
+// -----------------------------------------------------------------------------
 // Lectura de datos
 // -----------------------------------------------------------------------------
 async function cargarMovimiento(db: SupabaseClient, id: string): Promise<DatosMovimiento> {
@@ -888,6 +1013,13 @@ async function procesar(): Promise<Json> {
       }
     }
   }
+
+  enviados += await procesarAvisos(db, (asunto, html) => transporte.sendMail({
+    from: `STX Control de Patio <${usuario}>`,
+    to: destinos.map((d) => d.email).join(', '),
+    subject: asunto,
+    html,
+  }).then(() => {}), errores);
 
   const firmasBorradas = await borrarFirmasUsadas(db).catch((e) => {
     errores.push(`Limpieza de firmas: ${e instanceof Error ? e.message : e}`);
