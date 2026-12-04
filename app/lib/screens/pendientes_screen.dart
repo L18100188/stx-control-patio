@@ -113,7 +113,12 @@ class _TarjetaPendiente extends StatelessWidget {
         leading: Icon(conflicto ? Icons.report_problem_outlined : Icons.warning_amber, color: color, size: 32),
         title: Text('${p.tipoMovimiento == 'entrada' ? 'Entrada' : 'Salida'} · ${p.unidades}'),
         subtitle: Text([
-          conflicto ? 'Conflicto: ${p.motivoConflicto ?? ''}' : 'Anomalía en inspección — unidad retenida',
+          conflicto
+              ? 'Conflicto: ${p.motivoConflicto ?? ''}'
+              : [
+                  if (p.motivoRetencion != null) 'Salida de unidad ${p.motivoRetencion}',
+                  if (p.tieneAnomalia) 'Anomalía en inspección',
+                ].join(' · '),
           '${fechaHora(p.fecha)} · ${p.registradoPor ?? ''}',
         ].join('\n')),
         isThreeLine: true,
@@ -220,6 +225,18 @@ class _DetallePendienteState extends State<_DetallePendiente> {
               style: tema.textTheme.titleLarge),
           const SizedBox(height: 4),
           Text('${fechaHora(p.fecha)} · registró ${p.registradoPor ?? ''}'),
+          if (p.motivoRetencion != null) ...[
+            const SizedBox(height: 16),
+            Card(
+              color: Colors.red.withValues(alpha: 0.12),
+              child: ListTile(
+                leading: const Icon(Icons.lock_clock, color: Colors.red),
+                title: Text(p.motivoRetencion!, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: const Text('El guardia registró la salida de una unidad retenida o en taller. '
+                    '"Autorizar" la deja salir (queda disponible); "Rechazar" la mantiene donde está.'),
+              ),
+            ),
+          ],
           if (conflicto) ...[
             const SizedBox(height: 16),
             Card(

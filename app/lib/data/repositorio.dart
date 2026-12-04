@@ -103,6 +103,7 @@ class Pendiente {
   final DateTime fecha;
   final String? registradoPor;
   final bool tieneAnomalia;
+  final String? motivoRetencion;
 
   const Pendiente({
     required this.id,
@@ -115,6 +116,7 @@ class Pendiente {
     this.tractocamion,
     this.motivoConflicto,
     this.registradoPor,
+    this.motivoRetencion,
   });
 
   factory Pendiente.desdeMapa(Map<String, dynamic> m) => Pendiente(
@@ -128,6 +130,7 @@ class Pendiente {
         fecha: DateTime.parse(m['fecha_local'] as String),
         registradoPor: m['registrado_por'] as String?,
         tieneAnomalia: m['tiene_anomalia'] as bool? ?? false,
+        motivoRetencion: m['motivo_retencion'] as String?,
       );
 
   String get unidades => [if (caja != null) 'Caja $caja', if (tractocamion != null) 'Tracto $tractocamion'].join(' · ');
@@ -190,14 +193,17 @@ class ResultadoRegistro {
   final String? motivoConflicto;
   final bool duplicado;
   final int? folioIntercambio;
+  final String? motivoRetencion; // salida de unidad retenida o en taller
 
-  const ResultadoRegistro(this.estado, this.motivoConflicto, this.duplicado, this.folioIntercambio);
+  const ResultadoRegistro(this.estado, this.motivoConflicto, this.duplicado, this.folioIntercambio,
+      [this.motivoRetencion]);
 
   factory ResultadoRegistro.desdeMapa(Map<String, dynamic> m) => ResultadoRegistro(
         m['estado'] as String? ?? 'confirmado',
         m['motivo_conflicto'] as String?,
         m['duplicado'] as bool? ?? false,
         (m['folio_intercambio'] as num?)?.toInt(),
+        m['motivo_retencion'] as String?,
       );
 }
 

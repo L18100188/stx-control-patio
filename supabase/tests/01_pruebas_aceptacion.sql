@@ -531,6 +531,42 @@ select pruebas.ok((select danos_entrada from v_unidades where numero = 'DAN-1')
   'Patio muestra daños, llantas y accesorios del intercambio de entrada');
 select pruebas.ok((select anomalias_entrada = 0 from v_unidades where numero = 'DAN-1'), 'Sin anomalías de inspección: 0');
 
+
+-- ---------------------------------------------------------------------
+-- Salida de unidades retenidas o en taller: requiere autorización
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+-- C-600 quedó retenida y en taller en pruebas anteriores
+select pruebas.ok((select r->>'estado' = 'pendiente_autorizacion' and r->>'motivo_retencion' = 'C-600: RETENIDA y EN TALLER'
+                     from (select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+                       'id', 'a0000000-0000-0000-0000-000000000001', 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja',
+                       'caja_numero', 'C-600', 'condicion_caja', 'vacia', 'fecha_local', '2026-12-01T17:00:00-06',
+                       'inspecciones', jsonb_build_array(pruebas.insp('caja')))) as r) x),
+  'Salida de caja retenida y en taller queda pendiente de autorización');
+select pruebas.ok((select ubicacion <> 'fuera' from v_unidades where numero = 'C-600'), 'La caja retenida NO sale del patio');
+select pruebas.ok((select motivo_retencion = 'C-600: RETENIDA y EN TALLER' from v_pendientes
+                    where id = 'a0000000-0000-0000-0000-000000000001'), 'Aparece en Pendientes con el motivo');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select autorizar_movimiento('a0000000-0000-0000-0000-000000000001', 'Ya se reparó y se liberó');
+select pruebas.ok((select ubicacion = 'fuera' and situacion = 'disponible' from v_unidades where numero = 'C-600'),
+  'Al autorizar, la caja sale y queda disponible');
+
+-- DAN-1: el guardia la manda a taller, intenta sacarla y se rechaza
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_cambio(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'cambio_ubicacion',
+  'unidad_id', (select id from unidades where numero = 'DAN-1'), 'ubicacion_destino', 'taller',
+  'fecha_local', '2026-12-01T16:30:00-06'));
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', 'a0000000-0000-0000-0000-000000000002', 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja',
+  'caja_numero', 'DAN-1', 'condicion_caja', 'vacia', 'fecha_local', '2026-12-01T16:45:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'motivo_retencion') = 'DAN-1: EN TALLER',
+  'Salida de caja en taller queda pendiente');
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select rechazar_movimiento('a0000000-0000-0000-0000-000000000002', 'Sigue en reparación');
+select pruebas.ok((select ubicacion = 'taller' from v_unidades where numero = 'DAN-1') and intercambio_abierto('DAN-1') is not null,
+  'Al rechazar, la caja se queda en taller y su intercambio sigue abierto');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------

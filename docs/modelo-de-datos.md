@@ -18,6 +18,7 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20261203000012_mejoras.sql` | Taller para despachador, correo de decisiones, alerta de días, historial, gráficas y tiempo real |
 | `20261204000013_inventario_por_correo.sql` | Inventario del patio por correo a horas programadas |
 | `20261204000014_fallas_de_entrada.sql` | Fallas de entrada visibles mientras la unidad está en patio |
+| `20261204000015_salida_retenidas.sql` | La salida de una unidad retenida o en taller requiere autorización |
 
 ## Decisiones de arquitectura
 
@@ -96,7 +97,7 @@ Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El 
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 108 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 114 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 

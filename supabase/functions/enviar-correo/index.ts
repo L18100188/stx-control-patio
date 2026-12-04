@@ -59,6 +59,7 @@ export interface DatosMovimiento {
   operacion: 'caja' | 'trompo';
   estado: string;
   motivoConflicto: string | null;
+  motivoRetencion?: string | null; // salida de unidad retenida o en taller
   fecha: Date;
   caja: string | null;
   tracto: string | null;
@@ -489,14 +490,17 @@ export function asunto(m: DatosMovimiento): string {
   const a = anomalias(m);
   const que = m.tipo === 'entrada' ? 'ENTRADA' : 'SALIDA';
   const unidad = m.operacion === 'caja' ? `caja ${m.caja} · ${textoCondicion(m.condicion)}` : `trompo ${m.tracto}`;
-  return `[STX Patio] ${que} ${unidad} · ${a.length ? `CON ${a.length} ANOMALÍA(S)` : 'Sin anomalías'}`;
+  const pendiente = m.motivoRetencion ? ' · PENDIENTE (unidad retenida o en taller)' : '';
+  return `[STX Patio] ${que} ${unidad} · ${a.length ? `CON ${a.length} ANOMALÍA(S)` : 'Sin anomalías'}${pendiente}`;
 }
 
 const esc = (t: unknown) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 export function cuerpoHtml(m: DatosMovimiento, folio: number | null): string {
   const a = anomalias(m);
-  const estado = m.estado === 'pendiente_autorizacion'
+  const estado = m.estado === 'pendiente_autorizacion' && m.motivoRetencion
+    ? `<b style="color:#b00020">SALIDA PENDIENTE de autorización — ${esc(m.motivoRetencion)}</b>`
+    : m.estado === 'pendiente_autorizacion'
     ? '<b style="color:#c25e00">RETENIDA — pendiente de autorización</b>'
     : m.estado === 'conflicto'
       ? `<b style="color:#b00020">En conflicto:</b> ${esc(m.motivoConflicto)}`
@@ -714,7 +718,7 @@ async function cargarInventario(db: SupabaseClient): Promise<Inventario> {
 // -----------------------------------------------------------------------------
 async function cargarMovimiento(db: SupabaseClient, id: string): Promise<DatosMovimiento> {
   const { data: m, error } = await db.from('movimientos').select(`
-      id, tipo_movimiento, tipo_operacion, estado, motivo_conflicto, fecha_local, condicion_caja, observaciones,
+      id, tipo_movimiento, tipo_operacion, estado, motivo_conflicto, motivo_retencion, fecha_local, condicion_caja, observaciones,
       caja:unidades!movimientos_caja_id_fkey(numero),
       tracto:unidades!movimientos_tractocamion_id_fkey(numero),
       empresa:empresas(nombre), operador:operadores(nombre), cliente:clientes(nombre),
@@ -744,6 +748,7 @@ async function cargarMovimiento(db: SupabaseClient, id: string): Promise<DatosMo
     operacion: m.tipo_operacion,
     estado: m.estado,
     motivoConflicto: m.motivo_conflicto,
+    motivoRetencion: m.motivo_retencion,
     fecha: new Date(m.fecha_local),
     caja: numero(m.caja),
     tracto: numero(m.tracto),

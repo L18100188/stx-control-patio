@@ -251,6 +251,13 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   Future<void> _mostrarResultado(ResultadoRegistro r) {
     final accion = _esEntrada ? 'Entrada' : 'Salida';
     final (icono, color, titulo, texto) = switch (r.estado) {
+      'pendiente_autorizacion' when r.motivoRetencion != null => (
+          Icons.lock_clock,
+          Colors.red,
+          'Salida PENDIENTE de autorización',
+          'La unidad está ${r.motivoRetencion!.split(': ').last}. NO puede salir hasta que un despachador '
+              'autorizado o el administrador lo autorice en Pendientes.\n\n${r.motivoRetencion}',
+        ),
       'pendiente_autorizacion' => (
           Icons.warning_amber,
           Colors.orange,
@@ -409,6 +416,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                 if (_llevaCaja) ...[
                   campoNumero(_caja, 'Número de caja', 'caja'),
                   if (!_esEntrada && _cajaEnPatio != null && _caja.text.trim().isNotEmpty) ...[
+                    _AvisoRetencion(u: _cajaEnPatio!),
                     const SizedBox(height: 8),
                     FallasEntrada(u: _cajaEnPatio!, titulo: 'Esta caja entró con fallas: revisa si sale igual'),
                   ],
@@ -416,6 +424,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                 ],
                 if (_llevaTracto) campoNumero(_tracto, 'Número económico del tractocamión', 'tractocamion'),
                 if (_llevaTracto && !_esEntrada && _tractoEnPatio != null && _tracto.text.trim() == _tractoEnPatio!.numero) ...[
+                  _AvisoRetencion(u: _tractoEnPatio!),
                   const SizedBox(height: 8),
                   FallasEntrada(u: _tractoEnPatio!, titulo: 'Este tracto entró con fallas: revisa si sale igual'),
                 ],
@@ -680,6 +689,38 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Aviso cuando la unidad que se quiere sacar está retenida o en taller.
+class _AvisoRetencion extends StatelessWidget {
+  final UnidadDentro u;
+  const _AvisoRetencion({required this.u});
+
+  @override
+  Widget build(BuildContext context) {
+    final retenida = u.situacion == 'retenida';
+    final taller = u.ubicacion == 'taller';
+    if (!retenida && !taller) return const SizedBox.shrink();
+    final estado = [if (retenida) 'RETENIDA', if (taller) 'EN TALLER'].join(' y ');
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.red.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.red),
+      ),
+      child: Row(children: [
+        const Icon(Icons.lock_clock, color: Colors.red),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text('${u.numero} está $estado. Puedes registrar la salida, pero quedará PENDIENTE y la unidad '
+              'no podrá salir hasta que la autoricen.',
+              style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600)),
+        ),
+      ]),
     );
   }
 }
