@@ -567,6 +567,54 @@ select pruebas.ok((select ubicacion = 'taller' from v_unidades where numero = 'D
   'Al rechazar, la caja se queda en taller y su intercambio sigue abierto');
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 
+
+-- ---------------------------------------------------------------------
+-- Controles: pase, unidades en espera, recordatorios y conteo físico
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((select p->>'decision' = 'autorizado' and p->>'decidio' = 'Despachador autorizado' and p->>'caja' = 'C-300'
+                     from (select pase_movimiento('40000000-0000-0000-0000-0000000000a1') as p) x),
+  'El pase muestra la decisión y quién autorizó');
+select pruebas.ok(exists (select 1 from jsonb_array_elements(unidades_en_espera()) e
+                           where e->>'estado' in ('pendiente_autorizacion', 'conflicto')),
+  'La caseta ve las unidades en espera de autorización');
+
+-- Recordatorios
+select pruebas.falla($q$ select guardar_recordatorio(true, 30, 60) $q$, 'administrador', 'El guardia no cambia los recordatorios');
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select pruebas.falla($q$ select guardar_recordatorio(true, 1, 60) $q$, 'entre 5', 'Primer aviso muy corto se rechaza');
+select guardar_recordatorio(true, 30, 60);
+reset role;
+update movimientos set recibido_en = now() - interval '2 hours' where estado in ('pendiente_autorizacion', 'conflicto');
+select pruebas.ok(_recordatorios_pendientes() >= 1, 'Pendientes de más de 30 minutos generan recordatorio');
+select pruebas.ok(_recordatorios_pendientes() = 0, 'No se repite antes de la hora');
+select pruebas.ok((select count(*) from correos_avisos where tipo = 'recordatorio') = 1
+              and (_tick_correos(null)->>'pendientes')::int > 0, 'El recordatorio queda en la cola de correos');
+set role authenticated;
+
+-- Conteo físico
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla($q$ select iniciar_conteo() $q$, 'no puede hacer conteos', 'El despachador no hace conteos');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+create temp table t_conteo as select iniciar_conteo() as id;
+select pruebas.ok((select id from t_conteo) = iniciar_conteo(), 'Solo hay un conteo abierto a la vez');
+select pruebas.ok((select count(*) from conteo_items where conteo_id = (select id from t_conteo))
+                  = (select count(*) from v_unidades where ubicacion <> 'fuera'),
+  'El conteo toma la foto del inventario actual');
+select pruebas.falla($q$ select cerrar_conteo((select id from t_conteo)) $q$, 'Faltan', 'No se cierra con unidades sin revisar');
+select pruebas.falla($q$ select marcar_conteo((select id from t_conteo), 'NO-EXISTE', false) $q$, 'no está en el inventario',
+  'No se marca como faltante algo que no está en el inventario');
+select marcar_conteo((select id from t_conteo), 'FANTASMA-1', true, 'caja');
+select marcar_conteo((select id from t_conteo), numero, numero <> 'C-300')
+  from conteo_items where conteo_id = (select id from t_conteo) and en_sistema;
+select pruebas.ok((select (cerrar_conteo((select id from t_conteo), 'Ronda turno A')->>'no_encontradas')::int = 1), 'Cierra el conteo');
+select pruebas.ok((select no_encontradas = 1 and sin_registro = 1 and por_revisar = 0 from v_conteos
+                    where id = (select id from t_conteo)), 'Resumen: 1 no encontrada y 1 sin registro');
+reset role;
+select pruebas.ok(exists (select 1 from correos_avisos where tipo = 'conteo'), 'El resultado del conteo se envía por correo');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------
