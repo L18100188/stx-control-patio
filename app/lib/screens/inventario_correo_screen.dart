@@ -24,6 +24,11 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
   bool _guardando = false;
   bool _enviando = false;
   List<Map<String, dynamic>> _destinatarios = [];
+  // Recordatorio de pendientes sin decisión
+  bool _recActivo = true;
+  int _recMinutos = 30;
+  int _recRepetir = 60;
+  bool _recCambios = false;
   List<Map<String, dynamic>> _envios = [];
 
   @override
@@ -41,11 +46,17 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
       final cfg = await _db.from('configuracion').select('valor').eq('clave', 'reporte_inventario').maybeSingle();
       final valor = Map<String, dynamic>.from((cfg?['valor'] as Map?) ?? const {});
       final dest = await _db.from('correo_destinatarios').select().order('email');
+      final rec = await _db.from('configuracion').select('valor').eq('clave', 'recordatorio_pendientes').maybeSingle();
+      final r = Map<String, dynamic>.from((rec?['valor'] as Map?) ?? const {});
       final env = await _db.from('correos_inventario').select().order('creado_en', ascending: false).limit(10);
       setState(() {
         _activo = valor['activo'] == true;
         _horas = ((valor['horas'] as List?) ?? const []).cast<String>()..sort();
         _destinatarios = dest;
+        _recActivo = r['activo'] != false;
+        _recMinutos = (r['minutos'] as num?)?.toInt() ?? 30;
+        _recRepetir = (r['repetir_cada'] as num?)?.toInt() ?? 60;
+        _recCambios = false;
         _envios = env;
         _cambios = false;
         _cargando = false;
@@ -88,6 +99,17 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
       _aviso(mensajeDeError(e));
     } finally {
       if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Future<void> _guardarRecordatorio() async {
+    try {
+      await _db.rpc('guardar_recordatorio',
+          params: {'p_activo': _recActivo, 'p_minutos': _recMinutos, 'p_repetir': _recRepetir});
+      _aviso('Recordatorio guardado');
+      setState(() => _recCambios = false);
+    } catch (e) {
+      _aviso(mensajeDeError(e));
     }
   }
 
@@ -163,7 +185,7 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Inventario por correo'),
+        title: const Text('Correos y avisos'),
         actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargar, icon: const Icon(Icons.refresh))],
       ),
       body: _cargando
@@ -241,6 +263,64 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
                               onPressed: _enviando ? null : _enviarAhora,
                               child: Text(_enviando ? 'Enviando…' : 'Enviar'),
                             ),
+                          ),
+                        ),
+
+                        // ---------------------------------------------------- Recordatorio de pendientes
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              titulo(Icons.alarm, 'Recordatorio de pendientes'),
+                              const SizedBox(height: 4),
+                              const Text('Si una anomalía, salida retenida o conflicto no se autoriza ni se rechaza, '
+                                  'se avisa por correo a los destinatarios.'),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(_recActivo ? 'Activado' : 'Apagado'),
+                                value: _recActivo,
+                                onChanged: (v) => setState(() {
+                                  _recActivo = v;
+                                  _recCambios = true;
+                                }),
+                              ),
+                              Row(children: [
+                                const Expanded(child: Text('Primer aviso a los')),
+                                DropdownButton<int>(
+                                  value: _recMinutos,
+                                  items: [
+                                    for (final m in {15, 30, 45, 60, 90, 120, _recMinutos}.toList()..sort())
+                                      DropdownMenuItem(value: m, child: Text('$m min')),
+                                  ],
+                                  onChanged: (v) => setState(() {
+                                    _recMinutos = v!;
+                                    _recCambios = true;
+                                  }),
+                                ),
+                              ]),
+                              Row(children: [
+                                const Expanded(child: Text('Repetir cada')),
+                                DropdownButton<int>(
+                                  value: _recRepetir,
+                                  items: [
+                                    for (final m in {30, 60, 120, 240, _recRepetir}.toList()..sort())
+                                      DropdownMenuItem(value: m, child: Text(m < 60 ? '$m min' : '${m ~/ 60} h')),
+                                  ],
+                                  onChanged: (v) => setState(() {
+                                    _recRepetir = v!;
+                                    _recCambios = true;
+                                  }),
+                                ),
+                              ]),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: FilledButton.icon(
+                                  onPressed: _recCambios ? _guardarRecordatorio : null,
+                                  icon: const Icon(Icons.save),
+                                  label: const Text('Guardar recordatorio'),
+                                ),
+                              ),
+                            ]),
                           ),
                         ),
 

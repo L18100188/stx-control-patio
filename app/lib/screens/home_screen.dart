@@ -7,9 +7,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/perfil.dart';
 import '../theme.dart';
 import '../widgets/aviso_cola.dart';
+import '../widgets/en_espera.dart';
 import '../widgets/resumen_patio.dart';
 import '../widgets/visual.dart';
 import 'accesos_screen.dart';
+import 'conteo_screen.dart';
 import 'movimiento_screen.dart';
 import 'inventario_correo_screen.dart';
 import 'patio_screen.dart';
@@ -82,6 +84,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ColoresStx.azulClaro,
       () => _abrir(PatioScreen(perfil: perfil)),
     ),
+    if (perfil.puedeOperar || perfil.puedeSupervisar)
+      _Opcion('Conteo de patio', Icons.fact_check_outlined, 'Revisión física por turno', const Color(0xFF455A64),
+          () => _abrir(ConteoScreen(perfil: perfil))),
     if (perfil.puedeSupervisar)
       _Opcion(
         'Pendientes',
@@ -107,7 +112,7 @@ class _HomeScreenState extends State<HomeScreen> {
         () => _abrir(const ReportesScreen()),
       ),
     if (perfil.rol == Rol.admin)
-      _Opcion('Inventario por correo', Icons.schedule_send_outlined, 'Horarios y destinatarios', const Color(0xFF6A1B9A),
+      _Opcion('Correos y avisos', Icons.schedule_send_outlined, 'Inventario, recordatorios y destinatarios', const Color(0xFF6A1B9A),
           () => _abrir(const InventarioCorreoScreen())),
     if (perfil.rol == Rol.admin)
       _Opcion(
@@ -142,6 +147,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: ResumenPatio(key: ValueKey(_version)),
                       ),
                       Transform.translate(offset: const Offset(0, -16), child: const AvisoCola()),
+                      if (perfil.puedeOperar || perfil.puedeSupervisar)
+                        Transform.translate(offset: const Offset(0, -16), child: const UnidadesEnEspera()),
                       LayoutBuilder(
                         builder: (context, c) {
                           final columnas = c.maxWidth > 760 ? 4 : (c.maxWidth > 520 ? 3 : 2);

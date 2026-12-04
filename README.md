@@ -34,4 +34,5 @@ docs/
 - [Cómo correr la app](app/README.md)
 - [Correos automáticos y formatos PDF](docs/correos-y-formatos.md)
 - [Usuarios y roles](docs/usuarios.md)
+- [Reglas de caseta y controles](docs/reglas-de-caseta.md)
 - [Publicar la app y el panel web](docs/publicar.md)

@@ -12,6 +12,7 @@ import '../widgets/firma.dart';
 import '../widgets/formatos.dart';
 import '../widgets/selector_catalogo.dart';
 import '../widgets/visual.dart';
+import 'pase_screen.dart';
 
 enum TipoMovimiento { entrada, salida }
 
@@ -203,8 +204,12 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       }()
           .timeout(const Duration(seconds: 30));
       if (!mounted) return;
-      await _mostrarResultado(r);
-      if (mounted) Navigator.pop(context, true);
+      if (r.duplicado) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Este registro ya se había enviado antes')));
+      }
+      // Pase en pantalla completa: verde (puede salir/entrar) o rojo (no liberar)
+      Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => PaseScreen(movimientoId: _id)));
     } catch (e) {
       if (!mounted) return;
       if (esErrorDeRed(e)) {
@@ -246,47 +251,6 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     } finally {
       if (mounted) setState(() => _enviando = false);
     }
-  }
-
-  Future<void> _mostrarResultado(ResultadoRegistro r) {
-    final accion = _esEntrada ? 'Entrada' : 'Salida';
-    final (icono, color, titulo, texto) = switch (r.estado) {
-      'pendiente_autorizacion' when r.motivoRetencion != null => (
-          Icons.lock_clock,
-          Colors.red,
-          'Salida PENDIENTE de autorización',
-          'La unidad está ${r.motivoRetencion!.split(': ').last}. NO puede salir hasta que un despachador '
-              'autorizado o el administrador lo autorice en Pendientes.\n\n${r.motivoRetencion}',
-        ),
-      'pendiente_autorizacion' => (
-          Icons.warning_amber,
-          Colors.orange,
-          '$accion registrada con anomalía',
-          'La unidad queda RETENIDA hasta que un despachador autorizado o el '
-              'administrador la autorice. No la liberes todavía.',
-        ),
-      'conflicto' => (
-          Icons.report_problem_outlined,
-          Colors.red,
-          '$accion guardada con conflicto',
-          '${r.motivoConflicto ?? ''}\n\nEl registro se guardó y el despachador lo revisará.',
-        ),
-      _ => (Icons.check_circle, Colors.green, '$accion registrada', 'El movimiento quedó confirmado.'),
-    };
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (c) => AlertDialog(
-        icon: IconoResultado(icono: icono, color: color),
-        title: Text(titulo),
-        content: Text([
-          if (r.duplicado) 'Este registro ya se había enviado antes.',
-          texto,
-          if (r.folioIntercambio != null) 'Intercambio folio ${r.folioIntercambio}.',
-        ].join('\n\n')),
-        actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Aceptar'))],
-      ),
-    );
   }
 
   // ---------------------------------------------------------------------------
