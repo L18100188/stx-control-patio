@@ -331,6 +331,17 @@ class Repositorio {
   Future<void> registrarAcceso(Map<String, dynamic> payload) =>
       _db.rpc('registrar_acceso', params: {'p': payload});
 
+  /// Si la caseta está bloqueada, el id de la entrada/salida que espera autorización.
+  Future<String?> movimientoBloqueante() async {
+    final cfg = await _db.from('configuracion').select('valor').eq('clave', 'bloqueo_pendientes').maybeSingle();
+    if ((cfg?['valor'] as Map?)?['activo'] == false) return null;
+    final lista = await _db.rpc('unidades_en_espera') as List;
+    for (final m in lista) {
+      if ((m as Map)['estado'] == 'pendiente_autorizacion') return m['id'] as String;
+    }
+    return null;
+  }
+
   // --------------------------------------------------------------- Configuración e historial
   Future<int> diasAlerta() async {
     final f = await _db.from('configuracion').select('valor').eq('clave', 'dias_alerta_patio').maybeSingle();

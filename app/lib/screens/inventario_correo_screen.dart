@@ -29,6 +29,7 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
   int _recMinutos = 30;
   int _recRepetir = 60;
   bool _recCambios = false;
+  bool _bloqueo = true; // caseta bloqueada mientras una unidad espera autorización
   List<Map<String, dynamic>> _envios = [];
 
   @override
@@ -48,6 +49,7 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
       final dest = await _db.from('correo_destinatarios').select().order('email');
       final rec = await _db.from('configuracion').select('valor').eq('clave', 'recordatorio_pendientes').maybeSingle();
       final r = Map<String, dynamic>.from((rec?['valor'] as Map?) ?? const {});
+      final blq = await _db.from('configuracion').select('valor').eq('clave', 'bloqueo_pendientes').maybeSingle();
       final env = await _db.from('correos_inventario').select().order('creado_en', ascending: false).limit(10);
       setState(() {
         _activo = valor['activo'] == true;
@@ -57,6 +59,7 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
         _recMinutos = (r['minutos'] as num?)?.toInt() ?? 30;
         _recRepetir = (r['repetir_cada'] as num?)?.toInt() ?? 60;
         _recCambios = false;
+        _bloqueo = (blq?['valor'] as Map?)?['activo'] != false;
         _envios = env;
         _cambios = false;
         _cargando = false;
@@ -99,6 +102,17 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
       _aviso(mensajeDeError(e));
     } finally {
       if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Future<void> _cambiarBloqueo(bool v) async {
+    setState(() => _bloqueo = v);
+    try {
+      await _db.rpc('guardar_bloqueo_pendientes', params: {'p_activo': v});
+      _aviso(v ? 'Bloqueo de caseta activado' : 'Bloqueo de caseta apagado');
+    } catch (e) {
+      setState(() => _bloqueo = !v);
+      _aviso(mensajeDeError(e));
     }
   }
 
@@ -263,6 +277,18 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
                               onPressed: _enviando ? null : _enviarAhora,
                               child: Text(_enviando ? 'Enviando…' : 'Enviar'),
                             ),
+                          ),
+                        ),
+
+                        // ---------------------------------------------------- Bloqueo de caseta
+                        Card(
+                          child: SwitchListTile(
+                            secondary: Icon(Icons.lock_clock, color: _bloqueo ? Colors.red : Colors.grey),
+                            title: const Text('Bloquear caseta mientras una unidad espera autorización'),
+                            subtitle: const Text('El pase rojo no se puede cerrar y no se registran otras entradas ni '
+                                'salidas de unidades hasta que se autorice o rechace. Las personas no se bloquean.'),
+                            value: _bloqueo,
+                            onChanged: _cambiarBloqueo,
                           ),
                         ),
 

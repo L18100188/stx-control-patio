@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../data/repositorio.dart';
 import '../models/perfil.dart';
 import '../theme.dart';
 import '../widgets/aviso_cola.dart';
@@ -12,6 +13,7 @@ import '../widgets/resumen_patio.dart';
 import '../widgets/visual.dart';
 import 'accesos_screen.dart';
 import 'conteo_screen.dart';
+import 'pase_screen.dart';
 import 'movimiento_screen.dart';
 import 'inventario_correo_screen.dart';
 import 'patio_screen.dart';
@@ -34,6 +36,32 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Perfil get perfil => widget.perfil;
 
+  @override
+  void initState() {
+    super.initState();
+    // Si hay una unidad esperando autorización, su pase rojo aparece de inmediato
+    if (perfil.puedeOperar) WidgetsBinding.instance.addPostFrameCallback((_) => _revisarBloqueo());
+  }
+
+  /// Devuelve true si la caseta está bloqueada (y abre el pase rojo).
+  Future<bool> _revisarBloqueo() async {
+    try {
+      final id = await Repositorio().movimientoBloqueante();
+      if (id == null || !mounted) return false;
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PaseScreen(movimientoId: id)));
+      if (mounted) setState(() => _version++);
+      return true;
+    } catch (_) {
+      return false; // sin señal: el servidor validará al enviar
+    }
+  }
+
+  Future<void> _abrirMovimiento(TipoMovimiento tipo) async {
+    if (await _revisarBloqueo()) return;
+    if (!mounted) return;
+    await _abrir(MovimientoScreen(tipo: tipo));
+  }
+
   Future<void> _abrir(Widget pantalla) async {
     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => pantalla));
     if (mounted) setState(() => _version++);
@@ -46,14 +74,14 @@ class _HomeScreenState extends State<HomeScreen> {
         Icons.login_rounded,
         'Caja, trompo y sellos',
         const Color(0xFF2E7D32),
-        () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.entrada)),
+        () => _abrirMovimiento(TipoMovimiento.entrada),
       ),
       _Opcion(
         'Salida de unidad',
         Icons.logout_rounded,
         'Caja, trompo y sellos',
         const Color(0xFFEF6C00),
-        () => _abrir(const MovimientoScreen(tipo: TipoMovimiento.salida)),
+        () => _abrirMovimiento(TipoMovimiento.salida),
       ),
       _Opcion(
         'Personal',

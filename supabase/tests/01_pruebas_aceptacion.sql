@@ -81,6 +81,8 @@ insert into empleados (id, nombre, numero_empleado) values ('30000000-0000-0000-
 
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000ee', 'nuevo@prueba');
 
+update configuracion set valor = '{"activo": false}' where clave = 'bloqueo_pendientes';
+
 -- A partir de aquí todo corre como usuario autenticado, igual que la app
 set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
@@ -614,6 +616,42 @@ reset role;
 select pruebas.ok(exists (select 1 from correos_avisos where tipo = 'conteo'), 'El resultado del conteo se envía por correo');
 set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
+
+-- ---------------------------------------------------------------------
+-- Bloqueo de caseta mientras una unidad espera autorización
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.falla($q$ select guardar_bloqueo_pendientes(true) $q$, 'administrador', 'El guardia no cambia el bloqueo');
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select guardar_bloqueo_pendientes(true);
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', 'b0000000-0000-0000-0000-000000000001', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'BLQ-1', 'condicion_caja', 'vacia', 'fecha_local', '2026-12-02T08:00:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja', 2))));
+select pruebas.falla($q$ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', 'T-BLQ', 'fecha_local', '2026-12-02T08:05:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('tractocamion')))) $q$,
+  'esperando autorización', 'Con una unidad pendiente, la caseta no registra otra entrada');
+select pruebas.ok((registrar_movimiento(jsonb_build_object('id', 'b0000000-0000-0000-0000-000000000001'))->>'duplicado')::boolean,
+  'Reenviar el mismo registro pendiente no se bloquea');
+select registrar_acceso(jsonb_build_object('id', gen_random_uuid(), 'tipo', 'visitante', 'sentido', 'entrada',
+  'nombre', 'Visita durante bloqueo', 'empresa', 'X', 'verificado', true));
+select pruebas.ok(exists (select 1 from accesos where nombre = 'Visita durante bloqueo'), 'Las personas no se bloquean');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select rechazar_movimiento('b0000000-0000-0000-0000-000000000001', 'Prueba de bloqueo');
+-- Quedan otros pendientes de pruebas anteriores: se resuelven para liberar la caseta
+reset role;
+update movimientos set estado = 'descartado' where estado = 'pendiente_autorizacion';
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', 'T-BLQ', 'fecha_local', '2026-12-02T08:10:00-06',
+  'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
+  'Resuelto el pendiente, la caseta vuelve a registrar');
 
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve

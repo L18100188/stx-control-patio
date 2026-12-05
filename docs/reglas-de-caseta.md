@@ -8,6 +8,15 @@ Al registrar una entrada o salida, la app muestra en pantalla completa:
 - 🔴 **NO LIBERAR**: está esperando autorización (anomalía, unidad retenida o en taller) o en revisión. **No se abre la pluma.** La pantalla **cambia sola a verde** cuando la autorizan.
 - 🔴 **RECHAZADA**: no sale o no entra.
 
+### Caseta en espera (bloqueo)
+Mientras una entrada o salida **espera autorización** (anomalía, unidad retenida o en taller):
+- El **pase rojo no se puede cerrar** y muestra cuánto tiempo lleva esperando.
+- **No se registran otras entradas ni salidas de unidades** en ningún teléfono. Lo valida el servidor.
+- **Personal, visitantes y vehículos particulares sí** se siguen registrando.
+- En cuanto el despachador autoriza o rechaza, el pase cambia solo y la caseta se libera.
+
+Si el despachador no está disponible, el **admin** puede apagar el bloqueo en **Correos y avisos**. Queda registrado quién lo cambió.
+
 En el menú principal, **"Unidades esperando autorización"** muestra en vivo las que esperan y las decididas en las últimas 3 horas. Al tocar una se abre su pase.
 
 ## Quién hace qué
