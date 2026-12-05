@@ -161,10 +161,13 @@ class _Evento extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(children: [
-                      Text(titulo, style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: color)),
-                      if (e['tipo_operacion'] == 'trompo') Text('  · trompo', style: tema.textTheme.bodySmall),
-                      const Spacer(),
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(
+                        child: Text(
+                          '$titulo${e['tipo_operacion'] == 'trompo' ? ' · trompo' : ''}',
+                          style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: color),
+                        ),
+                      ),
                       Text(fechaHora(fecha), style: tema.textTheme.bodySmall),
                     ]),
                     if (e['estado'] == 'pendiente_autorizacion')

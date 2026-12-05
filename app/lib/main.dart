@@ -25,6 +25,14 @@ class StxApp extends StatelessWidget {
     return MaterialApp(
       title: 'STX Control de Patio',
       debugShowCheckedModeBanner: false,
+      // Respeta el tamaño de letra del teléfono, con un máximo para no romper el diseño
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.85, maxScaleFactor: 1.25)),
+          child: child!,
+        );
+      },
       locale: const Locale('es', 'MX'),
       supportedLocales: const [Locale('es', 'MX'), Locale('es')],
       localizationsDelegates: const [

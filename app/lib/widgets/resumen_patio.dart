@@ -58,8 +58,12 @@ class _ResumenPatioState extends State<ResumenPatio> {
               children: [
                 Icon(Icons.insights, color: tema.colorScheme.primary),
                 const SizedBox(width: 8),
-                Text('Resumen del patio', style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                const Spacer(),
+                Expanded(
+                  child: Text('Resumen del patio',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                ),
                 if (d != null)
                   Text('Act. ${hora(DateTime.parse(d['actualizado_en'] as String))}', style: tema.textTheme.bodySmall),
                 IconButton(

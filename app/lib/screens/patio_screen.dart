@@ -265,10 +265,16 @@ class _TarjetaUnidad extends StatelessWidget {
       child: ListTile(
         onTap: onTap,
         leading: Icon(esCaja ? Icons.inventory_2_outlined : Icons.local_shipping_outlined, size: 30),
-        title: Row(
+        // Wrap: si las etiquetas no caben en una línea, bajan a la siguiente
+        title: Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Flexible(child: Text(u.numero, style: const TextStyle(fontWeight: FontWeight.bold))),
-            const SizedBox(width: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text(u.numero, style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
             if (esCaja && u.condicion != null)
               _Etiqueta(u.condicion == 'cargada' ? 'Cargada' : 'Vacía',
                   u.condicion == 'cargada' ? Colors.blue : Colors.grey),

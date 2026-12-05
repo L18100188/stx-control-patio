@@ -32,7 +32,10 @@ class FallasEntrada extends StatelessWidget {
         Row(children: [
           const Icon(Icons.warning_amber_rounded, color: Colors.deepOrange),
           const SizedBox(width: 8),
-          Text(titulo, style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: Colors.deepOrange)),
+          Expanded(
+            child: Text(titulo,
+                style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: Colors.deepOrange)),
+          ),
         ]),
         if (u.anomaliasEntrada > 0)
           linea(Icons.fact_check_outlined, 'Inspección CTPAT: ${u.detalleAnomalias ?? '${u.anomaliasEntrada} punto(s)'}'),

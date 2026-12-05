@@ -155,7 +155,12 @@ class _HomeScreenState extends State<HomeScreen> {
                           const espacio = 12.0;
                           final ancho = (c.maxWidth - espacio * (columnas - 1)) / columnas;
                           // En pantalla ancha las tarjetas son más bajas para no dejar espacio vacío
-                          final alto = ancho / (c.maxWidth > 760 ? 1.45 : 1.15);
+                          // Alto según el ancho, pero nunca menor a lo que necesitan el ícono y el
+                          // texto con el tamaño de letra del teléfono (letra grande = tarjeta más alta)
+                          final escala = MediaQuery.textScalerOf(context).scale(14) / 14;
+                          final caja = (ancho * 0.36).clamp(46.0, 84.0);
+                          final minimo = 28 + caja + 10 + (2 * 21 + 2 * 17) * escala + 6;
+                          final alto = math.max(ancho / (c.maxWidth > 760 ? 1.45 : 1.15), minimo);
                           // Wrap centrado: la última fila incompleta queda al centro
                           return Wrap(
                             alignment: WrapAlignment.center,
@@ -291,7 +296,8 @@ class _TarjetaOpcion extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, c) {
           // El ícono crece con la tarjeta: más grande en PC, cómodo en celular
-          final caja = (math.min(c.maxWidth, c.maxHeight - 62) * 0.72).clamp(50.0, 84.0);
+          // Mismo tamaño de ícono que se usó para calcular el alto de la tarjeta
+          final caja = (c.maxWidth * 0.36).clamp(46.0, 84.0);
           return Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -334,7 +340,7 @@ class _TarjetaOpcion extends StatelessWidget {
                   opcion.descripcion,
                   textAlign: TextAlign.center,
                   style: tema.textTheme.bodySmall?.copyWith(color: tema.colorScheme.onSurfaceVariant),
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ],
