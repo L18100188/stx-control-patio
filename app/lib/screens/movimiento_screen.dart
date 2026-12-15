@@ -12,6 +12,7 @@ import '../widgets/firma.dart';
 import '../widgets/formatos.dart';
 import '../widgets/selector_catalogo.dart';
 import '../widgets/visual.dart';
+import 'incidencias_screen.dart';
 import 'pase_screen.dart';
 
 enum TipoMovimiento { entrada, salida }
@@ -35,12 +36,7 @@ class _SelloForm {
   bool get sinSello => condicion == 'sin_sello';
 }
 
-const _textoCondicionSello = {
-  'integro': 'Íntegro',
-  'danado': 'Dañado',
-  'violado': 'Violado',
-  'sin_sello': 'Sin sello',
-};
+const _textoCondicionSello = {'integro': 'Íntegro', 'danado': 'Dañado', 'violado': 'Violado', 'sin_sello': 'Sin sello'};
 
 class _MovimientoScreenState extends State<MovimientoScreen> {
   final _repo = Repositorio();
@@ -70,6 +66,27 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   // Salida: datos de la unidad en patio (para avisar con qué fallas entró)
   UnidadDentro? _cajaEnPatio;
   UnidadDentro? _tractoEnPatio;
+  // Entrada: línea (dueña) de la caja; una caja es número + línea
+  ItemCatalogo? _linea;
+  // Lo que hay en patio, para avisar repetidos antes de enviar
+  List<UnidadDentro> _dentro = [];
+
+  String _norm(String t) => t.trim().toUpperCase();
+  List<UnidadDentro> _mismoNumero(String tipo, String numero) => _dentro
+      .where((u) => u.tipo == tipo && u.numero.toUpperCase() == _norm(numero) && _norm(numero).isNotEmpty)
+      .toList();
+
+  /// Entrada: la misma caja (número + línea) ya está en patio
+  UnidadDentro? get _cajaRepetida =>
+      _linea == null ? null : _mismoNumero('caja', _caja.text).where((u) => u.empresa == _linea!.nombre).firstOrNull;
+
+  /// Entrada: hay cajas con el mismo número pero de otra línea
+  List<UnidadDentro> get _cajaOtraLinea =>
+      _mismoNumero('caja', _caja.text).where((u) => _linea == null || u.empresa != _linea!.nombre).toList();
+
+  /// Entrada: el mismo tracto (número + empresa) ya está en patio
+  UnidadDentro? get _tractoRepetido =>
+      _mismoNumero('tractocamion', _tracto.text).where((u) => u.empresa == _empresa?.nombre).firstOrNull;
 
   bool _mostrarErrores = false;
   bool _enviando = false;
@@ -83,6 +100,12 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   void initState() {
     super.initState();
     _sincronizarInspecciones();
+    _repo
+        .unidadesDentro()
+        .then((d) {
+          if (mounted) setState(() => _dentro = d);
+        })
+        .catchError((_) {});
   }
 
   @override
@@ -120,9 +143,23 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   // ---------------------------------------------------------------------------
   List<String> _errores() {
     final e = <String>[];
-    if (_llevaCaja && _caja.text.trim().isEmpty) e.add('Número de caja');
+    if (_esEntrada) {
+      if (_llevaCaja && _caja.text.trim().isEmpty) e.add('Número de caja');
+      if (_llevaCaja && _linea == null) e.add('Línea (dueña) de la caja');
+      if (_llevaCaja && _cajaRepetida != null) {
+        e.add(
+          'La caja ${_cajaRepetida!.numero} de ${_linea!.nombre} YA ESTÁ en patio: no se puede registrar otra entrada',
+        );
+      }
+      if (_llevaTracto && _tractoRepetido != null) {
+        e.add('El tracto ${_tractoRepetido!.numero} YA ESTÁ en patio: no se puede registrar otra entrada');
+      }
+    } else {
+      if (_llevaCaja && _cajaEnPatio == null) e.add('Elige la caja de la lista de unidades en patio');
+      if (_llevaTracto && _tractoEnPatio == null) e.add('Elige el tracto de la lista de unidades en patio');
+    }
     if (_llevaCaja && _condicion == null) e.add('Indicar si la caja va cargada o vacía');
-    if (_llevaTracto && _tracto.text.trim().isEmpty) e.add('Número económico del tractocamión');
+    if (_esEntrada && _llevaTracto && _tracto.text.trim().isEmpty) e.add('Número económico del tractocamión');
     if (_cargada && _esEntrada && _cliente == null) e.add('Cliente (caja cargada)');
     if (_cargada && _sellos.isEmpty) e.add('Sello (caja cargada; si no trae, agrega uno "Sin sello")');
     for (final (i, s) in _sellos.indexed) {
@@ -142,40 +179,43 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   }
 
   Map<String, dynamic> _payload({required String rutaGuardia, required String rutaOperador}) => {
-        'id': _id,
-        'tipo_movimiento': widget.tipo.name,
-        'tipo_operacion': _operacion,
-        if (_llevaCaja) 'caja_numero': _caja.text.trim().toUpperCase(),
-        if (_llevaCaja) 'condicion_caja': _condicion,
-        if (_llevaTracto) 'tractocamion_numero': _tracto.text.trim().toUpperCase(),
-        'empresa_id': _empresa?.id,
-        'operador_id': _operador?.id,
-        if (_llevaCaja) 'cliente_id': _cliente?.id,
-        'observaciones': _observaciones.text.trim().isEmpty ? null : _observaciones.text.trim(),
-        'fecha_local': DateTime.now().toUtc().toIso8601String(),
-        'sellos': _llevaCaja
-            ? [
-                for (final s in _sellos)
-                  {
-                    'condicion': s.condicion,
-                    if (s.condicion != 'sin_sello') 'tipo': s.tipo,
-                    if (s.condicion != 'sin_sello') 'numero': s.numero.text.trim().toUpperCase(),
-                  }
-              ]
-            : [],
-        'inspecciones': [
-          for (final i in [_inspCaja, _inspTracto].whereType<InspeccionCtrl>()) i.aJson(),
-        ],
-        'ctpat': _ctpat.aJson(
-          conRemolque: _llevaCaja,
-          chasis: _intercambio.chasis.text.trim().isEmpty ? null : _intercambio.chasis.text.trim().toUpperCase(),
-        ),
-        if (_llevaCaja) 'intercambio': _intercambio.aJson(),
-        'firmas': {
-          'guardia': {'ruta': rutaGuardia},
-          'operador': {'nombre': _nombreOperador.text.trim(), 'ruta': rutaOperador},
-        },
-      };
+    'id': _id,
+    'tipo_movimiento': widget.tipo.name,
+    'tipo_operacion': _operacion,
+    if (_llevaCaja) 'caja_numero': _caja.text.trim().toUpperCase(),
+    if (_llevaCaja && _esEntrada) 'linea_id': _linea?.id,
+    if (_llevaCaja && !_esEntrada) 'caja_id': _cajaEnPatio?.id,
+    if (_llevaTracto && !_esEntrada) 'tractocamion_id': _tractoEnPatio?.id,
+    if (_llevaCaja) 'condicion_caja': _condicion,
+    if (_llevaTracto) 'tractocamion_numero': _tracto.text.trim().toUpperCase(),
+    'empresa_id': _empresa?.id,
+    'operador_id': _operador?.id,
+    if (_llevaCaja) 'cliente_id': _cliente?.id,
+    'observaciones': _observaciones.text.trim().isEmpty ? null : _observaciones.text.trim(),
+    'fecha_local': DateTime.now().toUtc().toIso8601String(),
+    'sellos': _llevaCaja
+        ? [
+            for (final s in _sellos)
+              {
+                'condicion': s.condicion,
+                if (s.condicion != 'sin_sello') 'tipo': s.tipo,
+                if (s.condicion != 'sin_sello') 'numero': s.numero.text.trim().toUpperCase(),
+              },
+          ]
+        : [],
+    'inspecciones': [
+      for (final i in [_inspCaja, _inspTracto].whereType<InspeccionCtrl>()) i.aJson(),
+    ],
+    'ctpat': _ctpat.aJson(
+      conRemolque: _llevaCaja,
+      chasis: _intercambio.chasis.text.trim().isEmpty ? null : _intercambio.chasis.text.trim().toUpperCase(),
+    ),
+    if (_llevaCaja) 'intercambio': _intercambio.aJson(),
+    'firmas': {
+      'guardia': {'ruta': rutaGuardia},
+      'operador': {'nombre': _nombreOperador.text.trim(), 'ruta': rutaOperador},
+    },
+  };
 
   Future<void> _confirmar() async {
     FocusScope.of(context).unfocus();
@@ -193,6 +233,27 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       return;
     }
 
+    // Mismo número, otra línea: se permite, pero el guardia debe confirmar que es otra caja
+    if (_esEntrada && _llevaCaja && _cajaOtraLinea.isNotEmpty) {
+      final otras = _cajaOtraLinea.map((u) => '${u.numero} (${u.empresa ?? 'sin línea'})').join(', ');
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          icon: const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 48),
+          title: const Text('Hay otra caja con ese número'),
+          content: Text(
+            'En patio ya está: $otras.\n\n¿Confirmas que esta caja ${_norm(_caja.text)} es de '
+            '${_linea?.nombre} y es una caja distinta?',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Revisar')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sí, es otra caja')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+
     setState(() => _enviando = true);
     final pngGuardia = await _firmaGuardia.aPng();
     final pngOperador = await _firmaOperador.aPng();
@@ -201,12 +262,12 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
         final rutaGuardia = await _repo.subirFirma(_id, 'guardia', pngGuardia);
         final rutaOperador = await _repo.subirFirma(_id, 'operador', pngOperador);
         return _repo.registrarMovimiento(_payload(rutaGuardia: rutaGuardia, rutaOperador: rutaOperador));
-      }()
-          .timeout(const Duration(seconds: 30));
+      }().timeout(const Duration(seconds: 30));
       if (!mounted) return;
       if (r.duplicado) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Este registro ya se había enviado antes')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Este registro ya se había enviado antes')));
       }
       // Pase en pantalla completa: verde (puede salir/entrar) o rojo (no liberar)
       Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => PaseScreen(movimientoId: _id)));
@@ -214,14 +275,18 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       if (!mounted) return;
       if (esErrorDeRed(e)) {
         // Sin señal: se guarda en el teléfono y se envía solo al volver la conexión
-        final unidad = _llevaCaja ? 'caja ${_caja.text.trim().toUpperCase()}' : 'trompo ${_tracto.text.trim().toUpperCase()}';
-        await ColaEnvios.instancia.agregar(RegistroPendiente(
-          id: _id,
-          tipo: 'movimiento',
-          descripcion: '${_esEntrada ? 'Entrada' : 'Salida'} de $unidad',
-          payload: _payload(rutaGuardia: 'firmas/$_id/guardia.png', rutaOperador: 'firmas/$_id/operador.png'),
-          firmas: {'guardia': base64Encode(pngGuardia), 'operador': base64Encode(pngOperador)},
-        ));
+        final unidad = _llevaCaja
+            ? 'caja ${_caja.text.trim().toUpperCase()}'
+            : 'trompo ${_tracto.text.trim().toUpperCase()}';
+        await ColaEnvios.instancia.agregar(
+          RegistroPendiente(
+            id: _id,
+            tipo: 'movimiento',
+            descripcion: '${_esEntrada ? 'Entrada' : 'Salida'} de $unidad',
+            payload: _payload(rutaGuardia: 'firmas/$_id/guardia.png', rutaOperador: 'firmas/$_id/operador.png'),
+            firmas: {'guardia': base64Encode(pngGuardia), 'operador': base64Encode(pngOperador)},
+          ),
+        );
         if (!mounted) return;
         await showDialog<void>(
           context: context,
@@ -229,23 +294,35 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
           builder: (c) => AlertDialog(
             icon: const IconoResultado(icono: Icons.cloud_upload_outlined, color: Colors.blueGrey),
             title: const Text('Guardado en el teléfono'),
-            content: const Text('No hay conexión. El registro quedó guardado y se enviará solo en cuanto '
-                'regrese la señal. Puedes ver los pendientes en el menú principal.\n\n'
-                'Si hay anomalías, la unidad sigue RETENIDA hasta que se envíe y se autorice.'),
+            content: const Text(
+              'No hay conexión. El registro quedó guardado y se enviará solo en cuanto '
+              'regrese la señal. Puedes ver los pendientes en el menú principal.\n\n'
+              'Si hay anomalías, la unidad sigue RETENIDA hasta que se envíe y se autorice.',
+            ),
             actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Entendido'))],
           ),
         );
         if (mounted) Navigator.pop(context, true);
         return;
       }
+      // Regla del servidor (repetida, no está en patio, caseta en espera…): bloqueo en rojo
       await showDialog<void>(
         context: context,
         builder: (c) => AlertDialog(
-          icon: const Icon(Icons.cloud_off),
-          title: const Text('No se pudo registrar'),
-          content: Text('${mensajeDeError(e)}\n\nTus datos siguen en pantalla. '
-              'Puedes reintentar sin riesgo de duplicar el registro.'),
-          actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Entendido'))],
+          backgroundColor: Colors.red.shade700,
+          icon: const Icon(Icons.block, color: Colors.white, size: 56),
+          title: const Text(
+            'REGISTRO BLOQUEADO',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900),
+          ),
+          content: Text(mensajeDeError(e), style: const TextStyle(color: Colors.white, fontSize: 16)),
+          actions: [
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.red.shade700),
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Entendido'),
+            ),
+          ],
         ),
       );
     } finally {
@@ -268,7 +345,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       if (tipo == 'caja') {
         _caja.text = elegida.numero;
         _cajaEnPatio = elegida;
-        _buscarIntercambio();
+        _cargarIntercambio(elegida.id);
         if (elegida.condicion == 'cargada' || elegida.condicion == 'vacia') {
           _condicion = elegida.condicion;
         }
@@ -279,31 +356,17 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     });
   }
 
-  /// En la salida, trae el intercambio abierto de la caja para completarlo.
-  void _buscarIntercambio() {
-    if (_esEntrada) return;
-    _esperaCaja?.cancel();
-    _esperaCaja = Timer(const Duration(milliseconds: 700), () async {
-      final numero = _caja.text.trim();
-      if (numero.isEmpty) return;
-      try {
-        // Fallas con las que entró, si la caja está en patio
-        final dentro = await _repo.unidadesDentro();
-        if (!mounted || _caja.text.trim() != numero) return;
-        setState(() => _cajaEnPatio = dentro
-            .where((u) => u.tipo == 'caja' && u.numero.toUpperCase() == numero.toUpperCase())
-            .firstOrNull);
-        final abierto = await _repo.intercambioAbierto(numero);
-        if (!mounted || _caja.text.trim() != numero) return;
-        if (abierto == null) {
-          _intercambio.cambiar(() => _intercambio.folioAbierto = null);
-        } else {
-          _intercambio.prellenar(abierto.folio, abierto.entrada);
-        }
-      } catch (_) {
-        // Sin conexión: se intentará de nuevo al cambiar el número
+  /// En la salida, trae el intercambio abierto de la caja elegida para completarlo.
+  Future<void> _cargarIntercambio(String cajaId) async {
+    try {
+      final abierto = await _repo.intercambioAbiertoUnidad(cajaId);
+      if (!mounted || _cajaEnPatio?.id != cajaId) return;
+      if (abierto == null) {
+        _intercambio.cambiar(() => _intercambio.folioAbierto = null);
+      } else {
+        _intercambio.prellenar(abierto.folio, abierto.entrada);
       }
-    });
+    } catch (_) {}
   }
 
   // ---------------------------------------------------------------------------
@@ -316,32 +379,63 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     const espacio = SizedBox(height: 16);
 
     Widget seccion(String titulo) => Padding(
-          padding: const EdgeInsets.only(top: 24, bottom: 8),
-          child: Text(titulo, style: tema.textTheme.titleMedium?.copyWith(color: tema.colorScheme.primary)),
-        );
+      padding: const EdgeInsets.only(top: 24, bottom: 8),
+      child: Text(titulo, style: tema.textTheme.titleMedium?.copyWith(color: tema.colorScheme.primary)),
+    );
 
-    Widget campoNumero(TextEditingController c, String etiqueta, String tipo) => TextField(
-          controller: c,
-          textCapitalization: TextCapitalization.characters,
-          decoration: InputDecoration(
-            labelText: '$etiqueta *',
-            errorText: err && c.text.trim().isEmpty ? 'Obligatorio' : null,
-            suffixIcon: _esEntrada
-                ? null
-                : IconButton(
-                    tooltip: 'Elegir de las que están en patio',
-                    icon: const Icon(Icons.list_alt),
-                    onPressed: () => _elegirDelPatio(tipo),
-                  ),
+    // Entrada: el número se escribe
+    Widget campoNumero(TextEditingController c, String etiqueta) => TextField(
+      controller: c,
+      textCapitalization: TextCapitalization.characters,
+      decoration: InputDecoration(
+        labelText: '$etiqueta *',
+        errorText: err && c.text.trim().isEmpty ? 'Obligatorio' : null,
+      ),
+      onChanged: (_) => setState(() {}),
+    );
+
+    // Salida: la unidad SOLO se elige de la lista de lo que está en patio
+    Widget elegirUnidad(String tipo, UnidadDentro? elegida, String etiqueta) => InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _elegirDelPatio(tipo),
+      child: InputDecorator(
+        isEmpty: elegida == null,
+        decoration: InputDecoration(
+          labelText: '$etiqueta *',
+          hintText: 'Toca para elegir de las que están en patio',
+          errorText: err && elegida == null ? 'Elige de la lista' : null,
+          suffixIcon: const Icon(Icons.list_alt),
+        ),
+        child: elegida == null
+            ? null
+            : Text(
+                '${elegida.numero}${elegida.empresa != null ? '  ·  ${elegida.empresa}' : ''}',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+      ),
+    );
+
+    Widget aviso(Color color, IconData icono, String texto) => Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color),
+      ),
+      child: Row(
+        children: [
+          Icon(icono, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              texto,
+              style: TextStyle(color: color, fontWeight: FontWeight.w600),
+            ),
           ),
-          onChanged: (t) {
-            setState(() {
-              // Si cambió el número, el aviso de fallas anterior ya no aplica
-              if (tipo == 'caja' && _cajaEnPatio?.numero != t.trim().toUpperCase()) _cajaEnPatio = null;
-            });
-            if (tipo == 'caja') _buscarIntercambio();
-          },
-        );
+        ],
+      ),
+    );
 
     return Scaffold(
       appBar: AppBar(title: Text(_esEntrada ? 'Entrada de unidad' : 'Salida de unidad')),
@@ -368,7 +462,9 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Con tractocamión'),
-                    subtitle: Text(_esEntrada ? 'La caja llega jalada por un tracto' : 'La caja sale jalada por un tracto'),
+                    subtitle: Text(
+                      _esEntrada ? 'La caja llega jalada por un tracto' : 'La caja sale jalada por un tracto',
+                    ),
                     value: _conTracto,
                     onChanged: (v) => setState(() {
                       _conTracto = v;
@@ -377,27 +473,76 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                   ),
 
                 seccion('Unidades'),
-                if (_llevaCaja) ...[
-                  campoNumero(_caja, 'Número de caja', 'caja'),
-                  if (!_esEntrada && _cajaEnPatio != null && _caja.text.trim().isNotEmpty) ...[
-                    _AvisoRetencion(u: _cajaEnPatio!),
-                    const SizedBox(height: 8),
-                    FallasEntrada(u: _cajaEnPatio!, titulo: 'Esta caja entró con fallas: revisa si sale igual'),
+                if (_esEntrada) ...[
+                  if (_llevaCaja) ...[
+                    campoNumero(_caja, 'Número de caja'),
+                    const SizedBox(height: 12),
+                    SelectorCatalogo(
+                      catalogo: Catalogo.empresas,
+                      etiqueta: 'Línea (dueña) de la caja',
+                      obligatorio: true,
+                      valor: _linea,
+                      errorTexto: err && _linea == null
+                          ? 'Obligatorio: una caja se identifica por número y línea'
+                          : null,
+                      onCambio: (v) => setState(() => _linea = v),
+                    ),
+                    if (_cajaRepetida != null)
+                      aviso(
+                        Colors.red,
+                        Icons.block,
+                        'La caja ${_cajaRepetida!.numero} de ${_linea!.nombre} YA ESTÁ en patio. No se puede registrar otra entrada.',
+                      )
+                    else if (_cajaOtraLinea.isNotEmpty)
+                      aviso(
+                        Colors.orange,
+                        Icons.warning_amber_rounded,
+                        'En patio hay ${_cajaOtraLinea.map((u) => '${u.numero} de ${u.empresa ?? 'sin línea'}').join(', ')}. '
+                        'Si esta es de otra línea, sí se puede registrar.',
+                      ),
+                    espacio,
                   ],
-                  espacio,
-                ],
-                if (_llevaTracto) campoNumero(_tracto, 'Número económico del tractocamión', 'tractocamion'),
-                if (_llevaTracto && !_esEntrada && _tractoEnPatio != null && _tracto.text.trim() == _tractoEnPatio!.numero) ...[
-                  _AvisoRetencion(u: _tractoEnPatio!),
+                  if (_llevaTracto) campoNumero(_tracto, 'Número económico del tractocamión'),
+                  if (_llevaTracto && _tractoRepetido != null)
+                    aviso(
+                      Colors.red,
+                      Icons.block,
+                      'El tracto ${_tractoRepetido!.numero} YA ESTÁ en patio. No se puede registrar otra entrada.',
+                    ),
+                ] else ...[
+                  if (_llevaCaja) ...[
+                    elegirUnidad('caja', _cajaEnPatio, 'Caja'),
+                    if (_cajaEnPatio != null) ...[
+                      _AvisoRetencion(u: _cajaEnPatio!),
+                      const SizedBox(height: 8),
+                      FallasEntrada(u: _cajaEnPatio!, titulo: 'Esta caja entró con fallas: revisa si sale igual'),
+                    ],
+                    espacio,
+                  ],
+                  if (_llevaTracto) ...[
+                    elegirUnidad('tractocamion', _tractoEnPatio, 'Tractocamión'),
+                    if (_tractoEnPatio != null) ...[
+                      _AvisoRetencion(u: _tractoEnPatio!),
+                      const SizedBox(height: 8),
+                      FallasEntrada(u: _tractoEnPatio!, titulo: 'Este tracto entró con fallas: revisa si sale igual'),
+                    ],
+                  ],
                   const SizedBox(height: 8),
-                  FallasEntrada(u: _tractoEnPatio!, titulo: 'Este tracto entró con fallas: revisa si sale igual'),
+                  TextButton.icon(
+                    onPressed: () => reportarIncidencia(context, tipo: 'unidad_sin_registro', origen: 'salida'),
+                    icon: const Icon(Icons.campaign_outlined, color: Colors.red),
+                    label: const Text('¿Está saliendo y no aparece en la lista? Reportar al despachador'),
+                  ),
                 ],
 
                 seccion('Transportista'),
                 SelectorCatalogo(
                   catalogo: Catalogo.empresas,
                   valor: _empresa,
-                  onCambio: (v) => setState(() => _empresa = v),
+                  onCambio: (v) => setState(() {
+                    _empresa = v;
+                    if (_esEntrada && _llevaCaja && _linea == null) _linea = v;
+                  }),
                 ),
                 espacio,
                 SelectorCatalogo(
@@ -426,23 +571,29 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                   if (err && _condicion == null)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Text('Indica si la caja va cargada o vacía',
-                          style: TextStyle(color: tema.colorScheme.error, fontSize: 12)),
+                      child: Text(
+                        'Indica si la caja va cargada o vacía',
+                        style: TextStyle(color: tema.colorScheme.error, fontSize: 12),
+                      ),
                     ),
                   espacio,
                   SelectorCatalogo(
                     catalogo: Catalogo.clientes,
                     valor: _cliente,
                     obligatorio: _cargada && _esEntrada,
-                    errorTexto: err && _cargada && _esEntrada && _cliente == null ? 'Obligatorio en caja cargada' : null,
+                    errorTexto: err && _cargada && _esEntrada && _cliente == null
+                        ? 'Obligatorio en caja cargada'
+                        : null,
                     onCambio: (v) => setState(() => _cliente = v),
                   ),
 
                   seccion(_cargada ? 'Sellos *' : 'Sellos (opcional)'),
                   for (final (i, s) in _sellos.indexed) _tarjetaSello(i, s),
                   if (err && _cargada && _sellos.isEmpty)
-                    Text('Una caja cargada requiere al menos un sello (o "Sin sello")',
-                        style: TextStyle(color: tema.colorScheme.error)),
+                    Text(
+                      'Una caja cargada requiere al menos un sello (o "Sin sello")',
+                      style: TextStyle(color: tema.colorScheme.error),
+                    ),
                   OutlinedButton.icon(
                     onPressed: () => setState(() => _sellos.add(_SelloForm())),
                     icon: const Icon(Icons.add),
@@ -451,10 +602,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                 ],
 
                 seccion('Inspección CTPAT'),
-                if (_inspTracto != null) ...[
-                  ChecklistInspeccion(ctrl: _inspTracto!, mostrarErrores: err),
-                  espacio,
-                ],
+                if (_inspTracto != null) ...[ChecklistInspeccion(ctrl: _inspTracto!, mostrarErrores: err), espacio],
                 if (_inspCaja != null) ChecklistInspeccion(ctrl: _inspCaja!, mostrarErrores: err),
 
                 seccion('Formato CTPAT'),
@@ -514,8 +662,9 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     FocusScope.of(context).unfocus();
     if (!s.sinSello && s.numero.text.trim().isEmpty) {
       setState(() => _mostrarErrores = true);
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Escribe el número del sello antes de confirmarlo')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Escribe el número del sello antes de confirmarlo')));
       return;
     }
     final tema = Theme.of(context);
@@ -530,9 +679,11 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
             if (!s.sinSello) ...[
               const Text('Número del sello'),
               const SizedBox(height: 4),
-              Text(s.numero.text.trim().toUpperCase(),
-                  textAlign: TextAlign.center,
-                  style: tema.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, letterSpacing: 2)),
+              Text(
+                s.numero.text.trim().toUpperCase(),
+                textAlign: TextAlign.center,
+                style: tema.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, letterSpacing: 2),
+              ),
               const SizedBox(height: 12),
               Text('Tipo: ${s.tipo == 'botella' ? 'Botella' : 'Plástico'}'),
             ],
@@ -562,13 +713,17 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
         ),
         child: ListTile(
           leading: const Icon(Icons.verified, color: Colors.green, size: 32),
-          title: Text(s.sinSello ? 'Sello ${i + 1}: SIN SELLO' : 'Sello ${i + 1}: ${s.numero.text.trim().toUpperCase()}',
-              style: const TextStyle(fontWeight: FontWeight.bold)),
-          subtitle: Text([
-            if (!s.sinSello) s.tipo == 'botella' ? 'Botella' : 'Plástico',
-            _textoCondicionSello[s.condicion]!,
-            'Confirmado',
-          ].join(' · ')),
+          title: Text(
+            s.sinSello ? 'Sello ${i + 1}: SIN SELLO' : 'Sello ${i + 1}: ${s.numero.text.trim().toUpperCase()}',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          subtitle: Text(
+            [
+              if (!s.sinSello) s.tipo == 'botella' ? 'Botella' : 'Plástico',
+              _textoCondicionSello[s.condicion]!,
+              'Confirmado',
+            ].join(' · '),
+          ),
           trailing: IconButton(
             tooltip: 'Corregir',
             icon: const Icon(Icons.edit_outlined),
@@ -608,8 +763,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
               initialValue: s.condicion,
               decoration: const InputDecoration(labelText: 'Condición'),
               items: [
-                for (final e in _textoCondicionSello.entries)
-                  DropdownMenuItem(value: e.key, child: Text(e.value)),
+                for (final e in _textoCondicionSello.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
               ],
               onChanged: (v) => setState(() => s.condicion = v!),
             ),
@@ -676,15 +830,19 @@ class _AvisoRetencion extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.red),
       ),
-      child: Row(children: [
-        const Icon(Icons.lock_clock, color: Colors.red),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text('${u.numero} está $estado. Puedes registrar la salida, pero quedará PENDIENTE y la unidad '
+      child: Row(
+        children: [
+          const Icon(Icons.lock_clock, color: Colors.red),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '${u.numero} está $estado. Puedes registrar la salida, pero quedará PENDIENTE y la unidad '
               'no podrá salir hasta que la autoricen.',
-              style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600)),
-        ),
-      ]),
+              style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -747,12 +905,16 @@ class _UnidadesDentroState extends State<_UnidadesDentro> {
                     children: [
                       for (final u in lista)
                         ListTile(
-                          title: Text(u.numero),
-                          subtitle: Text([
-                            if (u.ubicacion == 'taller') 'En taller',
-                            if (u.condicion != null) _textoCondicion(u.condicion!),
-                            if (u.cliente != null) u.cliente!,
-                          ].join(' · ')),
+                          title: Text('${u.numero}${u.empresa != null ? '  ·  ${u.empresa}' : ''}',
+                              style: const TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text(
+                            [
+                              if (u.situacion == 'retenida') 'RETENIDA',
+                              if (u.ubicacion == 'taller') 'En taller',
+                              if (u.condicion != null) _textoCondicion(u.condicion!),
+                              if (u.cliente != null) u.cliente!,
+                            ].join(' · '),
+                          ),
                           onTap: () => Navigator.pop(context, u),
                         ),
                     ],
@@ -767,8 +929,8 @@ class _UnidadesDentroState extends State<_UnidadesDentro> {
   }
 
   String _textoCondicion(String c) => switch (c) {
-        'cargada' => 'Cargada',
-        'vacia' => 'Vacía',
-        _ => 'Condición no especificada',
-      };
+    'cargada' => 'Cargada',
+    'vacia' => 'Vacía',
+    _ => 'Condición no especificada',
+  };
 }

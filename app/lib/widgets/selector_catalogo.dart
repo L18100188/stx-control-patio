@@ -11,6 +11,7 @@ class SelectorCatalogo extends StatelessWidget {
   final bool obligatorio;
   final String? empresaId; // filtra operadores por empresa
   final String? errorTexto;
+  final String? etiqueta; // texto del campo, si no se quiere el del catálogo
 
   const SelectorCatalogo({
     super.key,
@@ -20,6 +21,7 @@ class SelectorCatalogo extends StatelessWidget {
     this.obligatorio = false,
     this.empresaId,
     this.errorTexto,
+    this.etiqueta,
   });
 
   @override
@@ -36,7 +38,7 @@ class SelectorCatalogo extends StatelessWidget {
       },
       child: InputDecorator(
         decoration: InputDecoration(
-          labelText: '${catalogo.etiqueta}${obligatorio ? ' *' : ''}',
+          labelText: '${etiqueta ?? catalogo.etiqueta}${obligatorio ? ' *' : ''}',
           errorText: errorTexto,
           suffixIcon: valor == null
               ? const Icon(Icons.arrow_drop_down)

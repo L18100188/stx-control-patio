@@ -1,0 +1,274 @@
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+import '../data/repositorio.dart';
+import '../data/tiempo_real.dart';
+import '../util.dart';
+
+const tiposIncidencia = {
+  'unidad_sin_registro': ('Unidad sin registro', Icons.help_outline),
+  'falla_mecanica': ('Falla mecánica', Icons.build_circle_outlined),
+  'dano': ('Daño', Icons.car_crash_outlined),
+  'otro': ('Otro', Icons.report_outlined),
+};
+
+/// Formulario para que la caseta reporte algo al despachador.
+/// Devuelve true si se envió.
+Future<bool> reportarIncidencia(
+  BuildContext context, {
+  String tipo = 'otro',
+  String? unidadId,
+  String? numero,
+  String? linea,
+  String origen = 'menu',
+}) async {
+  final r = await Navigator.push<bool>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => _FormularioIncidencia(tipo: tipo, unidadId: unidadId, numero: numero, linea: linea, origen: origen),
+    ),
+  );
+  return r == true;
+}
+
+class _FormularioIncidencia extends StatefulWidget {
+  final String tipo;
+  final String? unidadId;
+  final String? numero;
+  final String? linea;
+  final String origen;
+  const _FormularioIncidencia({required this.tipo, this.unidadId, this.numero, this.linea, required this.origen});
+
+  @override
+  State<_FormularioIncidencia> createState() => _FormularioIncidenciaState();
+}
+
+class _FormularioIncidenciaState extends State<_FormularioIncidencia> {
+  final _id = const Uuid().v4(); // reintentar no duplica
+  late String _tipo = widget.tipo;
+  late final _numero = TextEditingController(text: widget.numero ?? '');
+  late final _linea = TextEditingController(text: widget.linea ?? '');
+  final _descripcion = TextEditingController();
+  bool _enviando = false;
+
+  @override
+  void dispose() {
+    for (final c in [_numero, _linea, _descripcion]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _enviar() async {
+    if (_descripcion.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Describe qué está pasando')));
+      return;
+    }
+    setState(() => _enviando = true);
+    try {
+      await Supabase.instance.client.rpc('reportar_incidencia', params: {
+        'p': {
+          'id': _id,
+          'tipo': _tipo,
+          'unidad_id': widget.unidadId,
+          'numero': _numero.text.trim(),
+          'linea': _linea.text.trim(),
+          'descripcion': _descripcion.text.trim(),
+          'origen': widget.origen,
+        },
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Reporte enviado: el despachador recibe un aviso por correo y en Pendientes'),
+      ));
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar: ${mensajeDeError(e)}')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final conUnidad = widget.unidadId != null;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Reportar al despachador')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text('¿Qué pasa?'),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final e in tiposIncidencia.entries)
+                  ChoiceChip(
+                    avatar: Icon(e.value.$2, size: 18),
+                    label: Text(e.value.$1),
+                    selected: _tipo == e.key,
+                    onSelected: (_) => setState(() => _tipo = e.key),
+                  ),
+              ]),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _numero,
+                enabled: !conUnidad,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(labelText: 'Número de caja o tracto (si aplica)'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _linea,
+                enabled: !conUnidad,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(labelText: 'Línea (si se sabe)'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _descripcion,
+                maxLines: 4,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Descripción *',
+                  hintText: 'Ej. La caja está saliendo físicamente y no aparece en el sistema',
+                ),
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700, foregroundColor: Colors.white),
+                onPressed: _enviando ? null : _enviar,
+                icon: const Icon(Icons.campaign),
+                label: Text(_enviando ? 'Enviando…' : 'Enviar reporte'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lista de incidencias para despachador y admin (dentro de Pendientes).
+class ListaIncidencias extends StatefulWidget {
+  final bool puedeAtender;
+  const ListaIncidencias({super.key, required this.puedeAtender});
+
+  @override
+  State<ListaIncidencias> createState() => _ListaIncidenciasState();
+}
+
+class _ListaIncidenciasState extends State<ListaIncidencias> {
+  late Future<List<Map<String, dynamic>>> _datos = _cargar();
+  EscuchaCambios? _escucha;
+
+  Future<List<Map<String, dynamic>>> _cargar() async =>
+      await Supabase.instance.client.from('v_incidencias').select().order('fecha', ascending: false).limit(50);
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      _escucha = EscuchaCambios('incidencias', ['incidencias'], () {
+        if (mounted) {
+          setState(() {
+            _datos = _cargar();
+          });
+        }
+      });
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _escucha?.cerrar();
+    super.dispose();
+  }
+
+  Future<void> _atender(Map<String, dynamic> i) async {
+    final c = TextEditingController();
+    final texto = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Marcar como atendida'),
+        content: TextField(
+          controller: c,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: '¿Qué se hizo? *', hintText: 'Ej. Se revisó con cámaras y…'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    Future.delayed(const Duration(seconds: 1), c.dispose);
+    if (texto == null || texto.isEmpty) return;
+    try {
+      await Supabase.instance.client.rpc('atender_incidencia', params: {'p_id': i['id'], 'p_resolucion': texto});
+      setState(() {
+        _datos = _cargar();
+      });
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _datos,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError) return Center(child: Text(mensajeDeError(snap.error!)));
+        final lista = snap.data!;
+        if (lista.isEmpty) return const Center(child: Text('No hay incidencias reportadas'));
+        return ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            for (final i in lista)
+              Card(
+                shape: i['atendida_en'] == null
+                    ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.red))
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Icon(tiposIncidencia[i['tipo']]?.$2 ?? Icons.report, color: i['atendida_en'] == null ? Colors.red : Colors.grey),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${tiposIncidencia[i['tipo']]?.$1 ?? i['tipo']}'
+                          '${i['numero'] != null ? ' · ${i['numero']}${i['linea'] != null ? ' (${i['linea']})' : ''}' : ''}',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ]),
+                    const SizedBox(height: 6),
+                    Text(i['descripcion'] as String),
+                    const SizedBox(height: 4),
+                    Text('${fechaHora(DateTime.parse(i['fecha'] as String))} · ${i['reportado_por'] ?? ''}',
+                        style: Theme.of(context).textTheme.bodySmall),
+                    if (i['atendida_en'] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text('✓ Atendida por ${i['atendida_por']}: ${i['resolucion']}',
+                            style: TextStyle(color: Colors.green.shade700)),
+                      )
+                    else if (widget.puedeAtender)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton.tonal(onPressed: () => _atender(i), child: const Text('Marcar atendida')),
+                      ),
+                  ]),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}

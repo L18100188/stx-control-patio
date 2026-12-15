@@ -14,6 +14,7 @@ import '../widgets/resumen_patio.dart';
 import '../widgets/visual.dart';
 import 'accesos_screen.dart';
 import 'conteo_screen.dart';
+import 'incidencias_screen.dart';
 import 'pase_screen.dart';
 import 'movimiento_screen.dart';
 import 'inventario_correo_screen.dart';
@@ -136,6 +137,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ColoresStx.azulClaro,
       () => _abrir(PatioScreen(perfil: perfil)),
     ),
+    if (perfil.rol == Rol.caseta)
+      _Opcion('Reportar incidencia', Icons.campaign_outlined, 'Avisar al despachador', const Color(0xFFC62828),
+          () => reportarIncidencia(context)),
     if (perfil.puedeOperar || perfil.puedeSupervisar)
       _Opcion('Conteo de patio', Icons.fact_check_outlined, 'Revisión física por turno', const Color(0xFF455A64),
           () => _abrir(ConteoScreen(perfil: perfil))),

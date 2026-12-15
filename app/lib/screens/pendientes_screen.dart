@@ -6,6 +6,7 @@ import '../data/repositorio.dart';
 import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../util.dart';
+import 'incidencias_screen.dart';
 
 /// Movimientos retenidos por anomalía o en conflicto.
 class PendientesScreen extends StatefulWidget {
@@ -42,54 +43,75 @@ class _PendientesScreenState extends State<PendientesScreen> {
   }
 
   void _recargar() => setState(() {
-        _lista = _repo.pendientes();
-      });
+    _lista = _repo.pendientes();
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Pendientes'),
-        actions: [IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar)],
-      ),
-      body: RefreshIndicator(
-        onRefresh: () async => _recargar(),
-        child: FutureBuilder<List<Pendiente>>(
-          future: _lista,
-          builder: (context, snap) {
-            if (snap.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snap.hasError) {
-              return ListView(children: [
-                Padding(padding: const EdgeInsets.all(24), child: Text(mensajeDeError(snap.error!))),
-              ]);
-            }
-            final lista = snap.data!;
-            if (lista.isEmpty) {
-              return ListView(children: const [
-                SizedBox(height: 120),
-                Icon(Icons.task_alt, size: 64, color: Colors.green),
-                SizedBox(height: 12),
-                Center(child: Text('No hay nada pendiente')),
-              ]);
-            }
-            return ListView.separated(
-              padding: const EdgeInsets.all(12),
-              itemCount: lista.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, i) => _TarjetaPendiente(
-                p: lista[i],
-                onTap: () async {
-                  final cambio = await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute(builder: (_) => _DetallePendiente(p: lista[i], perfil: widget.perfil)),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Pendientes'),
+          actions: [IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar)],
+          bottom: const TabBar(
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: Colors.white,
+            tabs: [
+              Tab(icon: Icon(Icons.verified_user_outlined), text: 'Autorizaciones'),
+              Tab(icon: Icon(Icons.campaign_outlined), text: 'Incidencias'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            RefreshIndicator(
+              onRefresh: () async => _recargar(),
+              child: FutureBuilder<List<Pendiente>>(
+                future: _lista,
+                builder: (context, snap) {
+                  if (snap.connectionState != ConnectionState.done) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (snap.hasError) {
+                    return ListView(
+                      children: [Padding(padding: const EdgeInsets.all(24), child: Text(mensajeDeError(snap.error!)))],
+                    );
+                  }
+                  final lista = snap.data!;
+                  if (lista.isEmpty) {
+                    return ListView(
+                      children: const [
+                        SizedBox(height: 120),
+                        Icon(Icons.task_alt, size: 64, color: Colors.green),
+                        SizedBox(height: 12),
+                        Center(child: Text('No hay nada pendiente')),
+                      ],
+                    );
+                  }
+                  return ListView.separated(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: lista.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, i) => _TarjetaPendiente(
+                      p: lista[i],
+                      onTap: () async {
+                        final cambio = await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => _DetallePendiente(p: lista[i], perfil: widget.perfil),
+                          ),
+                        );
+                        if (cambio == true) _recargar();
+                      },
+                    ),
                   );
-                  if (cambio == true) _recargar();
                 },
               ),
-            );
-          },
+            ),
+            ListaIncidencias(puedeAtender: widget.perfil.puedeSupervisar),
+          ],
         ),
       ),
     );
@@ -107,20 +129,24 @@ class _TarjetaPendiente extends StatelessWidget {
     final color = conflicto ? Colors.red : Colors.orange;
     return Card(
       shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12), side: BorderSide(color: color, width: 1.5)),
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: color, width: 1.5),
+      ),
       child: ListTile(
         onTap: onTap,
         leading: Icon(conflicto ? Icons.report_problem_outlined : Icons.warning_amber, color: color, size: 32),
         title: Text('${p.tipoMovimiento == 'entrada' ? 'Entrada' : 'Salida'} · ${p.unidades}'),
-        subtitle: Text([
-          conflicto
-              ? 'Conflicto: ${p.motivoConflicto ?? ''}'
-              : [
-                  if (p.motivoRetencion != null) 'Salida de unidad ${p.motivoRetencion}',
-                  if (p.tieneAnomalia) 'Anomalía en inspección',
-                ].join(' · '),
-          '${fechaHora(p.fecha)} · ${p.registradoPor ?? ''}',
-        ].join('\n')),
+        subtitle: Text(
+          [
+            conflicto
+                ? 'Conflicto: ${p.motivoConflicto ?? ''}'
+                : [
+                    if (p.motivoRetencion != null) 'Salida de unidad ${p.motivoRetencion}',
+                    if (p.tieneAnomalia) 'Anomalía en inspección',
+                  ].join(' · '),
+            '${fechaHora(p.fecha)} · ${p.registradoPor ?? ''}',
+          ].join('\n'),
+        ),
         isThreeLine: true,
         trailing: const Icon(Icons.chevron_right),
       ),
@@ -151,8 +177,7 @@ class _DetallePendienteState extends State<_DetallePendiente> {
 
   Future<void> _ejecutar(String accion) async {
     if (_motivo.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Escribe el motivo antes de continuar')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Escribe el motivo antes de continuar')));
       return;
     }
     final textos = {
@@ -221,8 +246,10 @@ class _DetallePendienteState extends State<_DetallePendiente> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text('${p.tipoMovimiento == 'entrada' ? 'Entrada' : 'Salida'} · ${p.unidades}',
-              style: tema.textTheme.titleLarge),
+          Text(
+            '${p.tipoMovimiento == 'entrada' ? 'Entrada' : 'Salida'} · ${p.unidades}',
+            style: tema.textTheme.titleLarge,
+          ),
           const SizedBox(height: 4),
           Text('${fechaHora(p.fecha)} · registró ${p.registradoPor ?? ''}'),
           if (p.motivoRetencion != null) ...[
@@ -232,8 +259,10 @@ class _DetallePendienteState extends State<_DetallePendiente> {
               child: ListTile(
                 leading: const Icon(Icons.lock_clock, color: Colors.red),
                 title: Text(p.motivoRetencion!, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: const Text('El guardia registró la salida de una unidad retenida o en taller. '
-                    '"Autorizar" la deja salir (queda disponible); "Rechazar" la mantiene donde está.'),
+                subtitle: const Text(
+                  'El guardia registró la salida de una unidad retenida o en taller. '
+                  '"Autorizar" la deja salir (queda disponible); "Rechazar" la mantiene donde está.',
+                ),
               ),
             ),
           ],
@@ -247,8 +276,10 @@ class _DetallePendienteState extends State<_DetallePendiente> {
               ),
             ),
             const SizedBox(height: 8),
-            const Text('Revisa físicamente la unidad. "Aceptar" aplica el registro al patio; '
-                '"Descartar" lo deja solo en el historial (por ejemplo, si fue una doble captura).'),
+            const Text(
+              'Revisa físicamente la unidad. "Aceptar" aplica el registro al patio; '
+              '"Descartar" lo deja solo en el historial (por ejemplo, si fue una doble captura).',
+            ),
           ],
           const SizedBox(height: 16),
           Text('Anomalías de la inspección', style: tema.textTheme.titleMedium),
@@ -261,16 +292,20 @@ class _DetallePendienteState extends State<_DetallePendiente> {
               if (snap.hasError) return Text(mensajeDeError(snap.error!));
               final lista = snap.data!;
               if (lista.isEmpty) return const Padding(padding: EdgeInsets.all(8), child: Text('Sin anomalías'));
-              return Column(children: [
-                for (final a in lista)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.warning_amber, color: Colors.orange),
-                    title: Text('${a.elemento == 'caja' ? 'Remolque' : 'Tractocamión'} · '
-                        '${a.elemento == 'caja' ? a.orden + 7 : a.orden}. ${a.descripcion}'),
-                    subtitle: a.observaciones == null ? null : Text(a.observaciones!),
-                  ),
-              ]);
+              return Column(
+                children: [
+                  for (final a in lista)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.warning_amber, color: Colors.orange),
+                      title: Text(
+                        '${a.elemento == 'caja' ? 'Remolque' : 'Tractocamión'} · '
+                        '${a.elemento == 'caja' ? a.orden + 7 : a.orden}. ${a.descripcion}',
+                      ),
+                      subtitle: a.observaciones == null ? null : Text(a.observaciones!),
+                    ),
+                ],
+              );
             },
           ),
           const SizedBox(height: 16),
@@ -278,17 +313,22 @@ class _DetallePendienteState extends State<_DetallePendiente> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Text(conflicto
-                    ? 'Solo el despachador o el administrador pueden resolver conflictos.'
-                    : 'Tu usuario no tiene permiso para autorizar anomalías. '
-                        'Debe hacerlo el administrador o un despachador autorizado.'),
+                child: Text(
+                  conflicto
+                      ? 'Solo el despachador o el administrador pueden resolver conflictos.'
+                      : 'Tu usuario no tiene permiso para autorizar anomalías. '
+                            'Debe hacerlo el administrador o un despachador autorizado.',
+                ),
               ),
             )
           else ...[
             TextField(
               controller: _motivo,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Motivo *', hintText: 'Qué se revisó y por qué se decide así'),
+              decoration: const InputDecoration(
+                labelText: 'Motivo *',
+                hintText: 'Qué se revisó y por qué se decide así',
+              ),
             ),
             const SizedBox(height: 16),
             if (conflicto) ...[

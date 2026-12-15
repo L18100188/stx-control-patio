@@ -364,6 +364,17 @@ class Repositorio {
     return ResultadoRegistro.desdeMapa(Map<String, dynamic>.from(r as Map));
   }
 
+  /// Intercambio abierto de una caja específica (elegida de la lista).
+  Future<({int folio, Map<String, dynamic>? entrada})?> intercambioAbiertoUnidad(String cajaId) async {
+    final r = await _db.rpc('intercambio_abierto_unidad', params: {'p_caja': cajaId});
+    if (r == null) return null;
+    final m = Map<String, dynamic>.from(r as Map);
+    return (
+      folio: (m['folio'] as num).toInt(),
+      entrada: m['datos_entrada'] == null ? null : Map<String, dynamic>.from(m['datos_entrada'] as Map),
+    );
+  }
+
   Future<ResultadoRegistro> registrarMovimiento(Map<String, dynamic> payload) async {
     final r = await _db.rpc('registrar_movimiento', params: {'p': payload});
     return ResultadoRegistro.desdeMapa(Map<String, dynamic>.from(r as Map));
