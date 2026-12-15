@@ -794,6 +794,50 @@ export function correoConteo(c: ResultadoConteo): { asunto: string; html: string
   };
 }
 
+export interface IncidenciaAviso {
+  tipo: string;
+  numero: string | null;
+  linea: string | null;
+  tipo_unidad: string | null;
+  descripcion: string;
+  origen: string | null;
+  fecha: string;
+  reportado_por: string | null;
+}
+
+const tiposIncidencia: Record<string, string> = {
+  unidad_sin_registro: 'Unidad sin registro en el sistema',
+  falla_mecanica: 'Falla mecánica',
+  dano: 'Daño',
+  otro: 'Otro',
+};
+
+export function correoIncidencia(i: IncidenciaAviso): { asunto: string; html: string } {
+  const unidad = i.numero ? `${i.tipo_unidad === 'tractocamion' ? 'Tracto' : 'Caja'} ${i.numero}${i.linea ? ` (${i.linea})` : ''}` : '';
+  return {
+    asunto: `[STX Patio] 🚨 Incidencia: ${tiposIncidencia[i.tipo] ?? i.tipo}${unidad ? ` · ${unidad}` : ''}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:620px">
+  <h2 style="color:#b00020;margin:0 0 4px">Incidencia reportada por la caseta</h2>
+  <div style="color:#555;margin-bottom:12px">${fmtFecha(new Date(i.fecha))} ${fmtHora(new Date(i.fecha))} · ${esc(i.reportado_por ?? '')}</div>
+  <p><b>Tipo:</b> ${esc(tiposIncidencia[i.tipo] ?? i.tipo)}</p>
+  ${unidad ? `<p><b>Unidad:</b> ${esc(unidad)}</p>` : ''}
+  <p style="font-size:15px;padding:10px;background:#fff3e0;border-radius:8px">${esc(i.descripcion)}</p>
+  <p style="color:#555;font-size:13px">Atiéndela en la app: <b>Pendientes → Incidencias</b>, escribiendo qué se hizo.</p>
+</div>`,
+  };
+}
+
+export function correoConteoFaltante(horaLimite: string): { asunto: string; html: string } {
+  return {
+    asunto: `[STX Patio] ⏰ No se ha hecho el conteo de patio de hoy (límite ${horaLimite})`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:620px">
+  <h2 style="color:#c25e00;margin:0 0 4px">Falta el conteo físico de hoy</h2>
+  <p>Ya pasó la hora límite (<b>${esc(horaLimite)}</b>) y la caseta no ha terminado el conteo de patio del día.</p>
+  <p>Pide al guardia en turno que lo haga en <b>Conteo de patio</b>.</p>
+</div>`,
+  };
+}
+
 async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html: string) => Promise<void>, errores: string[]) {
   const { data: avisos } = await db.from('correos_avisos').select('id, tipo, referencia, intentos')
     .is('enviado_en', null).lt('intentos', MAX_INTENTOS).order('creado_en').limit(10);
@@ -808,11 +852,17 @@ async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html:
           .in('id', ids).order('fecha_local');
         if (error) throw new Error(error.message);
         if (data?.length) correo = correoRecordatorio(data as PendienteAviso[]); // si ya se resolvieron, no se envía
+      } else if (a.tipo === 'incidencia') {
+        const { data, error } = await db.from('v_incidencias').select('*').eq('id', a.referencia?.incidencia_id).single();
+        if (error) throw new Error(error.message);
+        correo = correoIncidencia(data as IncidenciaAviso);
+      } else if (a.tipo === 'conteo_faltante') {
+        correo = correoConteoFaltante(String(a.referencia?.hora_limite ?? ''));
       } else if (a.tipo === 'conteo') {
         const id = a.referencia?.conteo_id as string;
         const [r, it] = await Promise.all([
           db.from('v_conteos').select('*').eq('id', id).single(),
-          db.from('conteo_items').select('numero, en_sistema, encontrada').eq('conteo_id', id).order('numero'),
+          db.from('conteo_items').select('numero, linea, en_sistema, encontrada').eq('conteo_id', id).order('numero'),
         ]);
         if (r.error) throw new Error(r.error.message);
         if (it.error) throw new Error(it.error.message);
@@ -821,8 +871,9 @@ async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html:
           ...r.data,
           en_sistema: Number(r.data.en_sistema),
           encontradas: Number(r.data.encontradas),
-          no_encontradas: items.filter((x) => x.en_sistema && x.encontrada === false).map((x) => x.numero),
-          sin_registro: items.filter((x) => !x.en_sistema).map((x) => x.numero),
+          no_encontradas: items.filter((x) => x.en_sistema && x.encontrada === false)
+            .map((x) => (x.linea ? `${x.numero} (${x.linea})` : x.numero)),
+          sin_registro: items.filter((x) => !x.en_sistema).map((x) => (x.linea ? `${x.numero} (${x.linea})` : x.numero)),
         });
       }
       if (correo) await enviar(correo.asunto, correo.html);
@@ -844,7 +895,7 @@ async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html:
 async function cargarMovimiento(db: SupabaseClient, id: string): Promise<DatosMovimiento> {
   const { data: m, error } = await db.from('movimientos').select(`
       id, tipo_movimiento, tipo_operacion, estado, motivo_conflicto, motivo_retencion, fecha_local, condicion_caja, observaciones,
-      caja:unidades!movimientos_caja_id_fkey(numero),
+      caja:unidades!movimientos_caja_id_fkey(numero, linea:empresas(nombre)),
       tracto:unidades!movimientos_tractocamion_id_fkey(numero),
       empresa:empresas(nombre), operador:operadores(nombre), cliente:clientes(nombre),
       registro:perfiles!movimientos_registrado_por_fkey(nombre)`).eq('id', id).single();
@@ -861,6 +912,13 @@ async function cargarMovimiento(db: SupabaseClient, id: string): Promise<DatosMo
   const nombre = (x: unknown) => (x as { nombre?: string; numero?: string } | null)?.nombre ?? null;
   const numero = (x: unknown) => (x as { numero?: string } | null)?.numero ?? null;
 
+  // "1001 (PURE)": número de la caja con su línea
+  const conLinea = (x: unknown) => {
+    const c = x as { numero?: string; linea?: { nombre?: string } | null } | null;
+    if (!c?.numero) return null;
+    return c.linea?.nombre ? `${c.numero} (${c.linea.nombre})` : c.numero;
+  };
+
   const firmasPng: Firma[] = await Promise.all((firmas.data ?? []).map(async (f) => {
     if (!f.ruta_storage) return { firmante: f.firmante, nombre: f.nombre, png: null }; // imagen ya borrada
     const { data } = await db.storage.from('evidencias').download(f.ruta_storage);
@@ -875,7 +933,7 @@ async function cargarMovimiento(db: SupabaseClient, id: string): Promise<DatosMo
     motivoConflicto: m.motivo_conflicto,
     motivoRetencion: m.motivo_retencion,
     fecha: new Date(m.fecha_local),
-    caja: numero(m.caja),
+    caja: conLinea(m.caja as unknown),
     tracto: numero(m.tracto),
     condicion: m.condicion_caja,
     cliente: nombre(m.cliente),
