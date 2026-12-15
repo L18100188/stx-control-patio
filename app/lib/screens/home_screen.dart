@@ -5,6 +5,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/repositorio.dart';
+import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../theme.dart';
 import '../widgets/aviso_cola.dart';
@@ -36,22 +37,45 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Perfil get perfil => widget.perfil;
 
+  EscuchaCambios? _escuchaBloqueo;
+  bool _paseAbierto = false;
+
   @override
   void initState() {
     super.initState();
-    // Si hay una unidad esperando autorización, su pase rojo aparece de inmediato
-    if (perfil.puedeOperar) WidgetsBinding.instance.addPostFrameCallback((_) => _revisarBloqueo());
+    // Guardia: si hay una unidad esperando autorización, su pase rojo aparece de
+    // inmediato y también en cualquier otro teléfono donde esté un guardia.
+    if (perfil.rol == Rol.caseta) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revisarBloqueo());
+      try {
+        _escuchaBloqueo = EscuchaCambios('bloqueo', ['movimientos'], () {
+          if (mounted && !_paseAbierto) _revisarBloqueo();
+        });
+      } catch (_) {}
+    }
+  }
+
+  @override
+  void dispose() {
+    _escuchaBloqueo?.cerrar();
+    super.dispose();
   }
 
   /// Devuelve true si la caseta está bloqueada (y abre el pase rojo).
   Future<bool> _revisarBloqueo() async {
+    if (_paseAbierto) return true;
     try {
       final id = await Repositorio().movimientoBloqueante();
       if (id == null || !mounted) return false;
+      // Cierra cualquier pantalla abierta (formulario, patio…) y muestra el pase
+      if (perfil.rol == Rol.caseta) Navigator.of(context).popUntil((r) => r.isFirst);
+      _paseAbierto = true;
       await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PaseScreen(movimientoId: id)));
+      _paseAbierto = false;
       if (mounted) setState(() => _version++);
       return true;
     } catch (_) {
+      _paseAbierto = false;
       return false; // sin señal: el servidor validará al enviar
     }
   }

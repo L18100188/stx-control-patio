@@ -5,6 +5,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/repositorio.dart';
+import '../data/sesion.dart';
 import '../data/tiempo_real.dart';
 import '../util.dart';
 
@@ -29,6 +30,9 @@ class _PaseScreenState extends State<PaseScreen> {
   Timer? _reloj; // contador de espera y respaldo por si falla el tiempo real
 
   bool get _esperando => _p?['estado'] == 'pendiente_autorizacion';
+
+  /// Solo el guardia queda bloqueado; admin y despachador pueden salir del pase.
+  bool get _bloqueado => _esperando && Sesion.esGuardia;
 
   @override
   void initState() {
@@ -125,7 +129,7 @@ class _PaseScreenState extends State<PaseScreen> {
 
     // Mientras espera autorización, el pase no se puede cerrar
     return PopScope(
-      canPop: !_esperando,
+      canPop: !_bloqueado,
       onPopInvokedWithResult: (cerrado, _) {
         if (!cerrado) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -207,7 +211,7 @@ class _PaseScreenState extends State<PaseScreen> {
                     ),
                   ),
                   const SizedBox(height: 28),
-                  if (!_esperando)
+                  if (!_bloqueado)
                     FilledButton(
                       style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: color),
                       onPressed: () => Navigator.pop(context),

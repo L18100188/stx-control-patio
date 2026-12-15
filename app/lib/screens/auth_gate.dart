@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/cola.dart';
+import '../data/sesion.dart';
 import '../models/perfil.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
@@ -72,6 +73,7 @@ class _AuthGateState extends State<AuthGate> {
                     'ni asignado un rol. Pídele que lo haga e intenta de nuevo.',
               );
             }
+            Sesion.perfil = perfil;
             return HomeScreen(perfil: perfil);
           },
         );
