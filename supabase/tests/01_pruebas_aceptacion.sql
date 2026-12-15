@@ -50,7 +50,8 @@ create function pruebas.extra() returns jsonb language sql as $$
              'accion_requerida', jsonb_build_array('limpieza')),
     'firmas', jsonb_build_object('guardia', jsonb_build_object('ruta', 'firmas/x/guardia.png'),
                                  'operador', jsonb_build_object('nombre', 'Juan Operador', 'ruta', 'firmas/x/operador.png')),
-    'intercambio', jsonb_build_object('marca', 'Utility', 'llantas_ok', true))
+    'intercambio', jsonb_build_object('marca', 'Utility', 'llantas_ok', true),
+    'linea_id', '10000000-0000-0000-0000-000000000001')
 $$;
 
 create function pruebas.como(p_usuario uuid) returns void language sql as $$
@@ -183,33 +184,33 @@ select pruebas.ok((select count(*) from movimientos where id = '40000000-0000-00
   'Sigue existiendo un solo movimiento');
 
 -- ---------------------------------------------------------------------
--- Dos dispositivos: la misma caja entra dos veces -> conflicto, no se pierde
+-- Dos dispositivos: la misma caja (misma línea) entra dos veces -> se bloquea
 -- ---------------------------------------------------------------------
 select pruebas.como('00000000-0000-0000-0000-0000000000c2');
-select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
+select pruebas.falla($q$ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
   'id', '40000000-0000-0000-0000-0000000000c1', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
   'caja_numero', 'C-200', 'condicion_caja', 'cargada', 'cliente_id', '20000000-0000-0000-0000-000000000001',
   'fecha_local', '2026-12-01T09:00:00-06',
   'sellos', jsonb_build_array(jsonb_build_object('condicion','sin_sello')),
-  'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'estado') = 'conflicto',
-  'Segunda entrada de C-200 queda en conflicto');
+  'inspecciones', jsonb_build_array(pruebas.insp('caja')))) $q$,
+  'ya está registrada dentro', 'Segunda entrada de C-200 (misma línea) se bloquea');
 select pruebas.ok((select condicion from v_unidades where numero = 'C-200') = 'vacia',
   'El estado de C-200 NO se sobrescribió');
 
 -- Registro con hora anterior al último movimiento (llegó tarde) -> conflicto
 select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
-  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja',
+  'id', '40000000-0000-0000-0000-0000000000c2', 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja',
   'caja_numero', 'C-100', 'condicion_caja', 'cargada', 'fecha_local', '2026-12-01T07:00:00-06',
   'sellos', jsonb_build_array(jsonb_build_object('tipo','plastico','numero','S2','condicion','integro')),
   'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'estado') = 'conflicto',
   'Salida con hora anterior a la entrada queda en conflicto');
 
 -- Caseta no puede resolver conflictos
-select pruebas.falla($q$ select resolver_conflicto('40000000-0000-0000-0000-0000000000c1', 'descartar', 'x') $q$,
+select pruebas.falla($q$ select resolver_conflicto('40000000-0000-0000-0000-0000000000c2', 'descartar', 'x') $q$,
   'despachador', 'Caseta no resuelve conflictos');
 
 select pruebas.como('00000000-0000-0000-0000-00000000000d');
-select pruebas.ok((resolver_conflicto('40000000-0000-0000-0000-0000000000c1', 'descartar', 'Doble captura')->>'estado') = 'descartado',
+select pruebas.ok((resolver_conflicto('40000000-0000-0000-0000-0000000000c2', 'descartar', 'Llegó tarde')->>'estado') = 'descartado',
   'Despachador descarta el conflicto; queda en historial');
 
 -- ---------------------------------------------------------------------
@@ -578,10 +579,13 @@ select pruebas.ok((select p->>'decision' = 'autorizado' and p->>'decidio' = 'Des
                      from (select pase_movimiento('40000000-0000-0000-0000-0000000000a1') as p) x),
   'El pase muestra la decisión y quién autorizó');
 select pruebas.ok(exists (select 1 from jsonb_array_elements(unidades_en_espera()) e
-                           where e->>'estado' in ('pendiente_autorizacion', 'conflicto')),
-  'La caseta ve las unidades en espera de autorización');
+                           where e->>'id' = '40000000-0000-0000-0000-0000000000a1' and e->>'decision' = 'autorizado'),
+  'La caseta ve las decisiones recientes en "unidades en espera"');
 
--- Recordatorios
+-- Recordatorios (se deja una entrada con anomalía esperando decisión)
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja', 'caja_numero', 'REC-1',
+  'condicion_caja', 'vacia', 'fecha_local', '2026-12-02T07:00:00-06', 'inspecciones', jsonb_build_array(pruebas.insp('caja', 1))));
 select pruebas.falla($q$ select guardar_recordatorio(true, 30, 60) $q$, 'administrador', 'El guardia no cambia los recordatorios');
 select pruebas.como('00000000-0000-0000-0000-00000000000a');
 select pruebas.falla($q$ select guardar_recordatorio(true, 1, 60) $q$, 'entre 5', 'Primer aviso muy corto se rechaza');
@@ -623,6 +627,9 @@ select pruebas.como('00000000-0000-0000-0000-00000000000c');
 -- ---------------------------------------------------------------------
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 select pruebas.falla($q$ select guardar_bloqueo_pendientes(true) $q$, 'administrador', 'El guardia no cambia el bloqueo');
+reset role;
+update movimientos set estado = 'descartado' where estado = 'pendiente_autorizacion';  -- caseta libre para la prueba
+set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-00000000000a');
 select guardar_bloqueo_pendientes(true);
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
@@ -652,6 +659,100 @@ select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
   'tractocamion_numero', 'T-BLQ', 'fecha_local', '2026-12-02T08:10:00-06',
   'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
   'Resuelto el pendiente, la caseta vuelve a registrar');
+
+
+-- ---------------------------------------------------------------------
+-- Correcciones de caseta: línea, bloqueos, incidencias y conteo diario
+-- ---------------------------------------------------------------------
+reset role;
+insert into empresas (id, nombre) values ('10000000-0000-0000-0000-000000000002', 'PURE');
+update configuracion set valor = '{"activo": false}' where clave = 'bloqueo_pendientes';
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja', 'caja_numero', '1001',
+  'condicion_caja', 'vacia', 'fecha_local', '2026-12-03T08:00:00-06', 'inspecciones', jsonb_build_array(pruebas.insp('caja'))));
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja', 'caja_numero', '1001',
+  'linea_id', '10000000-0000-0000-0000-000000000002',
+  'condicion_caja', 'vacia', 'fecha_local', '2026-12-03T08:05:00-06', 'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'estado')
+  = 'confirmado', 'Caja 1001 de PURE entra aunque ya esté la 1001 de otra línea');
+select pruebas.ok((select count(*) from v_unidades where numero = '1001' and ubicacion = 'patio') = 2,
+  'Las dos cajas 1001 (distinta línea) están en patio');
+select pruebas.falla($q$ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja', 'caja_numero', '1001', 'linea_id', null,
+  'condicion_caja', 'vacia', 'inspecciones', jsonb_build_array(pruebas.insp('caja')))) $q$,
+  'línea', 'La entrada de caja exige la línea');
+select pruebas.falla($q$ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja', 'caja_numero', '1001',
+  'condicion_caja', 'vacia', 'inspecciones', jsonb_build_array(pruebas.insp('caja')))) $q$,
+  'varias unidades', 'Salida por número con dos cajas iguales: pide elegir de la lista');
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja',
+  'caja_id', (select u.id from unidades u join empresas e on e.id = u.empresa_id where u.numero = '1001' and e.nombre = 'PURE'),
+  'condicion_caja', 'vacia', 'fecha_local', '2026-12-03T09:00:00-06', 'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'estado')
+  = 'confirmado', 'Salida eligiendo la caja de la lista (id)');
+select pruebas.ok((select count(*) from v_unidades where numero = '1001' and ubicacion = 'patio') = 1,
+  'Salió solo la 1001 de PURE');
+select pruebas.falla($q$ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja', 'caja_numero', 'NUNCA-ENTRO',
+  'condicion_caja', 'vacia', 'inspecciones', jsonb_build_array(pruebas.insp('caja')))) $q$,
+  'no está registrada en patio', 'Salida de una caja que nunca entró se bloquea');
+select pruebas.falla($q$ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo', 'tractocamion_numero', 'T-9',
+  'inspecciones', jsonb_build_array(pruebas.insp('tractocamion')))) $q$,
+  'ya está registrada dentro', 'Entrada de un tracto que ya está dentro se bloquea');
+
+-- Conflicto viejo de salida sin entrada: ahora se puede descartar y no se puede aceptar
+reset role;
+insert into unidades (id, tipo, numero) values ('c0000000-0000-0000-0000-000000000001', 'caja', 'VIEJA-1');
+insert into movimientos (id, tipo_movimiento, tipo_operacion, caja_id, condicion_caja, estado, motivo_conflicto, registrado_por, fecha_local)
+values ('c0000000-0000-0000-0000-000000000002', 'salida', 'caja', 'c0000000-0000-0000-0000-000000000001', 'vacia', 'conflicto',
+        'no está registrada dentro', '00000000-0000-0000-0000-00000000000c', now());
+insert into intercambios (caja_id, salida_movimiento_id, datos_salida, cerrado_en)
+values ('c0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000002', '{}', now());
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla($q$ select resolver_conflicto('c0000000-0000-0000-0000-000000000002', 'aplicar', 'x') $q$,
+  'no está registrada en patio', 'No se puede aceptar la salida de una caja que no está en patio');
+select pruebas.ok((resolver_conflicto('c0000000-0000-0000-0000-000000000002', 'descartar', 'Nunca entró')->>'estado') = 'descartado',
+  'Descartar esa salida ya no da error');
+
+-- Incidencias
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select reportar_incidencia(jsonb_build_object('id', 'd0000000-0000-0000-0000-000000000001', 'tipo', 'unidad_sin_registro',
+  'numero', 'fant-9', 'linea', 'Línea X', 'descripcion', 'Está saliendo y no aparece en el sistema', 'origen', 'salida'));
+select pruebas.ok((select numero = 'FANT-9' and reportado_por = 'Guardia caseta' and atendida_en is null
+                     from v_incidencias where id = 'd0000000-0000-0000-0000-000000000001'), 'El guardia reporta una incidencia');
+select pruebas.falla($q$ select atender_incidencia('d0000000-0000-0000-0000-000000000001', 'ok') $q$, 'despachador',
+  'El guardia no atiende incidencias');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select atender_incidencia('d0000000-0000-0000-0000-000000000001', 'Se revisó con cámaras: era de otra línea');
+select pruebas.ok((select atendida_por = 'Despachador autorizado' from v_incidencias where id = 'd0000000-0000-0000-0000-000000000001'),
+  'El despachador atiende la incidencia');
+reset role;
+select pruebas.ok(exists (select 1 from correos_avisos where tipo = 'incidencia'), 'La incidencia se avisa por correo');
+set role authenticated;
+
+-- Conteo por unidad y conteo diario
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+create temp table t_conteo2 as select iniciar_conteo() as id;
+select pruebas.ok((select linea = 'Transportes Norte' from conteo_items where conteo_id = (select id from t_conteo2) and numero = '1001'),
+  'El conteo guarda la línea de cada unidad');
+select marcar_conteo_item(id, true) from conteo_items where conteo_id = (select id from t_conteo2) and en_sistema;
+select agregar_conteo_extra((select id from t_conteo2), 'extra-7', 'caja', 'PURE');
+select cerrar_conteo((select id from t_conteo2), null);
+select pruebas.ok((select sin_registro = 1 and no_encontradas = 0 from v_conteos where id = (select id from t_conteo2)),
+  'Conteo con extra registrado por línea');
+select pruebas.ok((estado_conteo_hoy()->>'hecho')::boolean, 'El sistema sabe que ya se hizo el conteo de hoy');
+reset role;
+delete from correos_avisos where tipo = 'conteo_faltante';
+update conteos set cerrado_en = cerrado_en - interval '3 days';
+update configuracion set valor = '{"activo": true, "hora_limite": "00:00"}' where clave = 'conteo_diario';
+select pruebas.ok(_aviso_conteo_diario() = 1, 'Sin conteo hoy y pasada la hora: se avisa por correo');
+select pruebas.ok(_aviso_conteo_diario() = 0, 'El aviso del conteo se manda una sola vez al día');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
 
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve

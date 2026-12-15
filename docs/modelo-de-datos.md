@@ -21,6 +21,7 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20261204000015_salida_retenidas.sql` | La salida de una unidad retenida o en taller requiere autorización |
 | `20261204000016_controles.sql` | Pase de salida, recordatorio de pendientes y conteo físico del patio |
 | `20261205000017_bloqueo_caseta.sql` | Caseta bloqueada mientras una unidad espera autorización |
+| `20261215000018_correcciones_caseta.sql` | Caja por número + línea, bloqueos de entrada/salida, incidencias y conteo diario |
 
 ## Decisiones de arquitectura
 
@@ -99,7 +100,7 @@ Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El 
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 134 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 153 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 
