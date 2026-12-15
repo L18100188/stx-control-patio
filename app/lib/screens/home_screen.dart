@@ -9,6 +9,7 @@ import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../theme.dart';
 import '../widgets/aviso_cola.dart';
+import '../widgets/aviso_conteo.dart';
 import '../widgets/en_espera.dart';
 import '../widgets/resumen_patio.dart';
 import '../widgets/visual.dart';
@@ -203,6 +204,14 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: ResumenPatio(key: ValueKey(_version)),
                       ),
                       Transform.translate(offset: const Offset(0, -16), child: const AvisoCola()),
+                      if (perfil.puedeOperar || perfil.puedeSupervisar)
+                        Transform.translate(
+                          offset: const Offset(0, -16),
+                          child: AvisoConteoDiario(
+                            key: ValueKey('conteo$_version'),
+                            onAbrir: () => _abrir(ConteoScreen(perfil: perfil)),
+                          ),
+                        ),
                       if (perfil.puedeOperar || perfil.puedeSupervisar)
                         Transform.translate(offset: const Offset(0, -16), child: const UnidadesEnEspera()),
                       LayoutBuilder(

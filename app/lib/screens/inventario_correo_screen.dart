@@ -30,6 +30,8 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
   int _recRepetir = 60;
   bool _recCambios = false;
   bool _bloqueo = true; // caseta bloqueada mientras una unidad espera autorización
+  bool _conteoActivo = true; // recordatorio del conteo diario
+  String _conteoHora = '12:00';
   List<Map<String, dynamic>> _envios = [];
 
   @override
@@ -50,6 +52,7 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
       final rec = await _db.from('configuracion').select('valor').eq('clave', 'recordatorio_pendientes').maybeSingle();
       final r = Map<String, dynamic>.from((rec?['valor'] as Map?) ?? const {});
       final blq = await _db.from('configuracion').select('valor').eq('clave', 'bloqueo_pendientes').maybeSingle();
+      final cd = await _db.from('configuracion').select('valor').eq('clave', 'conteo_diario').maybeSingle();
       final env = await _db.from('correos_inventario').select().order('creado_en', ascending: false).limit(10);
       setState(() {
         _activo = valor['activo'] == true;
@@ -60,6 +63,8 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
         _recRepetir = (r['repetir_cada'] as num?)?.toInt() ?? 60;
         _recCambios = false;
         _bloqueo = (blq?['valor'] as Map?)?['activo'] != false;
+        _conteoActivo = (cd?['valor'] as Map?)?['activo'] != false;
+        _conteoHora = ((cd?['valor'] as Map?)?['hora_limite'] as String?) ?? '12:00';
         _envios = env;
         _cambios = false;
         _cargando = false;
@@ -103,6 +108,31 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
+  }
+
+  Future<void> _guardarConteo({bool? activo, String? hora}) async {
+    final a = activo ?? _conteoActivo, h = hora ?? _conteoHora;
+    try {
+      await _db.rpc('guardar_conteo_diario', params: {'p_activo': a, 'p_hora': h});
+      setState(() {
+        _conteoActivo = a;
+        _conteoHora = h;
+      });
+      _aviso('Conteo diario guardado');
+    } catch (e) {
+      _aviso(mensajeDeError(e));
+    }
+  }
+
+  Future<void> _elegirHoraConteo() async {
+    final partes = _conteoHora.split(':');
+    final h = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: int.parse(partes[0]), minute: int.parse(partes[1])),
+      helpText: 'Hora límite del conteo (Nuevo Laredo)',
+      builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: true), child: child!),
+    );
+    if (h != null) await _guardarConteo(hora: '${dosDigitos(h.hour)}:${dosDigitos(h.minute)}');
   }
 
   Future<void> _cambiarBloqueo(bool v) async {
@@ -290,6 +320,27 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
                             value: _bloqueo,
                             onChanged: _cambiarBloqueo,
                           ),
+                        ),
+
+                        // ---------------------------------------------------- Conteo diario
+                        Card(
+                          child: Column(children: [
+                            SwitchListTile(
+                              secondary: const Icon(Icons.fact_check_outlined),
+                              title: const Text('Conteo de patio obligatorio una vez al día'),
+                              subtitle: const Text('El guardia ve un aviso en el menú hasta hacerlo. Si a la hora '
+                                  'límite no se ha hecho, se avisa por correo. No bloquea nada.'),
+                              value: _conteoActivo,
+                              onChanged: (v) => _guardarConteo(activo: v),
+                            ),
+                            ListTile(
+                              enabled: _conteoActivo,
+                              leading: const Icon(Icons.access_time),
+                              title: const Text('Hora límite'),
+                              trailing: Text(_conteoHora, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                              onTap: _elegirHoraConteo,
+                            ),
+                          ]),
                         ),
 
                         // ---------------------------------------------------- Recordatorio de pendientes

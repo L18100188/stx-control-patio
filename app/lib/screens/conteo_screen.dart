@@ -6,6 +6,7 @@ import '../data/repositorio.dart';
 import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../util.dart';
+import 'incidencias_screen.dart';
 
 /// Conteo físico del patio: el guardia recorre el patio y marca lo que ve.
 /// Al terminar, el sistema compara con el inventario y avisa diferencias por correo.
@@ -86,20 +87,11 @@ class _ConteoScreenState extends State<ConteoScreen> {
     }
   }
 
-  Future<void> _marcar(String numero, bool encontrada, {String tipo = 'caja'}) async {
+  Future<void> _marcar(Map<String, dynamic> item, bool encontrada) async {
     // Se marca de inmediato en pantalla y luego se guarda
-    setState(() {
-      for (final i in _items) {
-        if (i['numero'] == numero) i['encontrada'] = encontrada;
-      }
-    });
+    setState(() => item['encontrada'] = encontrada);
     try {
-      await _db.rpc('marcar_conteo', params: {
-        'p_conteo': _abierto!['id'],
-        'p_numero': numero,
-        'p_encontrada': encontrada,
-        'p_tipo': tipo,
-      });
+      await _db.rpc('marcar_conteo_item', params: {'p_item': item['id'], 'p_encontrada': encontrada});
     } catch (e) {
       _aviso(mensajeDeError(e));
       _cargar(silencioso: true);
@@ -108,6 +100,7 @@ class _ConteoScreenState extends State<ConteoScreen> {
 
   Future<void> _agregarSinRegistro() async {
     final c = TextEditingController();
+    final linea = TextEditingController();
     var tipo = 'caja';
     final ok = await showDialog<bool>(
       context: context,
@@ -132,6 +125,12 @@ class _ConteoScreenState extends State<ConteoScreen> {
               textCapitalization: TextCapitalization.characters,
               decoration: const InputDecoration(labelText: 'Número'),
             ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: linea,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Línea (si se ve)'),
+            ),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
@@ -141,14 +140,18 @@ class _ConteoScreenState extends State<ConteoScreen> {
       ),
     );
     final numero = c.text.trim().toUpperCase();
-    Future.delayed(const Duration(seconds: 1), c.dispose);
+    final textoLinea = linea.text.trim();
+    Future.delayed(const Duration(seconds: 1), () {
+      c.dispose();
+      linea.dispose();
+    });
     if (ok != true || numero.isEmpty) return;
     try {
-      await _db.rpc('marcar_conteo', params: {
+      await _db.rpc('agregar_conteo_extra', params: {
         'p_conteo': _abierto!['id'],
         'p_numero': numero,
-        'p_encontrada': true,
         'p_tipo': tipo,
+        'p_linea': textoLinea,
       });
       await _cargar(silencioso: true);
     } catch (e) {
@@ -195,7 +198,15 @@ class _ConteoScreenState extends State<ConteoScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Conteo de patio'),
-        actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargar, icon: const Icon(Icons.refresh))],
+        actions: [
+          if (_puedeContar)
+            IconButton(
+              tooltip: 'Reportar falla o incidencia',
+              icon: const Icon(Icons.campaign_outlined),
+              onPressed: () => reportarIncidencia(context, tipo: 'falla_mecanica', origen: 'conteo'),
+            ),
+          IconButton(tooltip: 'Actualizar', onPressed: _cargar, icon: const Icon(Icons.refresh)),
+        ],
       ),
       floatingActionButton: _abierto != null && _puedeContar
           ? FloatingActionButton.extended(
@@ -309,6 +320,7 @@ class _ConteoScreenState extends State<ConteoScreen> {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(i['numero'] as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          if (i['linea'] != null) Text(i['linea'] as String, style: Theme.of(context).textTheme.bodySmall),
                           if (i['en_sistema'] != true)
                             const Text('Sin registro de entrada', style: TextStyle(color: Colors.deepOrange, fontSize: 12)),
                         ]),
@@ -319,7 +331,7 @@ class _ConteoScreenState extends State<ConteoScreen> {
                           icono: Icons.check,
                           color: Colors.green,
                           activo: i['encontrada'] == true,
-                          onTap: () => _marcar(i['numero'] as String, true),
+                          onTap: () => _marcar(i, true),
                         ),
                         const SizedBox(width: 6),
                         _BotonMarca(
@@ -327,7 +339,17 @@ class _ConteoScreenState extends State<ConteoScreen> {
                           icono: Icons.close,
                           color: Colors.red,
                           activo: i['encontrada'] == false,
-                          onTap: () => _marcar(i['numero'] as String, false),
+                          onTap: () => _marcar(i, false),
+                        ),
+                        IconButton(
+                          tooltip: 'Reportar falla de esta unidad',
+                          icon: const Icon(Icons.campaign_outlined, color: Colors.deepOrange),
+                          onPressed: () => reportarIncidencia(context,
+                              tipo: 'falla_mecanica',
+                              unidadId: i['unidad_id'] as String?,
+                              numero: i['numero'] as String?,
+                              linea: i['linea'] as String?,
+                              origen: 'conteo'),
                         ),
                       ] else
                         const Icon(Icons.add_location_alt, color: Colors.deepOrange),
@@ -400,6 +422,9 @@ class _TarjetaConteo extends StatelessWidget {
     final ok = no + extra == 0;
     return Card(
       child: ListTile(
+        onTap: () => Navigator.push(
+            context, MaterialPageRoute<void>(builder: (_) => DetalleConteoScreen(conteo: c))),
+        trailing: const Icon(Icons.chevron_right),
         leading: Icon(ok ? Icons.verified : Icons.warning_amber_rounded, color: ok ? Colors.green : Colors.red),
         title: Text('${fechaHora(DateTime.parse(c['cerrado_en'] as String))} · ${c['cerrado_por'] ?? ''}'),
         subtitle: Text(ok
@@ -407,5 +432,85 @@ class _TarjetaConteo extends StatelessWidget {
             : '$no no encontrada(s) · $extra sin registro${c['notas'] == null ? '' : '\n${c['notas']}'}'),
       ),
     ).animate().fadeIn();
+  }
+}
+
+
+/// Detalle de un conteo terminado: qué faltó, qué sobró y qué se encontró.
+class DetalleConteoScreen extends StatelessWidget {
+  final Map<String, dynamic> conteo;
+  const DetalleConteoScreen({super.key, required this.conteo});
+
+  static Future<List<Map<String, dynamic>>> _items(String id) async =>
+      await Supabase.instance.client.from('conteo_items').select().eq('conteo_id', id).order('numero');
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text('Conteo ${fechaHora(DateTime.parse(conteo['cerrado_en'] as String))}')),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _items(conteo['id'] as String),
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+          if (snap.hasError) return Center(child: Text(mensajeDeError(snap.error!)));
+          final items = snap.data!;
+          final no = items.where((i) => i['en_sistema'] == true && i['encontrada'] == false).toList();
+          final extra = items.where((i) => i['en_sistema'] != true).toList();
+          final si = items.where((i) => i['en_sistema'] == true && i['encontrada'] == true).toList();
+          Widget grupo(String titulo, Color color, IconData icono, String explica, List<Map<String, dynamic>> lista) => Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Icon(icono, color: color),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('$titulo (${lista.length})',
+                            style: tema.textTheme.titleMedium?.copyWith(color: color, fontWeight: FontWeight.bold)),
+                      ),
+                    ]),
+                    Text(explica, style: tema.textTheme.bodySmall),
+                    const SizedBox(height: 8),
+                    if (lista.isEmpty) const Text('Ninguna'),
+                    for (final i in lista)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(i['tipo'] == 'tractocamion' ? Icons.local_shipping_outlined : Icons.inventory_2_outlined),
+                        title: Text(i['numero'] as String, style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text([
+                          if (i['linea'] != null) i['linea'],
+                          if (i['marcado_en'] != null) 'marcada ${hora(DateTime.parse(i['marcado_en'] as String))}',
+                        ].join(' · ')),
+                      ),
+                  ]),
+                ),
+              );
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: ListView(
+                padding: const EdgeInsets.all(12),
+                children: [
+                  Card(
+                    child: ListTile(
+                      title: Text('Hizo el conteo: ${conteo['cerrado_por'] ?? conteo['iniciado_por'] ?? ''}'),
+                      subtitle: Text('En sistema: ${conteo['en_sistema']} · encontradas: ${conteo['encontradas']}'
+                          '${conteo['notas'] != null ? '\nNotas: ${conteo['notas']}' : ''}'),
+                    ),
+                  ),
+                  grupo('En el sistema pero NO se encontraron', Colors.red, Icons.search_off,
+                      'Posible salida sin registrar o unidad mal ubicada', no),
+                  grupo('Encontradas SIN registro de entrada', Colors.deepOrange, Icons.add_location_alt,
+                      'Posible entrada sin registrar', extra),
+                  grupo('Encontradas', Colors.green, Icons.check_circle_outline, 'Coinciden con el sistema', si),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 }

@@ -36,6 +36,7 @@ class _PatioScreenState extends State<PatioScreen> {
   late Future<List<UnidadDentro>> _unidades = _repo.unidadesDentro();
   String _filtro = 'cajas';
   bool _soloNumeros = false;
+  String _orden = 'mas_tiempo'; // mas_tiempo | menos_tiempo | numero
   DateTime _actualizado = DateTime.now();
   Timer? _auto;
   EscuchaCambios? _escucha;
@@ -150,6 +151,17 @@ class _PatioScreenState extends State<PatioScreen> {
       appBar: AppBar(
         title: const Text('Patio'),
         actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Ordenar',
+            icon: const Icon(Icons.sort),
+            initialValue: _orden,
+            onSelected: (v) => setState(() => _orden = v),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'mas_tiempo', child: Text('Más tiempo en patio primero')),
+              PopupMenuItem(value: 'menos_tiempo', child: Text('Menos tiempo en patio primero')),
+              PopupMenuItem(value: 'numero', child: Text('Por número')),
+            ],
+          ),
           IconButton(tooltip: 'Historial de una unidad', icon: const Icon(Icons.history), onPressed: _buscarHistorial),
           if (widget.perfil.rol == Rol.admin)
             IconButton(tooltip: 'Días de alerta', icon: const Icon(Icons.timer_outlined), onPressed: _cambiarDias),
@@ -179,7 +191,11 @@ class _PatioScreenState extends State<PatioScreen> {
                   (u.cliente ?? '').toLowerCase().contains(q) ||
                   (u.empresa ?? '').toLowerCase().contains(q))
               .toList()
-            ..sort((a, b) => (a.fechaIngreso ?? DateTime(2100)).compareTo(b.fechaIngreso ?? DateTime(2100)));
+            ..sort((a, b) => switch (_orden) {
+                  'menos_tiempo' => (b.fechaIngreso ?? DateTime(1900)).compareTo(a.fechaIngreso ?? DateTime(1900)),
+                  'numero' => a.numero.compareTo(b.numero),
+                  _ => (a.fechaIngreso ?? DateTime(2100)).compareTo(b.fechaIngreso ?? DateTime(2100)),
+                });
 
           int cuenta(String f) {
             final antes = _filtro;
@@ -216,7 +232,11 @@ class _PatioScreenState extends State<PatioScreen> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text('Actualizado ${hora(_actualizado)} · ordenadas por más tiempo en patio',
+                Text('Actualizado ${hora(_actualizado)} · ${switch (_orden) {
+                      'menos_tiempo' => 'menos tiempo en patio primero',
+                      'numero' => 'por número',
+                      _ => 'más tiempo en patio primero',
+                    }}',
                     style: Theme.of(context).textTheme.bodySmall),
                 const SizedBox(height: 8),
                 if (lista.isEmpty)
