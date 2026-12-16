@@ -1422,6 +1422,8 @@ async function procesarPush(db: SupabaseClient): Promise<Json> {
     }
     const datos = Object.fromEntries(Object.entries(p.datos ?? {}).map(([k, v]) => [k, String(v)]));
     let fallo: string | null = null;
+    let entregados = 0;
+    let quitados = 0;
     for (const token of p.tokens) {
       const r = await fetch(url, {
         method: 'POST',
@@ -1435,11 +1437,19 @@ async function procesarPush(db: SupabaseClient): Promise<Json> {
           },
         }),
       });
-      if (r.ok) { enviados++; continue; }
+      if (r.ok) { enviados++; entregados++; continue; }
       const txt = await r.text();
       // Teléfono que ya no existe o desinstaló la app
-      if (r.status === 404 || txt.includes('UNREGISTERED') || txt.includes('INVALID_ARGUMENT')) invalidos.push(token);
+      if (r.status === 404 || txt.includes('UNREGISTERED') || txt.includes('INVALID_ARGUMENT')) { invalidos.push(token); quitados++; }
       else fallo = `FCM ${r.status}: ${txt.slice(0, 300)}`;
+    }
+    if (!fallo && entregados === 0 && quitados > 0) {
+      // No reintentar, pero que el diagnóstico diga la verdad
+      await db.from('push_cola').update({
+        enviado_en: new Date().toISOString(),
+        ultimo_error: 'Firebase rechazó el registro del teléfono (se quitó). Vuelve a registrar el teléfono.',
+      }).eq('id', p.id);
+      continue;
     }
     await db.rpc('marcar_push', { p_id: p.id, p_error: fallo });
   }
