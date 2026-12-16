@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../data/repositorio.dart';
 import '../data/tiempo_real.dart';
 import '../util.dart';
+import '../widgets/fotos.dart';
 
 const tiposIncidencia = {
   'unidad_sin_registro': ('Unidad sin registro', Icons.help_outline),
@@ -50,13 +51,18 @@ class _FormularioIncidenciaState extends State<_FormularioIncidencia> {
   late final _numero = TextEditingController(text: widget.numero ?? '');
   late final _linea = TextEditingController(text: widget.linea ?? '');
   final _descripcion = TextEditingController();
+  final _fotos = FotosCtrl(maximo: 4);
   bool _enviando = false;
+  bool _mostrarErrores = false;
+
+  bool get _fotoObligatoria => _tipo == 'dano';
 
   @override
   void dispose() {
     for (final c in [_numero, _linea, _descripcion]) {
       c.dispose();
     }
+    _fotos.dispose();
     super.dispose();
   }
 
@@ -65,8 +71,14 @@ class _FormularioIncidenciaState extends State<_FormularioIncidencia> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Describe qué está pasando')));
       return;
     }
+    if (_fotoObligatoria && _fotos.vacia) {
+      setState(() => _mostrarErrores = true);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Toma al menos una foto del daño')));
+      return;
+    }
     setState(() => _enviando = true);
     try {
+      final fotos = await subirFotos('inc/$_id', _fotos.fotos, const Uuid().v4);
       await Supabase.instance.client.rpc('reportar_incidencia', params: {
         'p': {
           'id': _id,
@@ -76,6 +88,7 @@ class _FormularioIncidenciaState extends State<_FormularioIncidencia> {
           'linea': _linea.text.trim(),
           'descripcion': _descripcion.text.trim(),
           'origen': widget.origen,
+          'fotos': fotos,
         },
       });
       if (!mounted) return;
@@ -135,6 +148,13 @@ class _FormularioIncidenciaState extends State<_FormularioIncidencia> {
                   labelText: 'Descripción *',
                   hintText: 'Ej. La caja está saliendo físicamente y no aparece en el sistema',
                 ),
+              ),
+              const SizedBox(height: 12),
+              CampoFotos(
+                ctrl: _fotos,
+                obligatoria: _fotoObligatoria,
+                mostrarError: _mostrarErrores,
+                ayuda: 'Las fotos van en el correo al despachador.',
               ),
               const SizedBox(height: 20),
               FilledButton.icon(
@@ -249,6 +269,18 @@ class _ListaIncidenciasState extends State<ListaIncidencias> {
                     ]),
                     const SizedBox(height: 6),
                     Text(i['descripcion'] as String),
+                    if ((i['fotos'] as int? ?? 0) > 0)
+                      TextButton.icon(
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (d) => AlertDialog(
+                            content: SizedBox(width: 420, child: FotosGuardadas(incidenciaId: i['id'] as String)),
+                            actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cerrar'))],
+                          ),
+                        ),
+                        icon: const Icon(Icons.photo_library_outlined),
+                        label: Text('Ver fotos (${i['fotos']})'),
+                      ),
                     const SizedBox(height: 4),
                     Text('${fechaHora(DateTime.parse(i['fecha'] as String))} · ${i['reportado_por'] ?? ''}',
                         style: Theme.of(context).textTheme.bodySmall),

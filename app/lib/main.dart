@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
 import 'data/cola.dart';
+import 'data/push.dart';
 import 'screens/auth_gate.dart';
 import 'theme.dart';
 
@@ -13,6 +14,8 @@ Future<void> main() async {
     await Supabase.initialize(url: Config.supabaseUrl, publishableKey: Config.supabaseKey);
     // Registros guardados sin señal: se reenvían solos
     await ColaEnvios.instancia.iniciar();
+    // Notificaciones en el teléfono (si la app trae la configuración de Firebase)
+    await Push.iniciar();
   }
   runApp(const StxApp());
 }

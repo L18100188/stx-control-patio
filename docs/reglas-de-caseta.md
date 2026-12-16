@@ -38,6 +38,32 @@ Una caja se identifica por su **número y su línea (dueña)**. La caja 1001 de 
 
 El **conteo diario** ayuda a encontrar estos casos antes: muestra las unidades **no encontradas** y las **encontradas sin registro**.
 
+## Fotos de evidencia
+- Si la inspección tiene una **anomalía**, un sello está **dañado o violado**, o el intercambio marca **daños o llantas**, la app pide **al menos una foto** (hasta 6).
+- Las fotos van en el correo y el despachador las ve en **Pendientes** antes de decidir.
+- Al reportar un **daño** como incidencia también se pide foto.
+- Después del correo y de la decisión, las fotos se borran del sistema: **el correo es la copia oficial**.
+
+## Ubicación en patio (fila / cajón)
+- Al registrar la entrada se puede anotar la ubicación, por ejemplo **A-12**. Es opcional.
+- En **Patio**, al tocar una unidad: **Poner / Cambiar ubicación**. Queda en el historial quién la cambió.
+- En Patio se puede **buscar** por ubicación y **ordenar por ubicación**, útil para el conteo.
+- Al salir o ir a taller, la ubicación se borra.
+
+## Entrega de turno
+Al cambiar de guardia, en **Entrega de turno**:
+1. La app muestra el resumen: entradas y salidas del turno, lo que hay en patio, unidades esperando autorización, incidencias sin atender y si ya se hizo el conteo.
+2. Quien entrega escribe las **novedades** (radio, pluma, documentos pendientes…).
+3. Se elige al guardia que **recibe** y **firman los dos**.
+4. Llega un correo con todo. El despachador y el admin ven el historial.
+
+Cada guardia entra después con **su propio usuario**.
+
+## Notificaciones en el teléfono
+Si la app tiene configuradas las notificaciones (ver `docs/notificaciones.md`):
+- **Despachador y admin:** reciben aviso cuando una unidad espera autorización y cuando la caseta reporta una incidencia. Al tocarlo se abre Pendientes.
+- **Guardia:** recibe aviso cuando su entrada o salida se autoriza o rechaza.
+
 ## Incidencias
 El guardia puede reportar en cualquier momento (menú **Reportar incidencia** o desde el conteo): unidad sin registro, falla mecánica, daño u otro. Llega un correo y queda en **Pendientes → Incidencias** hasta que el despachador o admin la marque como atendida.
 

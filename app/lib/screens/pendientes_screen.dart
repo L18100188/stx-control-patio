@@ -6,12 +6,14 @@ import '../data/repositorio.dart';
 import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../util.dart';
+import '../widgets/fotos.dart';
 import 'incidencias_screen.dart';
 
 /// Movimientos retenidos por anomalía o en conflicto.
 class PendientesScreen extends StatefulWidget {
   final Perfil perfil;
-  const PendientesScreen({super.key, required this.perfil});
+  final int pestana; // 0 autorizaciones · 1 incidencias
+  const PendientesScreen({super.key, required this.perfil, this.pestana = 0});
 
   @override
   State<PendientesScreen> createState() => _PendientesScreenState();
@@ -50,6 +52,7 @@ class _PendientesScreenState extends State<PendientesScreen> {
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 2,
+      initialIndex: widget.pestana,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Pendientes'),
@@ -308,6 +311,7 @@ class _DetallePendienteState extends State<_DetallePendiente> {
               );
             },
           ),
+          FotosGuardadas(movimientoId: p.id),
           const SizedBox(height: 16),
           if (!puedeActuar)
             Card(

@@ -35,6 +35,8 @@ Usa diagonales normales `/` en la ruta. Este archivo **no se sube a GitHub**: ya
 
 ### A3. Generar el APK (cada vez que haya una versión nueva)
 
+Para que lleguen **notificaciones**, antes copia `google-services.json` en `app\android\app\` (ver `docs/notificaciones.md`). Sin ese archivo el APK se genera igual, pero sin notificaciones.
+
 Si falla con *"Gradle build daemon disappeared"*, cierra programas pesados, pausa OneDrive y ejecuta `cd android; .\gradlew --stop; cd ..` antes de reintentar.
 
 ```

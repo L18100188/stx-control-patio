@@ -7,6 +7,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Notificaciones: se activan solo si existe android/app/google-services.json
+// (se descarga de Firebase; NO se sube a GitHub). Sin él, la app funciona sin notificaciones.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Llave de firma de la app (android/key.properties, NO se sube a GitHub).
 // Ver docs/publicar.md. Si no existe, se firma con la llave de depuración.
 val llaveProps = Properties().apply {

@@ -4,6 +4,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+import '../widgets/fotos.dart';
 
 /// ¿El error es por falta de conexión (y vale la pena reintentar)?
 /// Los errores del servidor (datos inválidos, permisos) NO son de red.
@@ -63,6 +66,7 @@ class RegistroPendiente {
   final String descripcion;
   final Map<String, dynamic> payload;
   final Map<String, String> firmas; // firmante -> PNG en base64 (solo movimientos)
+  final List<String> fotos; // fotos de evidencia en base64 (solo movimientos)
   final DateTime creado;
   int intentos;
   String? error; // último error del servidor (no de red)
@@ -73,6 +77,7 @@ class RegistroPendiente {
     required this.descripcion,
     required this.payload,
     this.firmas = const {},
+    this.fotos = const [],
     DateTime? creado,
     this.intentos = 0,
     this.error,
@@ -84,6 +89,7 @@ class RegistroPendiente {
         'descripcion': descripcion,
         'payload': payload,
         'firmas': firmas,
+        'fotos': fotos,
         'creado': creado.toIso8601String(),
         'intentos': intentos,
         'error': error,
@@ -95,6 +101,7 @@ class RegistroPendiente {
         descripcion: m['descripcion'] as String? ?? '',
         payload: Map<String, dynamic>.from(m['payload'] as Map),
         firmas: Map<String, String>.from((m['firmas'] as Map?) ?? const {}),
+        fotos: List<String>.from((m['fotos'] as List?) ?? const []),
         creado: DateTime.parse(m['creado'] as String),
         intentos: (m['intentos'] as num?)?.toInt() ?? 0,
         error: m['error'] as String?,
@@ -197,6 +204,13 @@ class ColaEnvios extends ChangeNotifier {
         firmas[e.key] = {...Map<String, dynamic>.from(firmas[e.key] as Map), 'ruta': ruta};
       }
       payload['firmas'] = firmas;
+      if (r.fotos.isNotEmpty) {
+        payload['fotos'] = await subirFotos(
+          r.id,
+          [for (final f in r.fotos) Uint8List.fromList(base64Decode(f))],
+          const Uuid().v4,
+        );
+      }
       await db.rpc('registrar_movimiento', params: {'p': payload});
     } else {
       await db.rpc('registrar_acceso', params: {'p': r.payload});

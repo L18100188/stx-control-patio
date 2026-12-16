@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/cola.dart';
+import '../data/push.dart';
 import '../data/sesion.dart';
 import '../models/perfil.dart';
 import 'home_screen.dart';
@@ -73,6 +74,7 @@ class _AuthGateState extends State<AuthGate> {
                     'ni asignado un rol. Pídele que lo haga e intenta de nuevo.',
               );
             }
+            if (Sesion.perfil?.id != perfil.id) Push.registrar();
             Sesion.perfil = perfil;
             return HomeScreen(perfil: perfil);
           },
@@ -111,7 +113,10 @@ class _Aviso extends StatelessWidget {
                   const SizedBox(height: 8),
                 ],
                 OutlinedButton(
-                  onPressed: () => Supabase.instance.client.auth.signOut(),
+                  onPressed: () async {
+                    await Push.quitar();
+                    await Supabase.instance.client.auth.signOut();
+                  },
                   child: const Text('Cerrar sesión'),
                 ),
               ],

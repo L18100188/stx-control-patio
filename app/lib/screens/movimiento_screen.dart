@@ -9,6 +9,7 @@ import '../data/repositorio.dart';
 import '../widgets/checklist_inspeccion.dart';
 import '../widgets/fallas_entrada.dart';
 import '../widgets/firma.dart';
+import '../widgets/fotos.dart';
 import '../widgets/formatos.dart';
 import '../widgets/selector_catalogo.dart';
 import '../widgets/visual.dart';
@@ -62,6 +63,8 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   final _firmaGuardia = FirmaCtrl();
   final _firmaOperador = FirmaCtrl();
   final _nombreOperador = TextEditingController();
+  final _fotos = FotosCtrl();
+  final _posicion = TextEditingController(); // fila/cajón en patio (entrada)
   Timer? _esperaCaja;
   // Salida: datos de la unidad en patio (para avisar con qué fallas entró)
   UnidadDentro? _cajaEnPatio;
@@ -110,10 +113,10 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
 
   @override
   void dispose() {
-    for (final c in [_caja, _tracto, _observaciones, _nombreOperador, ..._sellos.map((s) => s.numero)]) {
+    for (final c in [_caja, _tracto, _observaciones, _nombreOperador, _posicion, ..._sellos.map((s) => s.numero)]) {
       c.dispose();
     }
-    for (final c in [_ctpat, _intercambio, _firmaGuardia, _firmaOperador]) {
+    for (final c in [_ctpat, _intercambio, _firmaGuardia, _firmaOperador, _fotos]) {
       c.dispose();
     }
     _esperaCaja?.cancel();
@@ -137,6 +140,13 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       _inspTracto = null;
     }
   }
+
+  /// Hay anomalía o daño: se pide al menos una foto de evidencia.
+  bool get _hayFalla =>
+      (_inspCaja?.tieneAnomalia ?? false) ||
+      (_inspTracto?.tieneAnomalia ?? false) ||
+      _sellos.any((s) => s.condicion == 'danado' || s.condicion == 'violado') ||
+      (_llevaCaja && (_intercambio.danos.isNotEmpty || _intercambio.llantas.isNotEmpty));
 
   // ---------------------------------------------------------------------------
   // Validación
@@ -172,13 +182,18 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     }
     if (!_ctpat.plagasRevisadas) e.add('Revisar "libre de plagas" del formato CTPAT');
     if (_llevaCaja) e.addAll(_intercambio.errores());
+    if (_hayFalla && _fotos.vacia) e.add('Foto de la anomalía o daño (al menos una)');
     if (_firmaGuardia.vacia) e.add('Firma del guardia');
     if (_nombreOperador.text.trim().isEmpty) e.add('Nombre del operador');
     if (_firmaOperador.vacia) e.add('Firma del operador');
     return e;
   }
 
-  Map<String, dynamic> _payload({required String rutaGuardia, required String rutaOperador}) => {
+  Map<String, dynamic> _payload({
+    required String rutaGuardia,
+    required String rutaOperador,
+    List<Map<String, String>> fotos = const [],
+  }) => {
     'id': _id,
     'tipo_movimiento': widget.tipo.name,
     'tipo_operacion': _operacion,
@@ -192,6 +207,8 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     'operador_id': _operador?.id,
     if (_llevaCaja) 'cliente_id': _cliente?.id,
     'observaciones': _observaciones.text.trim().isEmpty ? null : _observaciones.text.trim(),
+    if (_esEntrada && _posicion.text.trim().isNotEmpty) 'posicion_patio': _posicion.text.trim().toUpperCase(),
+    'fotos': fotos,
     'fecha_local': DateTime.now().toUtc().toIso8601String(),
     'sellos': _llevaCaja
         ? [
@@ -261,8 +278,9 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       final r = await () async {
         final rutaGuardia = await _repo.subirFirma(_id, 'guardia', pngGuardia);
         final rutaOperador = await _repo.subirFirma(_id, 'operador', pngOperador);
-        return _repo.registrarMovimiento(_payload(rutaGuardia: rutaGuardia, rutaOperador: rutaOperador));
-      }().timeout(const Duration(seconds: 30));
+        final fotos = await subirFotos(_id, _fotos.fotos, const Uuid().v4);
+        return _repo.registrarMovimiento(_payload(rutaGuardia: rutaGuardia, rutaOperador: rutaOperador, fotos: fotos));
+      }().timeout(Duration(seconds: 30 + 10 * _fotos.fotos.length));
       if (!mounted) return;
       if (r.duplicado) {
         ScaffoldMessenger.of(
@@ -285,6 +303,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
             descripcion: '${_esEntrada ? 'Entrada' : 'Salida'} de $unidad',
             payload: _payload(rutaGuardia: 'firmas/$_id/guardia.png', rutaOperador: 'firmas/$_id/operador.png'),
             firmas: {'guardia': base64Encode(pngGuardia), 'operador': base64Encode(pngOperador)},
+            fotos: [for (final f in _fotos.fotos) base64Encode(f)],
           ),
         );
         if (!mounted) return;
@@ -503,6 +522,18 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                     espacio,
                   ],
                   if (_llevaTracto) campoNumero(_tracto, 'Número económico del tractocamión'),
+                  espacio,
+                  TextField(
+                    controller: _posicion,
+                    textCapitalization: TextCapitalization.characters,
+                    maxLength: 20,
+                    decoration: const InputDecoration(
+                      labelText: 'Ubicación en patio (fila / cajón)',
+                      hintText: 'Ej. A-12 · opcional, se puede poner después en Patio',
+                      prefixIcon: Icon(Icons.place_outlined),
+                      counterText: '',
+                    ),
+                  ),
                   if (_llevaTracto && _tractoRepetido != null)
                     aviso(
                       Colors.red,
@@ -612,6 +643,23 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                   seccion('Intercambio'),
                   SeccionIntercambio(ctrl: _intercambio, mostrarErrores: err),
                 ],
+
+                seccion('Fotos de evidencia'),
+                ListenableBuilder(
+                  listenable: Listenable.merge([
+                    _intercambio,
+                    ?_inspCaja,
+                    ?_inspTracto,
+                  ]),
+                  builder: (context, _) => CampoFotos(
+                    ctrl: _fotos,
+                    obligatoria: _hayFalla,
+                    mostrarError: err,
+                    ayuda: _hayFalla
+                        ? 'Hay anomalías o daños: toma al menos una foto. Se manda en el correo al despachador.'
+                        : 'Opcional. Se envían en el correo y después se borran del sistema.',
+                  ),
+                ),
 
                 seccion('Observaciones'),
                 TextField(

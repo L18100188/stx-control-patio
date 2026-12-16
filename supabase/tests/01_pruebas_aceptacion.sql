@@ -755,6 +755,115 @@ set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 
 -- ---------------------------------------------------------------------
+-- Fotos, ubicación en patio, push, estadías y entrega de turno
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select registrar_push(repeat('t', 40), 'android');
+select pruebas.ok((mi_push()->>'telefonos')::int = 1, 'El despachador registra su teléfono para notificaciones');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.falla($q$ select probar_push() $q$, 'no tiene teléfonos', 'Prueba de notificación sin teléfono registrado avisa');
+
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', 'f0000000-0000-0000-0000-000000000001', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'FOTO-1', 'condicion_caja', 'vacia', 'posicion_patio', ' a-12 ',
+  'fecha_local', now() - interval '3 days',
+  'fotos', jsonb_build_array(jsonb_build_object('id', 'f1000000-0000-0000-0000-000000000001', 'ruta', 'fotos/f0000000/1.jpg'),
+                             jsonb_build_object('id', 'f1000000-0000-0000-0000-000000000002', 'ruta', 'fotos/f0000000/2.jpg')),
+  'inspecciones', jsonb_build_array(pruebas.insp('caja', 2))));
+select pruebas.ok(jsonb_array_length(fotos_de('f0000000-0000-0000-0000-000000000001')) = 2, 'La entrada guarda sus 2 fotos');
+select pruebas.ok((select estado = 'pendiente_autorizacion' from movimientos where id = 'f0000000-0000-0000-0000-000000000001'),
+  'La entrada con anomalía queda pendiente');
+reset role;
+select pruebas.ok(exists (select 1 from push_cola where 'despachador' = any (roles) and datos->>'movimiento_id' = 'f0000000-0000-0000-0000-000000000001'),
+  'Se manda notificación al despachador por la unidad en espera');
+select pruebas.ok((select repeat('t', 40) = any (tokens) from tomar_push(50) where datos->>'movimiento_id' = 'f0000000-0000-0000-0000-000000000001'),
+  'La notificación llega al teléfono del despachador');
+select pruebas.ok(not exists (select 1 from tomar_push(50)), 'Una notificación tomada no se toma dos veces');
+select pruebas.ok(not exists (select 1 from evidencias_por_borrar() where ruta_storage like 'fotos/f0000000/%'),
+  'Las fotos no se borran mientras la unidad espera decisión');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select autorizar_movimiento('f0000000-0000-0000-0000-000000000001', 'Daño menor, se acepta');
+select pruebas.ok((select posicion = 'A-12' from v_unidades where numero = 'FOTO-1'), 'La caja autorizada queda en su ubicación A-12');
+reset role;
+select pruebas.ok(exists (select 1 from push_cola where usuario_id = '00000000-0000-0000-0000-00000000000c' and titulo like '%autorizada%'),
+  'El guardia recibe notificación de la autorización');
+update correos_pendientes set enviado_en = now() where movimiento_id = 'f0000000-0000-0000-0000-000000000001';
+select pruebas.ok((select count(*) from evidencias_por_borrar() where ruta_storage like 'fotos/f0000000/%') = 2,
+  'Ya decidida y enviada por correo: sus fotos se pueden borrar');
+select marcar_evidencias_borradas(array(select id from evidencias where ruta_storage like 'fotos/f0000000/%'));
+set role authenticated;
+select pruebas.ok((select bool_and((x->>'borrada')::boolean) from jsonb_array_elements(fotos_de('f0000000-0000-0000-0000-000000000001')) x),
+  'Las fotos borradas quedan registradas');
+
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select asignar_posicion((select id from unidades where numero = 'FOTO-1'), 'b-3');
+select pruebas.ok((select posicion = 'B-3' from v_unidades where numero = 'FOTO-1'), 'El guardia cambia la ubicación a B-3');
+select pruebas.ok((select count(*) from posiciones_historial ph join unidades u on u.id = ph.unidad_id where u.numero = 'FOTO-1') = 1,
+  'El cambio de ubicación queda en el historial');
+select pruebas.falla($q$ select asignar_posicion((select id from unidades where numero = 'FOTO-1'), repeat('x', 30)) $q$,
+  'muy larga', 'Ubicación demasiado larga se rechaza');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', 'f0000000-0000-0000-0000-000000000002', 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja',
+  'caja_id', (select id from unidades where numero = 'FOTO-1'), 'condicion_caja', 'vacia',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))));
+select pruebas.ok((select ubicacion = 'fuera' and posicion is null from v_unidades where numero = 'FOTO-1'),
+  'Al salir, la ubicación en patio se borra');
+select pruebas.falla($q$ select asignar_posicion((select id from unidades where numero = 'FOTO-1'), 'C-1') $q$,
+  'no está en patio', 'No se asigna ubicación a una unidad que no está en patio');
+
+-- Incidencia con foto
+select reportar_incidencia(jsonb_build_object('id', 'd0000000-0000-0000-0000-000000000002', 'tipo', 'dano',
+  'numero', 'X-1', 'descripcion', 'Golpe en puerta', 'origen', 'menu',
+  'fotos', jsonb_build_array(jsonb_build_object('ruta', 'fotos/inc/d2/1.jpg'))));
+select pruebas.ok(jsonb_array_length(fotos_de(null, 'd0000000-0000-0000-0000-000000000002')) = 1, 'La incidencia guarda su foto');
+reset role;
+select pruebas.ok(exists (select 1 from push_cola where datos->>'incidencia_id' = 'd0000000-0000-0000-0000-000000000002'),
+  'La incidencia se notifica al teléfono');
+set role authenticated;
+
+-- Estadías
+select pruebas.falla($q$ select * from reporte_estadias(current_date - 30, current_date) $q$,
+  'acceso a reportes', 'El guardia no ve el reporte de estadías');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.ok((select not dentro and salida is not null and dias >= 2.9 and linea = 'Transportes Norte'
+                     from reporte_estadias(current_date - 30, current_date) where caja = 'FOTO-1'),
+  'Estadía terminada de FOTO-1: unos 3 días, con su línea');
+select pruebas.ok((select count(*) = 1 from reporte_estadias(current_date - 30, current_date)
+                    where caja = '1001' and linea = 'Transportes Norte' and dentro and salida is null),
+  'La caja que sigue dentro aparece como dentro');
+select pruebas.ok((select dias_periodo <= 1.01 from reporte_estadias(current_date, current_date) where caja = 'FOTO-1'),
+  'Los días en el periodo se cortan a las fechas elegidas');
+
+-- Entrega de turno
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((resumen_turno() ? 'pendientes') and (resumen_turno() ? 'incidencias'), 'Resumen del turno con pendientes e incidencias');
+select pruebas.ok(jsonb_array_length(guardias_para_turno()) >= 1, 'Lista de guardias que pueden recibir el turno');
+select pruebas.falla($q$ select registrar_entrega_turno(jsonb_build_object('id', gen_random_uuid(),
+  'recibe_por', '00000000-0000-0000-0000-00000000000c', 'firma_entrega', 'turnos/a.png', 'firma_recibe', 'turnos/b.png')) $q$,
+  'otro guardia', 'No se entrega el turno a uno mismo');
+select pruebas.falla($q$ select registrar_entrega_turno(jsonb_build_object('id', gen_random_uuid(),
+  'recibe_por', '00000000-0000-0000-0000-00000000000d', 'firma_entrega', 'turnos/a.png', 'firma_recibe', 'turnos/b.png')) $q$,
+  'guardia activo', 'El turno solo se entrega a un guardia');
+select pruebas.falla($q$ select registrar_entrega_turno(jsonb_build_object('id', gen_random_uuid(),
+  'recibe_por', '00000000-0000-0000-0000-0000000000c2', 'firma_entrega', 'turnos/a.png')) $q$,
+  'firma de quien recibe', 'La entrega exige las dos firmas');
+select registrar_entrega_turno(jsonb_build_object('id', 'e0000000-0000-0000-0000-000000000001',
+  'recibe_por', '00000000-0000-0000-0000-0000000000c2', 'notas', 'Radio con batería baja',
+  'firma_entrega', 'turnos/e1/entrega.png', 'firma_recibe', 'turnos/e1/recibe.png'));
+select pruebas.ok((select entrega = 'Guardia caseta' and recibe = 'Guardia caseta 2' from v_entregas_turno
+                    where id = 'e0000000-0000-0000-0000-000000000001'), 'Entrega de turno registrada');
+select pruebas.ok((registrar_entrega_turno(jsonb_build_object('id', 'e0000000-0000-0000-0000-000000000001'))->>'duplicado')::boolean,
+  'Reenviar la misma entrega no la duplica');
+reset role;
+select pruebas.ok(exists (select 1 from correos_avisos where tipo = 'entrega_turno'), 'La entrega de turno se manda por correo');
+select pruebas.ok(not exists (select 1 from firmas_turno_por_borrar()), 'Las firmas del turno no se borran antes del correo');
+update correos_avisos set enviado_en = now() where tipo = 'entrega_turno';
+select pruebas.ok((select array_length(rutas, 1) = 2 from firmas_turno_por_borrar()), 'Después del correo, las firmas del turno se borran');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
+-- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------
 select pruebas.falla($q$ insert into movimientos (id, tipo_movimiento, estado, registrado_por, fecha_local)

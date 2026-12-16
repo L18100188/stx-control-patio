@@ -18,6 +18,7 @@ import { PDFDocument, type PDFFont, type PDFImage, type PDFPage, rgb, StandardFo
 import nodemailer from 'npm:nodemailer@6.9.16';
 import * as XLSX from 'npm:xlsx@0.18.5';
 import { Buffer } from 'node:buffer';
+import { importPKCS8, SignJWT } from 'npm:jose@5.9.6';
 
 const ZONA_HORARIA = 'America/Matamoros'; // Nuevo Laredo, Tamps.
 const MAX_INTENTOS = 5;
@@ -586,6 +587,7 @@ export interface UnidadInventario {
   anomalias_entrada?: number;
   detalle_anomalias_entrada?: string | null;
   danos_entrada?: string | null;
+  posicion?: string | null;
 }
 
 /** Fallas con las que entró la unidad (inspección e intercambio). */
@@ -644,7 +646,7 @@ export function cuerpoInventario(inv: Inventario): string {
             <td style="${celda}"><b>${esc(u.numero)}</b></td>
             ${conCarga ? `<td style="${celda}">${textoCondicion(u.condicion)}</td><td style="${celda}">${esc(u.cliente ?? '—')}</td>` : ''}
             <td style="${celda}">${esc(u.empresa ?? '—')}</td>
-            <td style="${celda}">${u.ubicacion === 'taller' ? 'Taller' : 'Patio'}</td>
+            <td style="${celda}">${u.ubicacion === 'taller' ? 'Taller' : `Patio${u.posicion ? ` · <b>${esc(u.posicion)}</b>` : ''}`}</td>
             <td style="${celda}${u.situacion === 'retenida' ? ';color:#b00020;font-weight:bold' : ''}">${textoSituacion(u.situacion)}</td>
             <td style="${celda}">${u.fecha_ingreso ? `${fmtFecha(new Date(u.fecha_ingreso))} ${fmtHora(new Date(u.fecha_ingreso))}` : '—'}</td>
             <td style="${celda}${(d ?? 0) >= inv.diasAlerta ? ';color:#c62828;font-weight:bold' : ''}">${d ?? '—'}</td>
@@ -674,17 +676,17 @@ export function excelInventario(inv: Inventario): Uint8Array {
   const ahora = inv.fecha;
   const fila = (u: UnidadInventario) => [
     u.numero, u.tipo === 'caja' ? 'Caja' : 'Tractocamión', u.tipo === 'caja' ? textoCondicion(u.condicion) : '',
-    u.cliente ?? '', u.empresa ?? '', u.ubicacion === 'taller' ? 'Taller' : 'Patio', textoSituacion(u.situacion),
+    u.cliente ?? '', u.empresa ?? '', u.ubicacion === 'taller' ? 'Taller' : 'Patio', u.posicion ?? '', textoSituacion(u.situacion),
     u.fecha_ingreso ? `${fmtFecha(new Date(u.fecha_ingreso))} ${fmtHora(new Date(u.fecha_ingreso))}` : '',
     dias(u, ahora) ?? '',
     fallas(u),
   ];
   const libro = XLSX.utils.book_new();
   const unidades = XLSX.utils.aoa_to_sheet([
-    ['Número', 'Tipo', 'Condición', 'Cliente', 'Empresa', 'Ubicación', 'Situación', 'Entró', 'Días en patio', 'Fallas al entrar'],
+    ['Número', 'Tipo', 'Condición', 'Cliente', 'Empresa', 'Ubicación', 'Fila/cajón', 'Situación', 'Entró', 'Días en patio', 'Fallas al entrar'],
     ...ordenarPorDias(inv.unidades, ahora).map(fila),
   ]);
-  unidades['!cols'] = [16, 13, 11, 28, 26, 10, 12, 17, 12, 60].map((w) => ({ wch: w }));
+  unidades['!cols'] = [16, 13, 11, 28, 26, 10, 11, 12, 17, 12, 60].map((w) => ({ wch: w }));
   XLSX.utils.book_append_sheet(libro, unidades, 'Patio');
   const tipos: Record<string, string> = { empleado: 'Empleado', visitante: 'Visitante', vehiculo_particular: 'Vehículo particular' };
   const personas = XLSX.utils.aoa_to_sheet([
@@ -699,7 +701,7 @@ export function excelInventario(inv: Inventario): Uint8Array {
 
 async function cargarInventario(db: SupabaseClient): Promise<Inventario> {
   const [u, p, c] = await Promise.all([
-    db.from('v_unidades').select('tipo, numero, ubicacion, condicion, situacion, cliente, empresa, fecha_ingreso, anomalias_entrada, detalle_anomalias_entrada, danos_entrada')
+    db.from('v_unidades').select('tipo, numero, ubicacion, condicion, situacion, cliente, empresa, fecha_ingreso, anomalias_entrada, detalle_anomalias_entrada, danos_entrada, posicion')
       .neq('ubicacion', 'fuera'),
     db.from('v_personas_dentro').select('tipo, nombre, empresa, hora_entrada'),
     db.from('configuracion').select('valor').eq('clave', 'dias_alerta_patio').maybeSingle(),
@@ -803,6 +805,7 @@ export interface IncidenciaAviso {
   origen: string | null;
   fecha: string;
   reportado_por: string | null;
+  fotos?: number;
 }
 
 const tiposIncidencia: Record<string, string> = {
@@ -822,6 +825,7 @@ export function correoIncidencia(i: IncidenciaAviso): { asunto: string; html: st
   <p><b>Tipo:</b> ${esc(tiposIncidencia[i.tipo] ?? i.tipo)}</p>
   ${unidad ? `<p><b>Unidad:</b> ${esc(unidad)}</p>` : ''}
   <p style="font-size:15px;padding:10px;background:#fff3e0;border-radius:8px">${esc(i.descripcion)}</p>
+  ${i.fotos ? `<p>📷 Se adjuntan <b>${i.fotos}</b> foto(s) de evidencia.</p>` : ''}
   <p style="color:#555;font-size:13px">Atiéndela en la app: <b>Pendientes → Incidencias</b>, escribiendo qué se hizo.</p>
 </div>`,
   };
@@ -838,13 +842,79 @@ export function correoConteoFaltante(horaLimite: string): { asunto: string; html
   };
 }
 
-async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html: string) => Promise<void>, errores: string[]) {
+export interface EntregaTurno {
+  creado_en: string;
+  entrega: string;
+  recibe: string;
+  notas: string | null;
+  resumen: {
+    desde: string; hasta: string; entradas: number; salidas: number;
+    cajas_cargadas: number; cajas_vacias: number; tractos: number; en_taller: number; retenidas: number;
+    personas_dentro: number; conteo_hoy: boolean; pendientes: string[]; incidencias: string[];
+  };
+}
+
+export function correoEntregaTurno(t: EntregaTurno, conFirmas: boolean): { asunto: string; html: string } {
+  const r = t.resumen;
+  const f = new Date(t.creado_en);
+  const lista = (xs: string[], vacio: string) => xs.length
+    ? `<ul style="margin:4px 0">${xs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`
+    : `<p style="color:#2e7d32;margin:4px 0">${vacio}</p>`;
+  const dato = (t: string, v: unknown, c = '#1b3550') =>
+    `<td style="border:1px solid ${c}55;border-radius:8px;padding:8px 12px;min-width:80px">
+      <div style="font-size:20px;font-weight:bold;color:${c}">${esc(v)}</div><div style="font-size:12px;color:#555">${t}</div></td>`;
+  return {
+    asunto: `[STX Patio] Entrega de turno ${fmtFecha(f)} ${fmtHora(f)} · ${t.entrega} → ${t.recibe}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:680px">
+  <h2 style="color:#1b3550;margin:0 0 4px">Entrega de turno</h2>
+  <div style="color:#555;margin-bottom:12px">${fmtFecha(f)} ${fmtHora(f)} · Turno desde ${fmtFecha(new Date(r.desde))} ${fmtHora(new Date(r.desde))}</div>
+  <p><b>Entrega:</b> ${esc(t.entrega)} &nbsp; · &nbsp; <b>Recibe:</b> ${esc(t.recibe)}</p>
+  <table style="border-collapse:separate;border-spacing:6px"><tr>
+    ${dato('Entradas del turno', r.entradas)}${dato('Salidas del turno', r.salidas)}
+    ${dato('Cajas cargadas', r.cajas_cargadas, '#0277bd')}${dato('Cajas vacías', r.cajas_vacias, '#607d8b')}
+  </tr><tr>
+    ${dato('Tractos', r.tractos, '#00897b')}${dato('En taller', r.en_taller, '#8e24aa')}
+    ${dato('Retenidas', r.retenidas, '#d0312d')}${dato('Personas dentro', r.personas_dentro)}
+  </tr></table>
+  <p style="margin:12px 0 4px"><b>Conteo de patio de hoy:</b> ${r.conteo_hoy ? '<span style="color:#2e7d32">hecho</span>' : '<span style="color:#c25e00">pendiente</span>'}</p>
+  <h3 style="color:#1b3550;margin:14px 0 4px">Unidades esperando autorización (${r.pendientes.length})</h3>
+  ${lista(r.pendientes, 'Ninguna')}
+  <h3 style="color:#1b3550;margin:14px 0 4px">Incidencias sin atender (${r.incidencias.length})</h3>
+  ${lista(r.incidencias, 'Ninguna')}
+  <h3 style="color:#1b3550;margin:14px 0 4px">Novedades del turno</h3>
+  <p style="padding:10px;background:#f5f5f5;border-radius:8px;white-space:pre-wrap">${esc(t.notas ?? 'Sin novedades')}</p>
+  ${conFirmas ? `<table style="margin-top:14px"><tr>
+    <td style="padding-right:24px;text-align:center"><img src="cid:firma-entrega" style="height:70px"><br><span style="font-size:12px">Entrega: ${esc(t.entrega)}</span></td>
+    <td style="text-align:center"><img src="cid:firma-recibe" style="height:70px"><br><span style="font-size:12px">Recibe: ${esc(t.recibe)}</span></td>
+  </tr></table>` : ''}
+</div>`,
+  };
+}
+
+export interface Adjunto { filename: string; content: Buffer; cid?: string }
+
+/** Descarga las fotos de un movimiento o incidencia para adjuntarlas al correo. */
+async function fotosAdjuntas(db: SupabaseClient, campo: 'movimiento_id' | 'incidencia_id', id: string, prefijo: string): Promise<Adjunto[]> {
+  const { data, error } = await db.from('evidencias').select('ruta_storage').eq(campo, id)
+    .not('ruta_storage', 'is', null).order('creado_en');
+  if (error) throw new Error(error.message);
+  const fotos: Adjunto[] = [];
+  for (const [i, f] of (data ?? []).entries()) {
+    const { data: archivo } = await db.storage.from('evidencias').download(f.ruta_storage as string);
+    const ext = String(f.ruta_storage).split('.').pop() ?? 'jpg';
+    if (archivo) fotos.push({ filename: `${prefijo}_foto_${i + 1}.${ext}`, content: Buffer.from(await archivo.arrayBuffer()) });
+  }
+  return fotos;
+}
+
+async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html: string, adjuntos?: Adjunto[]) => Promise<void>, errores: string[]) {
   const { data: avisos } = await db.from('correos_avisos').select('id, tipo, referencia, intentos')
     .is('enviado_en', null).lt('intentos', MAX_INTENTOS).order('creado_en').limit(10);
   let enviados = 0;
   for (const a of avisos ?? []) {
     try {
       let correo: { asunto: string; html: string } | null = null;
+      let adjuntos: Adjunto[] = [];
       if (a.tipo === 'recordatorio') {
         const ids = (a.referencia?.movimientos ?? []) as string[];
         const { data, error } = await db.from('v_pendientes')
@@ -855,7 +925,22 @@ async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html:
       } else if (a.tipo === 'incidencia') {
         const { data, error } = await db.from('v_incidencias').select('*').eq('id', a.referencia?.incidencia_id).single();
         if (error) throw new Error(error.message);
-        correo = correoIncidencia(data as IncidenciaAviso);
+        adjuntos = await fotosAdjuntas(db, 'incidencia_id', a.referencia?.incidencia_id, 'Incidencia');
+        correo = correoIncidencia({ ...(data as IncidenciaAviso), fotos: adjuntos.length });
+      } else if (a.tipo === 'entrega_turno') {
+        const id = a.referencia?.entrega_id as string;
+        const [v, t] = await Promise.all([
+          db.from('v_entregas_turno').select('*').eq('id', id).single(),
+          db.from('entregas_turno').select('firma_entrega, firma_recibe').eq('id', id).single(),
+        ]);
+        if (v.error) throw new Error(v.error.message);
+        if (t.error) throw new Error(t.error.message);
+        for (const [cid, ruta] of [['firma-entrega', t.data.firma_entrega], ['firma-recibe', t.data.firma_recibe]]) {
+          if (!ruta) continue;
+          const { data: png } = await db.storage.from('evidencias').download(ruta);
+          if (png) adjuntos.push({ filename: `${cid}.png`, content: Buffer.from(await png.arrayBuffer()), cid });
+        }
+        correo = correoEntregaTurno(v.data as EntregaTurno, adjuntos.length === 2);
       } else if (a.tipo === 'conteo_faltante') {
         correo = correoConteoFaltante(String(a.referencia?.hora_limite ?? ''));
       } else if (a.tipo === 'conteo') {
@@ -876,7 +961,7 @@ async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html:
           sin_registro: items.filter((x) => !x.en_sistema).map((x) => (x.linea ? `${x.numero} (${x.linea})` : x.numero)),
         });
       }
-      if (correo) await enviar(correo.asunto, correo.html);
+      if (correo) await enviar(correo.asunto, correo.html, adjuntos);
       await db.from('correos_avisos').update({ enviado_en: new Date().toISOString(), intentos: a.intentos + 1,
         ultimo_error: correo ? null : 'Ya no había pendientes' }).eq('id', a.id);
       if (correo) enviados++;
@@ -976,6 +1061,18 @@ async function procesar(): Promise<Json> {
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false },
   });
+  // Notificaciones primero: no dependen del correo
+  const push = await procesarPush(db).catch((e) => ({ enviados: 0, error: e instanceof Error ? e.message : String(e) }));
+  const correo = await procesarCorreos(db).catch((e) => ({ enviados: 0, errores: [e instanceof Error ? e.message : String(e)] }));
+  const errores = (correo.errores as string[] | undefined) ?? [];
+  const limpieza = await limpiarImagenes(db).catch((e) => {
+    errores.push(`Limpieza de imágenes: ${e instanceof Error ? e.message : e}`);
+    return {};
+  });
+  return { ...correo, ...limpieza, push, errores };
+}
+
+async function procesarCorreos(db: SupabaseClient): Promise<Json> {
   const usuario = Deno.env.get('GMAIL_USER');
   const clave = Deno.env.get('GMAIL_APP_PASSWORD');
   if (!usuario || !clave) throw new Error('Faltan los secretos GMAIL_USER y GMAIL_APP_PASSWORD');
@@ -1024,12 +1121,15 @@ async function procesar(): Promise<Json> {
         { filename: `CTPAT_${m.caja ?? m.tracto}_${m.tipo}_${fecha}.pdf`, content: Buffer.from(await pdfCtpat(m)) },
       ];
       if (it) adjuntos.push({ filename: `Intercambio_folio_${it.folio}.pdf`, content: Buffer.from(await pdfIntercambio(it)) });
+      const fotos = await fotosAdjuntas(db, 'movimiento_id', item.movimiento_id, `${m.caja ?? m.tracto}_${m.tipo}`.replace(/[^\w-]+/g, '_'));
+      adjuntos.push(...fotos);
 
       await transporte.sendMail({
         from: `STX Control de Patio <${usuario}>`,
         to: destinos.map((d) => d.email).join(', '),
         subject: asunto(m),
-        html: cuerpoHtml(m, it?.folio ?? null),
+        html: cuerpoHtml(m, it?.folio ?? null) + (fotos.length
+          ? `<p style="font-family:Arial,sans-serif">📷 Se adjuntan <b>${fotos.length}</b> foto(s) de evidencia.</p>` : ''),
         attachments: adjuntos,
       });
       await db.from('correos_pendientes').update({ enviado_en: new Date().toISOString(), intentos: item.intentos + 1, ultimo_error: null }).eq('id', item.id);
@@ -1072,18 +1172,118 @@ async function procesar(): Promise<Json> {
     }
   }
 
-  enviados += await procesarAvisos(db, (asunto, html) => transporte.sendMail({
+  enviados += await procesarAvisos(db, (asunto, html, adjuntos) => transporte.sendMail({
     from: `STX Control de Patio <${usuario}>`,
     to: destinos.map((d) => d.email).join(', '),
     subject: asunto,
     html,
+    attachments: adjuntos ?? [],
   }).then(() => {}), errores);
 
-  const firmasBorradas = await borrarFirmasUsadas(db).catch((e) => {
-    errores.push(`Limpieza de firmas: ${e instanceof Error ? e.message : e}`);
-    return 0;
+  return { enviados, pendientes_revisados: cola?.length ?? 0, errores };
+}
+
+/** Borra de Storage firmas y fotos que ya salieron por correo y ya no se necesitan. */
+async function limpiarImagenes(db: SupabaseClient): Promise<Json> {
+  const firmas_borradas = await borrarFirmasUsadas(db);
+
+  const { data: fotos, error } = await db.rpc('evidencias_por_borrar', { p_limite: 200 });
+  if (error) throw new Error(error.message);
+  const lista = (fotos ?? []) as { id: string; ruta_storage: string }[];
+  if (lista.length) {
+    const { error: e2 } = await db.storage.from('evidencias').remove(lista.map((f) => f.ruta_storage));
+    if (e2) throw new Error(e2.message);
+    const { error: e3 } = await db.rpc('marcar_evidencias_borradas', { p_ids: lista.map((f) => f.id) });
+    if (e3) throw new Error(e3.message);
+  }
+
+  const { data: turnos, error: e4 } = await db.rpc('firmas_turno_por_borrar');
+  if (e4) throw new Error(e4.message);
+  const lt = (turnos ?? []) as { id: string; rutas: string[] }[];
+  if (lt.length) {
+    const { error: e5 } = await db.storage.from('evidencias').remove(lt.flatMap((t) => t.rutas));
+    if (e5) throw new Error(e5.message);
+    const { error: e6 } = await db.rpc('marcar_firmas_turno_borradas', { p_ids: lt.map((t) => t.id) });
+    if (e6) throw new Error(e6.message);
+  }
+  return { firmas_borradas, fotos_borradas: lista.length, firmas_turno_borradas: lt.length };
+}
+
+// -----------------------------------------------------------------------------
+// Notificaciones en el teléfono (Firebase Cloud Messaging)
+// Secreto FCM_SERVICE_ACCOUNT = el archivo JSON de la cuenta de servicio de Firebase.
+// -----------------------------------------------------------------------------
+interface CuentaServicio { project_id: string; client_email: string; private_key: string }
+
+async function tokenGoogle(sa: CuentaServicio): Promise<string> {
+  const llave = await importPKCS8(sa.private_key, 'RS256');
+  const jwt = await new SignJWT({ scope: 'https://www.googleapis.com/auth/firebase.messaging' })
+    .setProtectedHeader({ alg: 'RS256', typ: 'JWT' })
+    .setIssuer(sa.client_email)
+    .setAudience('https://oauth2.googleapis.com/token')
+    .setIssuedAt()
+    .setExpirationTime('1h')
+    .sign(llave);
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt }),
   });
-  return { enviados, pendientes_revisados: cola?.length ?? 0, firmas_borradas: firmasBorradas, errores };
+  const j = await r.json();
+  if (!r.ok || !j.access_token) throw new Error(`Google OAuth: ${j.error_description ?? j.error ?? r.status}`);
+  return j.access_token as string;
+}
+
+interface PushPendiente { id: number; titulo: string; cuerpo: string; datos: Record<string, unknown>; tokens: string[] }
+
+async function procesarPush(db: SupabaseClient): Promise<Json> {
+  const { data, error } = await db.rpc('tomar_push', { p_limite: 50 });
+  if (error) throw new Error(error.message);
+  const lote = (data ?? []) as PushPendiente[];
+  if (!lote.length) return { enviados: 0 };
+
+  const crudo = Deno.env.get('FCM_SERVICE_ACCOUNT');
+  if (!crudo) {
+    for (const p of lote) await db.rpc('marcar_push', { p_id: p.id, p_error: 'Notificaciones no configuradas (falta FCM_SERVICE_ACCOUNT)' });
+    await db.from('push_cola').update({ enviado_en: new Date().toISOString() }).in('id', lote.map((p) => p.id));
+    return { enviados: 0, aviso: 'Falta el secreto FCM_SERVICE_ACCOUNT' };
+  }
+  const sa = JSON.parse(crudo) as CuentaServicio;
+  const acceso = await tokenGoogle(sa);
+  const url = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
+
+  let enviados = 0;
+  const invalidos: string[] = [];
+  for (const p of lote) {
+    if (!p.tokens.length) {
+      await db.rpc('marcar_push', { p_id: p.id, p_error: null });
+      continue;
+    }
+    const datos = Object.fromEntries(Object.entries(p.datos ?? {}).map(([k, v]) => [k, String(v)]));
+    let fallo: string | null = null;
+    for (const token of p.tokens) {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${acceso}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: {
+            token,
+            notification: { title: p.titulo, body: p.cuerpo },
+            data: datos,
+            android: { priority: 'high', notification: { channel_id: 'stx_avisos', sound: 'default' } },
+          },
+        }),
+      });
+      if (r.ok) { enviados++; continue; }
+      const txt = await r.text();
+      // Teléfono que ya no existe o desinstaló la app
+      if (r.status === 404 || txt.includes('UNREGISTERED') || txt.includes('INVALID_ARGUMENT')) invalidos.push(token);
+      else fallo = `FCM ${r.status}: ${txt.slice(0, 300)}`;
+    }
+    await db.rpc('marcar_push', { p_id: p.id, p_error: fallo });
+  }
+  if (invalidos.length) await db.rpc('quitar_tokens_invalidos', { p_tokens: invalidos });
+  return { enviados, tokens_quitados: invalidos.length };
 }
 
 /** Borra de Storage las imágenes de firmas que ya no se usarán en ningún PDF. */

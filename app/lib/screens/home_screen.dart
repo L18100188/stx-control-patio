@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../data/push.dart';
 import '../data/repositorio.dart';
+import '../data/sesion.dart';
 import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../theme.dart';
@@ -23,6 +25,7 @@ import 'patio_screen.dart';
 import 'pendientes_screen.dart';
 import 'reportes_screen.dart';
 import 'tablero_screen.dart';
+import 'turno_screen.dart';
 import 'usuarios_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -45,6 +48,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    Push.abrir.addListener(_desdeNotificacion);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _desdeNotificacion());
     // Guardia: si hay una unidad esperando autorización, su pase rojo aparece de
     // inmediato y también en cualquier otro teléfono donde esté un guardia.
     if (perfil.rol == Rol.caseta) {
@@ -57,8 +62,33 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// El usuario tocó una notificación: abre la pantalla que corresponde.
+  void _desdeNotificacion() {
+    final datos = Push.abrir.value;
+    if (datos == null || !mounted) return;
+    Push.abrir.value = null;
+    final pantalla = datos['pantalla'];
+    final mov = datos['movimiento_id'] as String?;
+    if ((pantalla == 'pendientes' || pantalla == 'incidencias') && perfil.puedeSupervisar) {
+      _abrir(PendientesScreen(perfil: perfil, pestana: pantalla == 'incidencias' ? 1 : 0));
+    } else if (pantalla == 'pase' && mov != null && !_paseAbierto) {
+      _abrir(PaseScreen(movimientoId: mov));
+    }
+  }
+
+  Future<void> _probarNotificacion() async {
+    final m = ScaffoldMessenger.of(context);
+    try {
+      await Repositorio().probarPush();
+      m.showSnackBar(const SnackBar(content: Text('Enviada. Debe llegar en unos segundos.')));
+    } catch (e) {
+      m.showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+    }
+  }
+
   @override
   void dispose() {
+    Push.abrir.removeListener(_desdeNotificacion);
     _escuchaBloqueo?.cerrar();
     super.dispose();
   }
@@ -144,6 +174,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (perfil.puedeOperar || perfil.puedeSupervisar)
       _Opcion('Conteo de patio', Icons.fact_check_outlined, 'Revisión física por turno', const Color(0xFF455A64),
           () => _abrir(ConteoScreen(perfil: perfil))),
+    if (perfil.puedeOperar || perfil.puedeSupervisar)
+      _Opcion(
+        'Entrega de turno',
+        Icons.handshake_outlined,
+        perfil.puedeOperar ? 'Resumen y firmas al cambiar de guardia' : 'Historial de entregas',
+        const Color(0xFF00695C),
+        () => _abrir(TurnoScreen(perfil: perfil)),
+      ),
     if (perfil.puedeSupervisar)
       _Opcion(
         'Pendientes',
@@ -190,7 +228,11 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            _Encabezado(perfil: perfil, onSalir: () => _confirmarSalida(context)),
+            _Encabezado(
+              perfil: perfil,
+              onSalir: () => _confirmarSalida(context),
+              onProbar: Push.disponible ? _probarNotificacion : null,
+            ),
             Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 960),
@@ -263,14 +305,19 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
-    if (ok == true) await Supabase.instance.client.auth.signOut();
+    if (ok == true) {
+      await Push.quitar();
+      Sesion.perfil = null;
+      await Supabase.instance.client.auth.signOut();
+    }
   }
 }
 
 class _Encabezado extends StatelessWidget {
   final Perfil perfil;
   final VoidCallback onSalir;
-  const _Encabezado({required this.perfil, required this.onSalir});
+  final VoidCallback? onProbar;
+  const _Encabezado({required this.perfil, required this.onSalir, this.onProbar});
 
   @override
   Widget build(BuildContext context) {
@@ -296,6 +343,13 @@ class _Encabezado extends StatelessWidget {
                 children: [
                   const LogoEnPildora(alto: 28),
                   const Spacer(),
+                  if (onProbar != null)
+                    IconButton(
+                      tooltip: 'Probar notificaciones',
+                      color: Colors.white,
+                      icon: const Icon(Icons.notifications_active_outlined),
+                      onPressed: onProbar,
+                    ),
                   IconButton(
                     tooltip: 'Cerrar sesión',
                     color: Colors.white,

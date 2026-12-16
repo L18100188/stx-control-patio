@@ -51,6 +51,7 @@ class UnidadDentro {
   final String? autorizoEntrada;
   final String? motivoAutorizacion;
   final String? danosEntrada;
+  final String? posicion; // fila/cajón en patio
 
   bool get tieneFallas => anomaliasEntrada > 0 || (danosEntrada?.isNotEmpty ?? false);
 
@@ -70,6 +71,7 @@ class UnidadDentro {
     this.autorizoEntrada,
     this.motivoAutorizacion,
     this.danosEntrada,
+    this.posicion,
   });
 
   factory UnidadDentro.desdeMapa(Map<String, dynamic> m) => UnidadDentro(
@@ -87,6 +89,7 @@ class UnidadDentro {
         autorizoEntrada: m['autorizo_entrada'] as String?,
         motivoAutorizacion: m['motivo_autorizacion'] as String?,
         danosEntrada: m['danos_entrada'] as String?,
+        posicion: m['posicion'] as String?,
         fechaIngreso: m['fecha_ingreso'] == null ? null : DateTime.parse(m['fecha_ingreso'] as String),
       );
 }
@@ -250,6 +253,13 @@ class Repositorio {
         () async => await _db.from('v_unidades').select().neq('ubicacion', 'fuera').order('numero'));
     return filas.map(UnidadDentro.desdeMapa).toList();
   }
+
+  /// Manda una notificación de prueba a los teléfonos de este usuario.
+  Future<void> probarPush() => _db.rpc('probar_push');
+
+  /// Fila/cajón de una unidad en patio (vacío = sin ubicación).
+  Future<void> asignarPosicion(String unidadId, String posicion) =>
+      _db.rpc('asignar_posicion', params: {'p_unidad': unidadId, 'p_posicion': posicion});
 
   /// Sube la firma (PNG) y devuelve su ruta en Storage.
   Future<String> subirFirma(String movimientoId, String firmante, Uint8List png) async {

@@ -7,13 +7,17 @@ Cada **entrada o salida** (de caja o de trompo) genera un correo con:
   - **Check List CTPAT** (17 puntos) del movimiento.
   - **Intercambio** con su folio. En la entrada solo trae el lado izquierdo; en la salida trae los dos lados.
 
+  - **Fotos de evidencia** que tomó el guardia (obligatorias si hay anomalía o daño).
+
 Los trompos llevan solo el Check List CTPAT (puntos 1 a 7); no generan intercambio.
 
 Cuando una anomalía se **autoriza o rechaza**, llega otro correo con la decisión, quién la tomó y el motivo (sin PDF).
 
 El correo lo envía el **servidor** (función `enviar-correo` de Supabase), no el teléfono.
 
-**Espacio:** los PDF no se guardan; solo viajan en el correo. Las imágenes de las firmas se borran de Supabase en cuanto ya no hacen falta: al enviarse el correo, o, en las entradas de caja, al enviarse el correo de salida. Se conservan solo los datos (quién firmó, cuándo y la inspección). **El correo es la copia oficial de los PDF: no lo borres.**
+Otros correos: **incidencias** (con sus fotos), **entrega de turno** (resumen, novedades y las dos firmas), recordatorio de pendientes, conteo de patio y aviso de conteo faltante. El inventario programado incluye la **fila/cajón** de cada unidad.
+
+**Espacio:** los PDF no se guardan; solo viajan en el correo. Las **fotos** se borran de Supabase cuando su correo ya salió y la unidad ya no espera decisión (en incidencias, cuando ya se atendió). Las firmas de la entrega de turno se borran al enviarse su correo. Las imágenes de las firmas se borran de Supabase en cuanto ya no hacen falta: al enviarse el correo, o, en las entradas de caja, al enviarse el correo de salida. Se conservan solo los datos (quién firmó, cuándo y la inspección). **El correo es la copia oficial de los PDF: no lo borres.**
 
 ---
 

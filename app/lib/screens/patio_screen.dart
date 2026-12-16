@@ -160,6 +160,7 @@ class _PatioScreenState extends State<PatioScreen> {
               PopupMenuItem(value: 'mas_tiempo', child: Text('Más tiempo en patio primero')),
               PopupMenuItem(value: 'menos_tiempo', child: Text('Menos tiempo en patio primero')),
               PopupMenuItem(value: 'numero', child: Text('Por número')),
+              PopupMenuItem(value: 'ubicacion', child: Text('Por ubicación (fila/cajón)')),
             ],
           ),
           IconButton(tooltip: 'Historial de una unidad', icon: const Icon(Icons.history), onPressed: _buscarHistorial),
@@ -189,11 +190,14 @@ class _PatioScreenState extends State<PatioScreen> {
               .where((u) => q.isEmpty ||
                   u.numero.toLowerCase().contains(q) ||
                   (u.cliente ?? '').toLowerCase().contains(q) ||
-                  (u.empresa ?? '').toLowerCase().contains(q))
+                  (u.empresa ?? '').toLowerCase().contains(q) ||
+                  (u.posicion ?? '').toLowerCase().contains(q))
               .toList()
             ..sort((a, b) => switch (_orden) {
                   'menos_tiempo' => (b.fechaIngreso ?? DateTime(1900)).compareTo(a.fechaIngreso ?? DateTime(1900)),
                   'numero' => a.numero.compareTo(b.numero),
+                  // Por ubicación: A-1, A-2 … A-10 (los números en orden natural); sin ubicación al final
+                  'ubicacion' => _ordenUbicacion(a).compareTo(_ordenUbicacion(b)),
                   _ => (a.fechaIngreso ?? DateTime(2100)).compareTo(b.fechaIngreso ?? DateTime(2100)),
                 });
 
@@ -213,7 +217,7 @@ class _PatioScreenState extends State<PatioScreen> {
                 TextField(
                   controller: _busqueda,
                   decoration: const InputDecoration(
-                    labelText: 'Buscar por número, cliente o empresa',
+                    labelText: 'Buscar por número, cliente, empresa o ubicación',
                     prefixIcon: Icon(Icons.search),
                   ),
                   onChanged: (_) => setState(() {}),
@@ -235,6 +239,7 @@ class _PatioScreenState extends State<PatioScreen> {
                 Text('Actualizado ${hora(_actualizado)} · ${switch (_orden) {
                       'menos_tiempo' => 'menos tiempo en patio primero',
                       'numero' => 'por número',
+                      'ubicacion' => 'por ubicación',
                       _ => 'más tiempo en patio primero',
                     }}',
                     style: Theme.of(context).textTheme.bodySmall),
@@ -299,6 +304,7 @@ class _TarjetaUnidad extends StatelessWidget {
               _Etiqueta(u.condicion == 'cargada' ? 'Cargada' : 'Vacía',
                   u.condicion == 'cargada' ? Colors.blue : Colors.grey),
             if (u.ubicacion == 'taller') const _Etiqueta('Taller', Colors.purple),
+            if (u.posicion != null) _Etiqueta('📍 ${u.posicion}', Colors.indigo),
             if (retenida) const _Etiqueta('Retenida', Colors.red),
             if (u.tieneFallas) const _Etiqueta('⚠ Fallas', Colors.deepOrange),
             if (alerta)
@@ -317,6 +323,13 @@ class _TarjetaUnidad extends StatelessWidget {
     );
     return card;
   }
+}
+
+/// Clave para ordenar por ubicación con los números en orden natural (A-2 antes que A-10).
+String _ordenUbicacion(UnidadDentro u) {
+  final p = u.posicion;
+  if (p == null || p.isEmpty) return '\uffff${u.numero}';
+  return p.replaceAllMapped(RegExp(r'\d+'), (m) => m[0]!.padLeft(6, '0'));
 }
 
 /// Vista compacta: solo el número, con color según su estado.
@@ -354,6 +367,11 @@ class _ChipNumero extends StatelessWidget {
               child: Icon(Icons.warning_amber_rounded, size: 15, color: Colors.deepOrange),
             ),
             Text(u.numero, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            if (u.posicion != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Text(u.posicion!, style: TextStyle(fontSize: 11, color: Colors.indigo.shade400)),
+              ),
           ]),
         ),
       ),
@@ -454,6 +472,43 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
     }
   }
 
+  Future<void> _cambiarPosicion() async {
+    final c = TextEditingController(text: widget.u.posicion ?? '');
+    final valor = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Ubicación de ${widget.u.numero}'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          maxLength: 20,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(labelText: 'Fila / cajón', hintText: 'Ej. A-12 (vacío = sin ubicación)'),
+          onSubmitted: (v) => Navigator.pop(d, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    Future.delayed(const Duration(seconds: 1), c.dispose);
+    if (valor == null || !mounted) return;
+    setState(() => _enviando = true);
+    try {
+      await _repo.asignarPosicion(widget.u.id, valor.trim().toUpperCase());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(valor.trim().isEmpty ? 'Ubicación borrada' : 'Ubicación: ${valor.trim().toUpperCase()}')),
+      );
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final u = widget.u;
@@ -478,7 +533,7 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
         children: [
           Text('${u.tipo == 'caja' ? 'Caja' : 'Tractocamión'} ${u.numero}', style: tema.textTheme.titleLarge),
           const SizedBox(height: 12),
-          dato('Ubicación', u.ubicacion == 'taller' ? 'Taller' : 'Patio'),
+          dato('Ubicación', u.ubicacion == 'taller' ? 'Taller' : 'Patio${u.posicion != null ? ' · ${u.posicion}' : ''}'),
           dato('Condición', u.condicion == null ? null : (u.condicion == 'cargada' ? 'Cargada' : 'Vacía')),
           dato('Situación', switch (u.situacion) {
             'retenida' => 'Retenida',
@@ -511,6 +566,14 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
             label: const Text('Ver historial'),
           ),
           const SizedBox(height: 8),
+          if (u.ubicacion == 'patio' && (p.puedeOperar || p.puedeSupervisar)) ...[
+            OutlinedButton.icon(
+              onPressed: _enviando ? null : _cambiarPosicion,
+              icon: const Icon(Icons.place_outlined),
+              label: Text(u.posicion == null ? 'Poner ubicación (fila/cajón)' : 'Cambiar ubicación (${u.posicion})'),
+            ),
+            const SizedBox(height: 8),
+          ],
           // Guardia, admin y despachador pueden mandar a taller
           if (p.puedeOperar || p.puedeSupervisar)
             OutlinedButton.icon(

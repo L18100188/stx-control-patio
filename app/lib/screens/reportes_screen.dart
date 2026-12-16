@@ -36,6 +36,8 @@ class Reporte {
   final bool fechaEsDia;
   final List<Columna> columnas;
   final List<FiltroRapido> filtros;
+  /// Reportes calculados en el servidor (en lugar de leer una vista)
+  final Future<List<Fila>> Function(DateTime desde, DateTime hasta)? cargar;
 
   const Reporte({
     required this.titulo,
@@ -45,6 +47,7 @@ class Reporte {
     this.campoFecha = 'fecha',
     this.fechaEsDia = false,
     this.filtros = const [],
+    this.cargar,
   });
 }
 
@@ -65,6 +68,50 @@ const _decisiones = {
   'descartado': 'Descartada',
   'conflicto': 'En conflicto',
 };
+String _dia(DateTime d) => '${d.year}-${dosDigitos(d.month)}-${dosDigitos(d.day)}';
+String _dias(Object? v) => v == null ? '' : (v as num).toStringAsFixed(1);
+
+/// Estadías por caja en el periodo (incluye las que siguen dentro).
+Future<List<Fila>> _estadias(DateTime desde, DateTime hasta) async {
+  final r = await Supabase.instance.client
+      .rpc('reporte_estadias', params: {'p_desde': _dia(desde), 'p_hasta': _dia(hasta)}) as List;
+  final filas = r.cast<Fila>().toList()
+    ..sort((a, b) => ((b['dias'] as num?) ?? 0).compareTo((a['dias'] as num?) ?? 0));
+  return filas;
+}
+
+/// Las mismas estadías sumadas por línea.
+Future<List<Fila>> _estadiasPorLinea(DateTime desde, DateTime hasta) async {
+  final por = <String, Fila>{};
+  for (final f in await _estadias(desde, hasta)) {
+    final l = por.putIfAbsent(f['linea'] as String? ?? 'Sin línea', () => {
+          'linea': f['linea'] ?? 'Sin línea',
+          'estadias': 0,
+          'cajas': <String>{},
+          'dentro': 0,
+          'dias_periodo': 0.0,
+          'dias_total': 0.0,
+          'maximo': 0.0,
+        });
+    final dias = (f['dias'] as num?)?.toDouble() ?? 0;
+    l['estadias'] = (l['estadias'] as int) + 1;
+    (l['cajas'] as Set<String>).add(f['caja'] as String);
+    if (f['dentro'] == true) l['dentro'] = (l['dentro'] as int) + 1;
+    l['dias_periodo'] = (l['dias_periodo'] as double) + ((f['dias_periodo'] as num?)?.toDouble() ?? 0);
+    l['dias_total'] = (l['dias_total'] as double) + dias;
+    if (dias > (l['maximo'] as double)) l['maximo'] = dias;
+  }
+  final lista = [
+    for (final l in por.values)
+      {
+        ...l,
+        'cajas': (l['cajas'] as Set<String>).length,
+        'promedio': (l['dias_total'] as double) / (l['estadias'] as int),
+      },
+  ]..sort((a, b) => (b['dias_periodo'] as double).compareTo(a['dias_periodo'] as double));
+  return lista;
+}
+
 const _tiposAcceso = {'empleado': 'Empleado', 'visitante': 'Visitante', 'vehiculo_particular': 'Vehículo particular'};
 
 final reportes = <Reporte>[
@@ -140,6 +187,42 @@ final reportes = <Reporte>[
         final h = (f['horas_dentro'] as num?)?.toDouble() ?? 0;
         return '${h.floor()} h ${((h - h.floor()) * 60).round()} min';
       }, ancho: 100),
+    ],
+  ),
+  Reporte(
+    titulo: 'Estadías por línea',
+    icono: Icons.timelapse,
+    vista: '',
+    cargar: _estadiasPorLinea,
+    columnas: [
+      const Columna('linea', 'Línea', ancho: 180),
+      const Columna('cajas', 'Cajas distintas', ancho: 90),
+      const Columna('estadias', 'Estadías', ancho: 80),
+      const Columna('dentro', 'Siguen dentro', ancho: 90),
+      Columna('dias_periodo', 'Días en el periodo', formato: (f) => _dias(f['dias_periodo']), ancho: 110),
+      Columna('promedio', 'Promedio días por estadía', formato: (f) => _dias(f['promedio']), ancho: 130),
+      Columna('maximo', 'Máximo días', formato: (f) => _dias(f['maximo']), ancho: 90),
+    ],
+  ),
+  Reporte(
+    titulo: 'Estadías por caja',
+    icono: Icons.inventory_2_outlined,
+    vista: '',
+    cargar: _estadias,
+    columnas: [
+      const Columna('caja', 'Caja', ancho: 100),
+      const Columna('linea', 'Línea', ancho: 160),
+      const Columna('cliente', 'Cliente', ancho: 160),
+      Columna('entrada', 'Entró', formato: (f) => _fh(f, 'entrada'), ancho: 110),
+      Columna('salida', 'Salió', formato: (f) => f['dentro'] == true ? 'Sigue dentro' : _fh(f, 'salida'), ancho: 110),
+      Columna('dias', 'Días totales', formato: (f) => _dias(f['dias']), ancho: 80),
+      Columna('dias_periodo', 'Días en el periodo', formato: (f) => _dias(f['dias_periodo']), ancho: 110),
+    ],
+    filtros: [
+      FiltroRapido('Todas', (_) => true),
+      FiltroRapido('Siguen dentro', (f) => f['dentro'] == true),
+      FiltroRapido('Ya salieron', (f) => f['dentro'] != true),
+      FiltroRapido('Más de 7 días', (f) => ((f['dias'] as num?) ?? 0) > 7),
     ],
   ),
   Reporte(
@@ -221,6 +304,7 @@ class _VistaReporteState extends State<_VistaReporte> with AutomaticKeepAliveCli
 
   Future<List<Fila>> _cargar() async {
     final r = widget.reporte;
+    if (r.cargar != null) return r.cargar!(_rango.start, _rango.end);
     final fin = _rango.end.add(const Duration(days: 1));
     String valor(DateTime d) => r.fechaEsDia
         ? '${d.year}-${dosDigitos(d.month)}-${dosDigitos(d.day)}'
