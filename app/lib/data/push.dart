@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_app_installations/firebase_app_installations.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -107,8 +108,23 @@ class Push {
         _guardar(t);
       });
     } catch (e) {
-      _error = 'No se pudo registrar el teléfono: $e';
+      _error = 'No se pudo registrar el teléfono: $e\n${await _diagnostico()}';
       debugPrint(_error);
+    }
+  }
+
+  /// Revisa el paso previo (Firebase Installations) para saber la causa real:
+  /// el error de FCM solo dice "Registration failed".
+  static Future<String> _diagnostico() async {
+    final o = Firebase.app().options;
+    final clave = o.apiKey.length > 10 ? '${o.apiKey.substring(0, 10)}…' : o.apiKey;
+    final datos = 'Proyecto: ${o.projectId} · App: ${o.appId} · Llave: $clave';
+    try {
+      await FirebaseInstallations.instance.getId();
+      await FirebaseInstallations.instance.getToken(true);
+      return 'Paso 1 (Firebase Installations): correcto.\n$datos';
+    } catch (e) {
+      return 'Paso 1 (Firebase Installations) FALLÓ: $e\n$datos';
     }
   }
 
