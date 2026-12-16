@@ -27,6 +27,9 @@ class _ConteoScreenState extends State<ConteoScreen> {
   List<Map<String, dynamic>> _historial = [];
   final _busqueda = TextEditingController();
   String _filtro = 'pendientes';
+  String _seccion = 'unidades'; // unidades | rondin
+  List<Map<String, dynamic>> _areas = [];
+  Map<int, Map<String, dynamic>> _rondin = {}; // área → revisión guardada
   EscuchaCambios? _escucha;
 
   bool get _puedeContar => widget.perfil.puedeOperar;
@@ -37,7 +40,7 @@ class _ConteoScreenState extends State<ConteoScreen> {
     _cargar();
     try {
       // Si dos guardias cuentan a la vez, ven lo que marca el otro
-      _escucha = EscuchaCambios('conteo', ['conteo_items'], () {
+      _escucha = EscuchaCambios('conteo', ['conteo_items', 'conteo_rondin'], () {
         if (mounted) _cargar(silencioso: true);
       });
     } catch (_) {}
@@ -58,10 +61,18 @@ class _ConteoScreenState extends State<ConteoScreen> {
       final items = abierto == null
           ? <Map<String, dynamic>>[]
           : await _db.from('conteo_items').select().eq('conteo_id', abierto['id'] as String).order('numero');
+      final areas = abierto == null
+          ? <Map<String, dynamic>>[]
+          : await _db.from('rondin_areas').select().eq('activa', true).order('orden');
+      final rondin = abierto == null
+          ? <Map<String, dynamic>>[]
+          : await _db.from('conteo_rondin').select().eq('conteo_id', abierto['id'] as String);
       if (!mounted) return;
       setState(() {
         _abierto = abierto;
         _items = items;
+        _areas = areas;
+        _rondin = {for (final r in rondin) (r['area_id'] as num).toInt(): r};
         _historial = conteos.where((c) => c['cerrado_en'] != null).toList();
         _cargando = false;
         _error = null;
@@ -159,9 +170,33 @@ class _ConteoScreenState extends State<ConteoScreen> {
     }
   }
 
+  /// Guarda la revisión de un área del rondín.
+  Future<bool> _guardarArea(int area, List<bool> marcas, String comentario) async {
+    try {
+      await _db.rpc('marcar_rondin', params: {
+        'p_conteo': _abierto!['id'],
+        'p_area': area,
+        'p_buen_estado': marcas[0],
+        'p_iluminacion': marcas[1],
+        'p_camara': marcas[2],
+        'p_limpia': marcas[3],
+        'p_comentario': comentario,
+      });
+      await _cargar(silencioso: true);
+      return true;
+    } catch (e) {
+      _aviso(mensajeDeError(e));
+      return false;
+    }
+  }
+
+  int get _areasFaltan => _areas.where((a) => !_rondin.containsKey((a['id'] as num).toInt())).length;
+  int get _areasConFalla => _rondin.values.where((r) => !_areaBien(r)).length;
+
   Future<void> _terminar() async {
     final noEncontradas = _items.where((i) => i['en_sistema'] == true && i['encontrada'] == false).length;
     final sinRegistro = _items.where((i) => i['en_sistema'] != true).length;
+    final fallas = _areasConFalla;
     final notas = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
@@ -169,9 +204,12 @@ class _ConteoScreenState extends State<ConteoScreen> {
         title: const Text('¿Terminar el conteo?'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(noEncontradas + sinRegistro == 0
-              ? 'Todo coincide con el sistema ✓'
-              : 'Diferencias: $noEncontradas no encontrada(s) y $sinRegistro sin registro.\n'
-                  'Se avisará por correo.'),
+              ? 'Unidades: todo coincide con el sistema ✓'
+              : 'Unidades: $noEncontradas no encontrada(s) y $sinRegistro sin registro.'),
+          const SizedBox(height: 6),
+          Text(fallas == 0 ? 'Instalaciones: todo en buen estado ✓' : 'Instalaciones: $fallas área(s) con observaciones.'),
+          const SizedBox(height: 6),
+          const Text('Se envía por correo con el formato de rondín (STX-FO-014).'),
           const SizedBox(height: 12),
           TextField(controller: notas, maxLines: 2, decoration: const InputDecoration(labelText: 'Notas (opcional)')),
         ]),
@@ -263,6 +301,79 @@ class _ConteoScreenState extends State<ConteoScreen> {
   }
 
   Widget _conteoEnCurso() {
+    final total = _items.length;
+    final revisadas = _items.where((i) => i['encontrada'] != null).length;
+    final faltanAreas = _areasFaltan;
+    final listo = revisadas == total && faltanAreas == 0;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(
+                  value: 'unidades',
+                  label: Text('Unidades\n${revisadas == total ? '✓ ' : ''}$revisadas/$total', textAlign: TextAlign.center),
+                ),
+                ButtonSegment(
+                  value: 'rondin',
+                  label: Text('Instalaciones\n${faltanAreas == 0 ? '✓ ' : ''}${_areas.length - faltanAreas}/${_areas.length}',
+                      textAlign: TextAlign.center),
+                ),
+              ],
+              selected: {_seccion},
+              onSelectionChanged: (x) => setState(() => _seccion = x.first),
+            ),
+          ),
+        ),
+        Expanded(child: _seccion == 'unidades' ? _unidades() : _rondinLista()),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, _seccion == 'unidades' ? 72 : 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: listo ? _terminar : null,
+                icon: const Icon(Icons.flag),
+                label: Text(listo
+                    ? 'Terminar conteo'
+                    : [
+                        if (revisadas < total) 'Faltan ${total - revisadas} unidades',
+                        if (faltanAreas > 0) '$faltanAreas áreas',
+                      ].join(' y ')),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _rondinLista() {
+    final tema = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      children: [
+        Text('Rondín de instalaciones (STX-FO-014)', style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        Text('Revisa cada área: buen estado, iluminación, cámara y limpieza. Si algo está mal, escribe qué.',
+            style: tema.textTheme.bodySmall),
+        const SizedBox(height: 8),
+        for (final a in _areas)
+          TarjetaAreaRondin(
+            key: ValueKey('area-${a['id']}-${_rondin[(a['id'] as num).toInt()]?['marcado_en']}'),
+            area: a,
+            guardado: _rondin[(a['id'] as num).toInt()],
+            onGuardar: (marcas, comentario) => _guardarArea((a['id'] as num).toInt(), marcas, comentario),
+          ),
+      ],
+    );
+  }
+
+  Widget _unidades() {
     final tema = Theme.of(context);
     final total = _items.length;
     final revisadas = _items.where((i) => i['encontrada'] != null).length;
@@ -307,7 +418,7 @@ class _ConteoScreenState extends State<ConteoScreen> {
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 160),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
             children: [
               if (lista.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Nada aquí'))),
               for (final i in lista)
@@ -359,21 +470,152 @@ class _ConteoScreenState extends State<ConteoScreen> {
             ],
           ),
         ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 72),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: revisadas == total ? _terminar : null,
-                icon: const Icon(Icons.flag),
-                label: Text(revisadas == total ? 'Terminar conteo' : 'Faltan ${total - revisadas} por revisar'),
-              ),
-            ),
-          ),
-        ),
       ],
+    );
+  }
+}
+
+bool _areaBien(Map r) => r['buen_estado'] == true && r['iluminacion'] == true && r['camara'] == true && r['limpia'] == true;
+
+const _revisionesRondin = ['Buen estado', 'Iluminación', 'Cámara', 'Limpia'];
+const _camposRondin = ['buen_estado', 'iluminacion', 'camara', 'limpia'];
+
+/// Una área del rondín: 4 revisiones P/O y comentario si algo está mal.
+class TarjetaAreaRondin extends StatefulWidget {
+  final Map<String, dynamic> area;
+  final Map<String, dynamic>? guardado;
+  final Future<bool> Function(List<bool> marcas, String comentario) onGuardar;
+  const TarjetaAreaRondin({super.key, required this.area, required this.guardado, required this.onGuardar});
+
+  @override
+  State<TarjetaAreaRondin> createState() => TarjetaAreaRondinState();
+}
+
+class TarjetaAreaRondinState extends State<TarjetaAreaRondin> {
+  late final List<bool?> _marcas =
+      _camposRondin.map((c) => widget.guardado?[c] as bool?).toList();
+  late final _comentario = TextEditingController(text: widget.guardado?['comentario'] as String? ?? '');
+  late bool _editando = widget.guardado == null;
+  bool _guardando = false;
+
+  @override
+  void dispose() {
+    _comentario.dispose();
+    super.dispose();
+  }
+
+  bool get _completa => _marcas.every((m) => m != null);
+  bool get _todoBien => _marcas.every((m) => m == true);
+
+  Future<void> _guardar() async {
+    if (!_completa) return;
+    if (!_todoBien && _comentario.text.trim().isEmpty) return;
+    setState(() => _guardando = true);
+    final ok = await widget.onGuardar(_marcas.cast<bool>(), _todoBien ? '' : _comentario.text);
+    if (!mounted) return;
+    setState(() {
+      _guardando = false;
+      if (ok) _editando = false;
+    });
+  }
+
+  Future<void> _todoEnBuenEstado() async {
+    setState(() {
+      for (var i = 0; i < 4; i++) {
+        _marcas[i] = true;
+      }
+    });
+    await _guardar();
+  }
+
+  void _marcar(int i, bool bien) {
+    setState(() => _marcas[i] = bien);
+    // Si las 4 están bien, se guarda sola; si hay algo mal, falta el comentario
+    if (_completa && _todoBien) _guardar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final g = widget.guardado;
+    final nombre = '${widget.area['orden']}. ${widget.area['nombre']}';
+
+    if (!_editando && g != null) {
+      final bien = _areaBien(g);
+      return Card(
+        child: ListTile(
+          leading: Icon(bien ? Icons.check_circle : Icons.warning_amber_rounded, color: bien ? Colors.green : Colors.red),
+          title: Text(nombre, style: const TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: Text(bien
+              ? 'Todo en buen estado'
+              : [
+                  for (final (i, c) in _camposRondin.indexed)
+                    if (g[c] != true) 'Mal: ${_revisionesRondin[i].toLowerCase()}',
+                  if (g['comentario'] != null) '"${g['comentario']}"',
+                ].join(' · ')),
+          trailing: TextButton(onPressed: () => setState(() => _editando = true), child: const Text('Cambiar')),
+        ),
+      );
+    }
+
+    return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: tema.colorScheme.primary, width: 1.2),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text(nombre, style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold))),
+            if (_guardando)
+              const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+            else
+              TextButton.icon(
+                onPressed: _todoEnBuenEstado,
+                icon: const Icon(Icons.done_all, color: Colors.green),
+                label: const Text('Todo bien'),
+              ),
+          ]),
+          for (final (i, r) in _revisionesRondin.indexed)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                Expanded(child: Text(r)),
+                _BotonMarca(texto: 'Bien', icono: Icons.check, color: Colors.green, activo: _marcas[i] == true,
+                    onTap: () => _marcar(i, true)),
+                const SizedBox(width: 6),
+                _BotonMarca(texto: 'Mal', icono: Icons.close, color: Colors.red, activo: _marcas[i] == false,
+                    onTap: () => _marcar(i, false)),
+              ]),
+            ),
+          if (_marcas.contains(false)) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _comentario,
+              maxLines: 2,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: '¿Qué está mal? *', hintText: 'Ej. baches en subida, lámpara fundida'),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 8),
+            Row(children: [
+              IconButton(
+                tooltip: 'Reportar como incidencia',
+                icon: const Icon(Icons.campaign_outlined, color: Colors.deepOrange),
+                onPressed: () => reportarIncidencia(context, tipo: 'otro', origen: 'conteo'),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  onPressed: !_completa || _comentario.text.trim().isEmpty || _guardando ? null : _guardar,
+                  child: Text(!_completa ? 'Marca las 4 revisiones' : 'Guardar área', textAlign: TextAlign.center),
+                ),
+              ),
+            ]),
+          ],
+        ]),
+      ),
     );
   }
 }
@@ -420,16 +662,22 @@ class _TarjetaConteo extends StatelessWidget {
     final no = (c['no_encontradas'] as num?)?.toInt() ?? 0;
     final extra = (c['sin_registro'] as num?)?.toInt() ?? 0;
     final ok = no + extra == 0;
+    final rondin = (c['rondin_revisadas'] as num?)?.toInt() ?? 0;
+    final fallas = (c['rondin_fallas'] as num?)?.toInt() ?? 0;
     return Card(
       child: ListTile(
         onTap: () => Navigator.push(
             context, MaterialPageRoute<void>(builder: (_) => DetalleConteoScreen(conteo: c))),
         trailing: const Icon(Icons.chevron_right),
-        leading: Icon(ok ? Icons.verified : Icons.warning_amber_rounded, color: ok ? Colors.green : Colors.red),
+        leading: Icon(ok && fallas == 0 ? Icons.verified : Icons.warning_amber_rounded,
+            color: ok && fallas == 0 ? Colors.green : Colors.red),
         title: Text('${fechaHora(DateTime.parse(c['cerrado_en'] as String))} · ${c['cerrado_por'] ?? ''}'),
-        subtitle: Text(ok
-            ? 'Sin diferencias · ${c['encontradas']} unidades'
-            : '$no no encontrada(s) · $extra sin registro${c['notas'] == null ? '' : '\n${c['notas']}'}'),
+        subtitle: Text([
+          ok
+              ? 'Sin diferencias · ${c['encontradas']} unidades'
+              : '$no no encontrada(s) · $extra sin registro${c['notas'] == null ? '' : '\n${c['notas']}'}',
+          if (rondin > 0) fallas == 0 ? 'Instalaciones en buen estado' : 'Instalaciones: $fallas área(s) con observaciones',
+        ].join('\n')),
       ),
     ).animate().fadeIn();
   }
@@ -500,6 +748,7 @@ class DetalleConteoScreen extends StatelessWidget {
                           '${conteo['notas'] != null ? '\nNotas: ${conteo['notas']}' : ''}'),
                     ),
                   ),
+                  _RondinDetalle(conteoId: conteo['id'] as String),
                   grupo('En el sistema pero NO se encontraron', Colors.red, Icons.search_off,
                       'Posible salida sin registrar o unidad mal ubicada', no),
                   grupo('Encontradas SIN registro de entrada', Colors.deepOrange, Icons.add_location_alt,
@@ -511,6 +760,64 @@ class DetalleConteoScreen extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// Rondín de instalaciones de un conteo terminado.
+class _RondinDetalle extends StatelessWidget {
+  final String conteoId;
+  const _RondinDetalle({required this.conteoId});
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: Supabase.instance.client.from('conteo_rondin').select('*, rondin_areas(orden)').eq('conteo_id', conteoId),
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) return const LinearProgressIndicator();
+        if (snap.hasError) return Text(mensajeDeError(snap.error!));
+        final filas = [...snap.data!]
+          ..sort((a, b) => ((a['rondin_areas']?['orden'] as num?) ?? 0).compareTo((b['rondin_areas']?['orden'] as num?) ?? 0));
+        if (filas.isEmpty) return const SizedBox.shrink(); // conteos de antes del rondín
+        final malas = filas.where((r) => !_areaBien(r)).length;
+        final color = malas == 0 ? Colors.green : Colors.red;
+        Widget marca(bool? b) => SizedBox(
+              width: 30,
+              child: Text(b == true ? 'P' : 'O',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.bold, color: b == true ? Colors.green : Colors.red)),
+            );
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.apartment, color: color),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                      malas == 0 ? 'Instalaciones: todo en buen estado' : 'Instalaciones: $malas área(s) con observaciones',
+                      style: tema.textTheme.titleMedium?.copyWith(color: color, fontWeight: FontWeight.bold)),
+                ),
+              ]),
+              Text('P = bien · O = mal  (estado · iluminación · cámara · limpia)', style: tema.textTheme.bodySmall),
+              const SizedBox(height: 8),
+              for (final r in filas) ...[
+                Row(children: [
+                  Expanded(child: Text('${r['rondin_areas']?['orden'] ?? ''}. ${r['area']}')),
+                  for (final c in _camposRondin) marca(r[c] as bool?),
+                ]),
+                if (r['comentario'] != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16, bottom: 4),
+                    child: Text(r['comentario'] as String, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ),
+              ],
+            ]),
+          ),
+        );
+      },
     );
   }
 }

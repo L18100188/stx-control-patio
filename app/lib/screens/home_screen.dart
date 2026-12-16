@@ -10,6 +10,7 @@ import '../data/sesion.dart';
 import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../theme.dart';
+import '../widgets/estado_notificaciones.dart';
 import '../widgets/aviso_cola.dart';
 import '../widgets/aviso_conteo.dart';
 import '../widgets/en_espera.dart';
@@ -73,16 +74,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _abrir(PendientesScreen(perfil: perfil, pestana: pantalla == 'incidencias' ? 1 : 0));
     } else if (pantalla == 'pase' && mov != null && !_paseAbierto) {
       _abrir(PaseScreen(movimientoId: mov));
-    }
-  }
-
-  Future<void> _probarNotificacion() async {
-    final m = ScaffoldMessenger.of(context);
-    try {
-      await Repositorio().probarPush();
-      m.showSnackBar(const SnackBar(content: Text('Enviada. Debe llegar en unos segundos.')));
-    } catch (e) {
-      m.showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
     }
   }
 
@@ -231,7 +222,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _Encabezado(
               perfil: perfil,
               onSalir: () => _confirmarSalida(context),
-              onProbar: Push.disponible ? _probarNotificacion : null,
+              onProbar: Push.esAndroid ? () => mostrarEstadoNotificaciones(context) : null,
             ),
             Center(
               child: ConstrainedBox(
@@ -345,7 +336,7 @@ class _Encabezado extends StatelessWidget {
                   const Spacer(),
                   if (onProbar != null)
                     IconButton(
-                      tooltip: 'Probar notificaciones',
+                      tooltip: 'Notificaciones',
                       color: Colors.white,
                       icon: const Icon(Icons.notifications_active_outlined),
                       onPressed: onProbar,

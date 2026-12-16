@@ -107,6 +107,7 @@ class Pendiente {
   final String? registradoPor;
   final bool tieneAnomalia;
   final String? motivoRetencion;
+  final String? anomaliaSello;
 
   const Pendiente({
     required this.id,
@@ -120,6 +121,7 @@ class Pendiente {
     this.motivoConflicto,
     this.registradoPor,
     this.motivoRetencion,
+    this.anomaliaSello,
   });
 
   factory Pendiente.desdeMapa(Map<String, dynamic> m) => Pendiente(
@@ -134,6 +136,7 @@ class Pendiente {
         registradoPor: m['registrado_por'] as String?,
         tieneAnomalia: m['tiene_anomalia'] as bool? ?? false,
         motivoRetencion: m['motivo_retencion'] as String?,
+        anomaliaSello: m['anomalia_sello'] as String?,
       );
 
   String get unidades => [if (caja != null) 'Caja $caja', if (tractocamion != null) 'Tracto $tractocamion'].join(' · ');
@@ -256,6 +259,10 @@ class Repositorio {
 
   /// Manda una notificación de prueba a los teléfonos de este usuario.
   Future<void> probarPush() => _db.rpc('probar_push');
+
+  /// Diagnóstico de notificaciones de este usuario.
+  Future<Map<String, dynamic>> estadoPush() async =>
+      Map<String, dynamic>.from(await _db.rpc('estado_push') as Map? ?? const {});
 
   /// Fila/cajón de una unidad en patio (vacío = sin ubicación).
   Future<void> asignarPosicion(String unidadId, String posicion) =>

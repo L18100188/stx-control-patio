@@ -105,12 +105,19 @@ const textoCondicion = (c: string | null) => (c === 'cargada' ? 'Cargada' : c ==
 const textoSello = (s: Sello) =>
   s.condicion === 'sin_sello' ? 'Sin sello' : `${s.numero} (${s.tipo === 'botella' ? 'botella' : 'plástico'}, ${condicionSello[s.condicion]})`;
 
+/** Caja cargada que entra con un sello que no está íntegro. */
+function anomaliasSello(m: DatosMovimiento): string[] {
+  if (m.tipo !== 'entrada' || m.condicion !== 'cargada') return [];
+  return m.sellos.filter((s) => s.condicion !== 'integro')
+    .map((s) => (s.condicion === 'sin_sello' ? 'Sello — Sin sello (faltante)' : `Sello — ${s.numero} ${condicionSello[s.condicion]?.toLowerCase() ?? s.condicion}`));
+}
+
 function anomalias(m: DatosMovimiento): string[] {
-  return m.inspecciones.flatMap((i) =>
+  return [...anomaliasSello(m), ...m.inspecciones.flatMap((i) =>
     i.puntos
       .filter((p) => p.resultado === 'anomalia')
       .map((p) => `${i.elemento === 'caja' ? 'Caja' : 'Tractocamión'} — ${p.descripcion}${p.observaciones ? `: ${p.observaciones}` : ''}`)
-  );
+  )];
 }
 
 // -----------------------------------------------------------------------------
@@ -485,6 +492,114 @@ export async function pdfIntercambio(it: DatosIntercambio): Promise<Uint8Array> 
 }
 
 // -----------------------------------------------------------------------------
+// PDF 3: Rondín de instalaciones (STX-FO-014), se hace junto con el conteo
+// -----------------------------------------------------------------------------
+export interface RondinArea {
+  orden: number;
+  area: string;
+  buen_estado: boolean;
+  iluminacion: boolean;
+  camara: boolean;
+  limpia: boolean;
+  comentario: string | null;
+  marcado_en: string;
+}
+
+export interface DatosRondin {
+  realizado_por: string;
+  inicio: Date;
+  fin: Date;
+  areas: RondinArea[];
+  notas: string | null;
+}
+
+export async function pdfRondin(r: DatosRondin): Promise<Uint8Array> {
+  const { doc, hoja: h, logo } = await nuevoPdf();
+  const M = 30;
+  const W = 612 - 2 * M;
+
+  // Encabezado igual al formato impreso
+  const y0 = 28;
+  h.caja(M, y0, W, 76);
+  h.linea(M + 170, y0, M + 170, y0 + 76);
+  h.linea(M + 430, y0, M + 430, y0 + 76);
+  h.linea(M + 170, y0 + 38, M + W, y0 + 38);
+  h.imagen(logo, M + 6, y0 + 4, 158, 68);
+  h.texto('STX FREIGHT INTERNATIONAL SA DE CV', M + 184, y0 + 14, 10, { bold: true });
+  h.texto('Rondín instalaciones', M + 248, y0 + 52, 11);
+  h.texto('Código:', M + 470, y0 + 8, 8);
+  h.texto('STX-FO-014', M + 460, y0 + 20, 9, { bold: true });
+  h.texto('CRITERIO: 2 - OEA', M + 446, y0 + 46, 8);
+  h.texto('9 - CTPAT', M + 462, y0 + 58, 8);
+
+  let y = y0 + 92;
+  h.campo('Rondín realizado por:', r.realizado_por, M, y, W, 10);
+  y += 22;
+  h.campo('Fecha:', fmtFecha(r.fin), M, y, 200, 10);
+  h.campo('Horario:', `${fmtHora(r.inicio)} a ${fmtHora(r.fin)}`, M + 300, y, 200, 10);
+
+  y += 26;
+  h.texto('Instrucciones: se marca con una P si las condiciones están en buen estado y con una O si están en mal estado.', M, y, 8);
+
+  // Tabla
+  y += 14;
+  const cols = [22, 150, 54, 56, 56, 54, W - 22 - 150 - 54 - 56 - 56 - 54];
+  const xs = cols.reduce<number[]>((a, w) => [...a, a[a.length - 1] + w], [M]);
+  const altoEnc = 30;
+  h.caja(M, y, W, altoEnc, { relleno: rgb(0.93, 0.93, 0.93) });
+  for (const x of xs.slice(1, -1)) h.linea(x, y, x, y + altoEnc);
+  const enc: [string, string][] = [['', ''], ['Área', ''], ['Buen', 'estado'], ['Buena', 'iluminación'],
+    ['Cámara en', 'buen estado'], ['Área', 'limpia'], ['Comentarios', '']];
+  enc.forEach(([a, b], i) => {
+    const w = cols[i];
+    const centra = (t: string) => xs[i] + (w - h.b.widthOfTextAtSize(limpio(t), 8)) / 2;
+    if (b) { h.texto(a, centra(a), y + 6, 8, { bold: true }); h.texto(b, centra(b), y + 16, 8, { bold: true }); }
+    else h.texto(a, centra(a), y + 11, 8, { bold: true });
+  });
+  y += altoEnc;
+
+  const fila = 24;
+  for (const a of r.areas) {
+    h.caja(M, y, W, fila);
+    for (const x of xs.slice(1, -1)) h.linea(x, y, x, y + fila);
+    h.texto(`${a.orden}.-`, M + 3, y + 8, 8);
+    h.texto(a.area, xs[1] + 4, y + 8, 8, { max: cols[1] - 8 });
+    [a.buen_estado, a.iluminacion, a.camara, a.limpia].forEach((bien, i) => {
+      const x = xs[2 + i] + cols[2 + i] / 2 - 4;
+      h.texto(bien ? 'P' : 'O', x, y + 6, 12, { bold: true, color: bien ? AZUL : ROJO });
+    });
+    if (a.comentario) {
+      const hoja = h;
+      const t = limpio(a.comentario);
+      // Hasta dos renglones
+      const palabras = t.split(/\s+/);
+      const renglones: string[] = [''];
+      for (const p of palabras) {
+        const prueba = renglones[renglones.length - 1] ? `${renglones[renglones.length - 1]} ${p}` : p;
+        if (hoja.f.widthOfTextAtSize(prueba, 7) > cols[6] - 8 && renglones[renglones.length - 1]) {
+          if (renglones.length === 2) { renglones[1] += '…'; break; }
+          renglones.push(p);
+        } else renglones[renglones.length - 1] = prueba;
+      }
+      renglones.forEach((l, i) => h.texto(l, xs[6] + 4, y + (renglones.length === 1 ? 8 : 4 + i * 9), 7, { color: ROJO, max: cols[6] - 6 }));
+    }
+    y += fila;
+  }
+
+  const malas = r.areas.filter((a) => !(a.buen_estado && a.iluminacion && a.camara && a.limpia)).length;
+  y += 14;
+  h.texto(malas ? `${malas} área(s) con observaciones.` : 'Todas las áreas en buen estado.', M, y, 9,
+    { bold: true, color: malas ? ROJO : AZUL });
+  if (r.notas) {
+    y += 16;
+    h.texto('Notas del guardia:', M, y, 8, { bold: true });
+    h.parrafo(r.notas, M + 82, y, W - 82, 8);
+  }
+  h.texto(`Registrado en STX Control de Patio por ${r.realizado_por} · ${fmtFecha(r.fin)} ${fmtHora(r.fin)}`, M, 760, 7, { color: GRIS });
+  return await doc.save();
+}
+
+// -----------------------------------------------------------------------------
 // Correo
 // -----------------------------------------------------------------------------
 export function asunto(m: DatosMovimiento): string {
@@ -520,7 +635,7 @@ export function cuerpoHtml(m: DatosMovimiento, folio: number | null): string {
     ${fila('Empresa transportista', esc(m.empresa ?? '—'))}
     ${fila('Operador', esc(m.operador ?? m.firmas.find((f) => f.firmante === 'operador')?.nombre ?? '—'))}
     ${m.operacion === 'caja' ? fila('Sello(s)', m.sellos.length ? m.sellos.map((s) => esc(textoSello(s))).join('<br>') : 'Sin sello registrado') : ''}
-    ${fila('Inspección', a.length ? `<span style="color:#b00020">${a.map(esc).join('<br>')}</span>` : '<span style="color:#1a7f37">Sin anomalías</span>')}
+    ${fila('Inspección y sellos', a.length ? `<span style="color:#b00020">${a.map(esc).join('<br>')}</span>` : '<span style="color:#1a7f37">Sin anomalías</span>')}
     ${fila('Estado', estado)}
     ${folio ? fila('Intercambio', `Folio ${folio}`) : ''}
     ${fila('Registró', esc(m.registro ?? '—'))}
@@ -726,6 +841,7 @@ export interface PendienteAviso {
   motivo_conflicto: string | null;
   motivo_retencion: string | null;
   tiene_anomalia: boolean;
+  anomalia_sello?: string | null;
   fecha_local: string;
   registrado_por: string | null;
 }
@@ -737,7 +853,7 @@ export function correoRecordatorio(lista: PendienteAviso[]): { asunto: string; h
   const celda = 'padding:6px 8px;border-bottom:1px solid #eee;font-size:13px';
   const motivo = (p: PendienteAviso) =>
     p.estado === 'conflicto' ? `Conflicto: ${p.motivo_conflicto ?? ''}`
-      : [p.motivo_retencion ? `Salida de unidad ${p.motivo_retencion}` : '', p.tiene_anomalia ? 'Anomalía en inspección' : '']
+      : [p.motivo_retencion ? `Salida de unidad ${p.motivo_retencion}` : '', p.anomalia_sello ? `Sello: ${p.anomalia_sello}` : '', p.tiene_anomalia ? 'Anomalía en inspección' : '']
           .filter(Boolean).join(' · ');
   return {
     asunto: `[STX Patio] ⏰ ${lista.length} pendiente(s) sin autorizar`,
@@ -770,7 +886,11 @@ export interface ResultadoConteo {
   encontradas: number;
   no_encontradas: string[];
   sin_registro: string[];
+  rondin?: RondinArea[];
 }
+
+const fallasRondin = (r?: RondinArea[]) =>
+  (r ?? []).filter((a) => !(a.buen_estado && a.iluminacion && a.camara && a.limpia)).length;
 
 export function correoConteo(c: ResultadoConteo): { asunto: string; html: string } {
   const dif = c.no_encontradas.length + c.sin_registro.length;
@@ -779,9 +899,10 @@ export function correoConteo(c: ResultadoConteo): { asunto: string; html: string
     <p style="margin:0 0 6px;color:#555;font-size:13px">${explica}</p>
     <p style="font-size:15px"><b>${nums.map(esc).join(' · ')}</b></p>`;
   return {
-    asunto: dif === 0
+    asunto: (dif === 0
       ? `[STX Patio] Conteo de patio sin diferencias ✓ (${c.encontradas} unidades)`
-      : `[STX Patio] ⚠ Conteo de patio: ${dif} diferencia(s)`,
+      : `[STX Patio] ⚠ Conteo de patio: ${dif} diferencia(s)`)
+      + (fallasRondin(c.rondin) ? ` · Rondín: ${fallasRondin(c.rondin)} área(s) con observaciones` : ''),
     html: `<div style="font-family:Arial,sans-serif;max-width:700px">
   <h2 style="color:${dif ? '#b00020' : '#1a7f37'};margin:0 0 4px">Conteo físico del patio ${dif ? 'con diferencias' : 'sin diferencias'}</h2>
   <div style="color:#555;margin-bottom:12px">${fmtFecha(new Date(c.cerrado_en))} ${fmtHora(new Date(c.cerrado_en))} ·
@@ -791,9 +912,30 @@ export function correoConteo(c: ResultadoConteo): { asunto: string; html: string
           'Posible salida sin registrar o unidad mal ubicada. Revisar con cámaras y registros.')}
   ${lista('Encontradas SIN registro de entrada', '#c25e00', c.sin_registro,
           'Posible entrada sin registrar. Registrar su entrada o aclarar.')}
+  ${htmlRondin(c.rondin ?? [])}
   ${c.notas ? `<p><b>Notas del guardia:</b> ${esc(c.notas)}</p>` : ''}
 </div>`,
   };
+}
+
+function htmlRondin(areas: RondinArea[]): string {
+  if (!areas.length) return '';
+  const malas = areas.filter((a) => !(a.buen_estado && a.iluminacion && a.camara && a.limpia));
+  const celda = 'padding:4px 6px;border:1px solid #ddd;font-size:12px;text-align:center';
+  const pm = (b: boolean) => (b ? '<span style="color:#1a7f37">P</span>' : '<b style="color:#b00020">O</b>');
+  return `
+  <h3 style="color:${malas.length ? '#b00020' : '#1a7f37'};margin:20px 0 4px">Rondín de instalaciones: ${
+    malas.length ? `${malas.length} área(s) con observaciones` : 'todo en buen estado'}</h3>
+  <p style="margin:0 0 6px;color:#555;font-size:13px">P = buen estado · O = mal estado. Se adjunta el formato STX-FO-014 en PDF.</p>
+  <table style="border-collapse:collapse">
+    <tr style="background:#f2f2f2"><th style="${celda};text-align:left">Área</th><th style="${celda}">Buen estado</th>
+      <th style="${celda}">Iluminación</th><th style="${celda}">Cámara</th><th style="${celda}">Limpia</th>
+      <th style="${celda};text-align:left">Comentarios</th></tr>
+    ${areas.map((a) => `<tr><td style="${celda};text-align:left">${a.orden}. ${esc(a.area)}</td>
+      <td style="${celda}">${pm(a.buen_estado)}</td><td style="${celda}">${pm(a.iluminacion)}</td>
+      <td style="${celda}">${pm(a.camara)}</td><td style="${celda}">${pm(a.limpia)}</td>
+      <td style="${celda};text-align:left;color:#b00020">${esc(a.comentario ?? '')}</td></tr>`).join('')}
+  </table>`;
 }
 
 export interface IncidenciaAviso {
@@ -918,7 +1060,7 @@ async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html:
       if (a.tipo === 'recordatorio') {
         const ids = (a.referencia?.movimientos ?? []) as string[];
         const { data, error } = await db.from('v_pendientes')
-          .select('caja, tractocamion, tipo_movimiento, estado, motivo_conflicto, motivo_retencion, tiene_anomalia, fecha_local, registrado_por')
+          .select('caja, tractocamion, tipo_movimiento, estado, motivo_conflicto, motivo_retencion, tiene_anomalia, anomalia_sello, fecha_local, registrado_por')
           .in('id', ids).order('fecha_local');
         if (error) throw new Error(error.message);
         if (data?.length) correo = correoRecordatorio(data as PendienteAviso[]); // si ya se resolvieron, no se envía
@@ -945,15 +1087,34 @@ async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html:
         correo = correoConteoFaltante(String(a.referencia?.hora_limite ?? ''));
       } else if (a.tipo === 'conteo') {
         const id = a.referencia?.conteo_id as string;
-        const [r, it] = await Promise.all([
+        const [r, it, ro] = await Promise.all([
           db.from('v_conteos').select('*').eq('id', id).single(),
           db.from('conteo_items').select('numero, linea, en_sistema, encontrada').eq('conteo_id', id).order('numero'),
+          db.from('conteo_rondin').select('area, buen_estado, iluminacion, camara, limpia, comentario, marcado_en, rondin_areas(orden)')
+            .eq('conteo_id', id),
         ]);
         if (r.error) throw new Error(r.error.message);
         if (it.error) throw new Error(it.error.message);
+        if (ro.error) throw new Error(ro.error.message);
         const items = it.data ?? [];
+        const rondin: RondinArea[] = (ro.data ?? []).map((x: Json) => ({
+          ...(x as unknown as RondinArea),
+          orden: ((x.rondin_areas as Json | null)?.orden as number) ?? 0,
+        })).sort((a, b) => a.orden - b.orden);
+        if (rondin.length) {
+          const tiempos = rondin.map((x) => new Date(x.marcado_en).getTime());
+          const fin = new Date(Math.max(...tiempos));
+          adjuntos.push({
+            filename: `Rondin_instalaciones_STX-FO-014_${fmtFecha(fin).replaceAll('/', '-')}.pdf`,
+            content: Buffer.from(await pdfRondin({
+              realizado_por: r.data.cerrado_por ?? r.data.iniciado_por ?? '—',
+              inicio: new Date(Math.min(...tiempos)), fin, areas: rondin, notas: r.data.notas,
+            })),
+          });
+        }
         correo = correoConteo({
           ...r.data,
+          rondin,
           en_sistema: Number(r.data.en_sistema),
           encontradas: Number(r.data.encontradas),
           no_encontradas: items.filter((x) => x.en_sistema && x.encontrada === false)

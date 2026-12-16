@@ -121,6 +121,7 @@ class _PaseScreenState extends State<PaseScreen> {
     ];
     final motivo = [
       if (estado == 'pendiente_autorizacion' && p['motivo_retencion'] != null) p['motivo_retencion'],
+      if (estado == 'pendiente_autorizacion' && p['anomalia_sello'] != null) 'Sello: ${p['anomalia_sello']}',
       if (estado == 'pendiente_autorizacion' && p['tiene_anomalia'] == true) 'Anomalía en la inspección',
       if (estado == 'conflicto') p['motivo_conflicto'],
       if (p['motivo_decision'] != null) 'Motivo: ${p['motivo_decision']}',

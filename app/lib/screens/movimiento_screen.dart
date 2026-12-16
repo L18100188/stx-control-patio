@@ -141,8 +141,12 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     }
   }
 
+  /// Caja cargada que entra con algún sello que no está íntegro: va a autorización.
+  bool get _selloMal => _esEntrada && _cargada && _sellos.any((s) => s.condicion != 'integro');
+
   /// Hay anomalía o daño: se pide al menos una foto de evidencia.
   bool get _hayFalla =>
+      _selloMal ||
       (_inspCaja?.tieneAnomalia ?? false) ||
       (_inspTracto?.tieneAnomalia ?? false) ||
       _sellos.any((s) => s.condicion == 'danado' || s.condicion == 'violado') ||
@@ -624,6 +628,21 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                     Text(
                       'Una caja cargada requiere al menos un sello (o "Sin sello")',
                       style: TextStyle(color: tema.colorScheme.error),
+                    ),
+                  if (_selloMal)
+                    Card(
+                      color: tema.colorScheme.errorContainer,
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        leading: Icon(Icons.gpp_bad, color: tema.colorScheme.onErrorContainer),
+                        title: Text('Sello no íntegro = ANOMALÍA',
+                            style: TextStyle(color: tema.colorScheme.onErrorContainer, fontWeight: FontWeight.bold)),
+                        subtitle: Text(
+                          'Una caja cargada solo entra directo con todos sus sellos ÍNTEGROS. '
+                          'Esta entrada quedará en espera de autorización del despachador. Toma foto del sello.',
+                          style: TextStyle(color: tema.colorScheme.onErrorContainer),
+                        ),
+                      ),
                     ),
                   OutlinedButton.icon(
                     onPressed: () => setState(() => _sellos.add(_SelloForm())),

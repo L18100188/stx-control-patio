@@ -613,7 +613,17 @@ select pruebas.falla($q$ select marcar_conteo((select id from t_conteo), 'NO-EXI
 select marcar_conteo((select id from t_conteo), 'FANTASMA-1', true, 'caja');
 select marcar_conteo((select id from t_conteo), numero, numero <> 'C-300')
   from conteo_items where conteo_id = (select id from t_conteo) and en_sistema;
+select pruebas.falla($q$ select cerrar_conteo((select id from t_conteo)) $q$, 'áreas del rondín',
+  'No se cierra el conteo sin el rondín de instalaciones');
+select pruebas.falla($q$ select marcar_rondin((select id from t_conteo), 4, false, true, true, true, '  ') $q$,
+  'escribe qué está mal', 'Un área en mal estado exige comentario');
+select marcar_rondin((select id from t_conteo), id, true, true, true, true) from rondin_areas where activa;
+select marcar_rondin((select id from t_conteo), 4, false, true, true, true, 'Baches en subida');
+select pruebas.ok((select rondin_revisadas = 14 and rondin_fallas = 1 from v_conteos where id = (select id from t_conteo)),
+  'Rondín: 14 áreas revisadas, 1 con falla (se puede corregir antes de cerrar)');
 select pruebas.ok((select (cerrar_conteo((select id from t_conteo), 'Ronda turno A')->>'no_encontradas')::int = 1), 'Cierra el conteo');
+select pruebas.falla($q$ select marcar_rondin((select id from t_conteo), 1, true, true, true, true) $q$,
+  'ya está cerrado', 'El rondín no se cambia con el conteo cerrado');
 select pruebas.ok((select no_encontradas = 1 and sin_registro = 1 and por_revisar = 0 from v_conteos
                     where id = (select id from t_conteo)), 'Resumen: 1 no encontrada y 1 sin registro');
 reset role;
@@ -741,6 +751,7 @@ select pruebas.ok((select linea = 'Transportes Norte' from conteo_items where co
   'El conteo guarda la línea de cada unidad');
 select marcar_conteo_item(id, true) from conteo_items where conteo_id = (select id from t_conteo2) and en_sistema;
 select agregar_conteo_extra((select id from t_conteo2), 'extra-7', 'caja', 'PURE');
+select marcar_rondin((select id from t_conteo2), id, true, true, true, true) from rondin_areas where activa;
 select cerrar_conteo((select id from t_conteo2), null);
 select pruebas.ok((select sin_registro = 1 and no_encontradas = 0 from v_conteos where id = (select id from t_conteo2)),
   'Conteo con extra registrado por línea');
@@ -861,6 +872,45 @@ select pruebas.ok(not exists (select 1 from firmas_turno_por_borrar()), 'Las fir
 update correos_avisos set enviado_en = now() where tipo = 'entrega_turno';
 select pruebas.ok((select array_length(rutas, 1) = 2 from firmas_turno_por_borrar()), 'Después del correo, las firmas del turno se borran');
 set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
+-- ---------------------------------------------------------------------
+-- Sello de caja cargada que entra: solo ÍNTEGRO pasa sin autorización
+-- ---------------------------------------------------------------------
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', '5e000000-0000-0000-0000-000000000001', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'SELLO-1', 'condicion_caja', 'cargada', 'cliente_id', '20000000-0000-0000-0000-000000000001',
+  'sellos', jsonb_build_array(jsonb_build_object('tipo','plastico','numero','A1','condicion','integro')),
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'estado') = 'confirmado',
+  'Caja cargada con sello íntegro entra directo');
+select pruebas.ok((select r->>'estado' = 'pendiente_autorizacion' and r->>'anomalia_sello' = 'Sello B2 dañado'
+  from registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', '5e000000-0000-0000-0000-000000000002', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'SELLO-2', 'condicion_caja', 'cargada', 'cliente_id', '20000000-0000-0000-0000-000000000001',
+  'sellos', jsonb_build_array(jsonb_build_object('tipo','plastico','numero','B2','condicion','danado')),
+  'inspecciones', jsonb_build_array(pruebas.insp('caja')))) r),
+  'Caja cargada con sello dañado queda en espera aunque la inspección esté bien');
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', '5e000000-0000-0000-0000-000000000003', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'SELLO-3', 'condicion_caja', 'cargada', 'cliente_id', '20000000-0000-0000-0000-000000000001',
+  'sellos', jsonb_build_array(jsonb_build_object('condicion','sin_sello')),
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'anomalia_sello') = 'Sin sello',
+  'Caja cargada sin sello (faltante) es anomalía');
+select pruebas.ok((select anomalia_sello = 'Sin sello' from v_pendientes where id = '5e000000-0000-0000-0000-000000000003'),
+  'Pendientes muestra el problema del sello');
+select pruebas.ok((pase_movimiento('5e000000-0000-0000-0000-000000000002')->>'anomalia_sello') = 'Sello B2 dañado',
+  'El pase muestra el problema del sello');
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', '5e000000-0000-0000-0000-000000000004', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'SELLO-4', 'condicion_caja', 'vacia',
+  'sellos', jsonb_build_array(jsonb_build_object('condicion','sin_sello')),
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))))->>'estado') = 'confirmado',
+  'Caja vacía sin sello no es anomalía');
+select pruebas.ok((estado_push()->>'telefonos')::int = 0 and estado_push() ? 'ultimos', 'Diagnóstico de notificaciones');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.ok((select count(*) >= 1 from jsonb_array_elements(estado_push()->'ultimos')), 'El despachador ve sus últimos avisos');
+select autorizar_movimiento('5e000000-0000-0000-0000-000000000002', 'Se revisó con el cliente');
+select rechazar_movimiento('5e000000-0000-0000-0000-000000000003', 'Sin sello, no entra');
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 
 -- ---------------------------------------------------------------------

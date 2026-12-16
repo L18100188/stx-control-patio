@@ -2,7 +2,7 @@
 
 Cada **entrada o salida** (de caja o de trompo) genera un correo con:
 - Asunto, por ejemplo: `[STX Patio] ENTRADA caja STXU-120455 · Cargada · Sin anomalías`
-- Datos: caja, tracto, condición, cliente, empresa, operador, sellos, anomalías (o **"Sin anomalías"**), estado, folio de intercambio y quién registró.
+- Datos: caja, tracto, condición, cliente, empresa, operador, sellos, anomalías de inspección y de sellos (o **"Sin anomalías"**), estado, folio de intercambio y quién registró.
 - Adjuntos:
   - **Check List CTPAT** (17 puntos) del movimiento.
   - **Intercambio** con su folio. En la entrada solo trae el lado izquierdo; en la salida trae los dos lados.
@@ -15,7 +15,7 @@ Cuando una anomalía se **autoriza o rechaza**, llega otro correo con la decisi�
 
 El correo lo envía el **servidor** (función `enviar-correo` de Supabase), no el teléfono.
 
-Otros correos: **incidencias** (con sus fotos), **entrega de turno** (resumen, novedades y las dos firmas), recordatorio de pendientes, conteo de patio y aviso de conteo faltante. El inventario programado incluye la **fila/cajón** de cada unidad.
+Otros correos: **incidencias** (con sus fotos), **entrega de turno** (resumen, novedades y las dos firmas), recordatorio de pendientes, **conteo de patio** (con la tabla del rondín y el PDF del formato **STX-FO-014 Rondín instalaciones**) y aviso de conteo faltante. El inventario programado incluye la **fila/cajón** de cada unidad.
 
 **Espacio:** los PDF no se guardan; solo viajan en el correo. Las **fotos** se borran de Supabase cuando su correo ya salió y la unidad ya no espera decisión (en incidencias, cuando ya se atendió). Las firmas de la entrega de turno se borran al enviarse su correo. Las imágenes de las firmas se borran de Supabase en cuanto ya no hacen falta: al enviarse el correo, o, en las entradas de caja, al enviarse el correo de salida. Se conservan solo los datos (quién firmó, cuándo y la inspección). **El correo es la copia oficial de los PDF: no lo borres.**
 

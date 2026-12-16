@@ -27,6 +27,7 @@ class StxApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'STX Control de Patio',
+      scaffoldMessengerKey: Push.mensajes,
       debugShowCheckedModeBanner: false,
       // Respeta el tamaño de letra del teléfono, con un máximo para no romper el diseño
       builder: (context, child) {

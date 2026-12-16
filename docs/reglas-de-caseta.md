@@ -38,8 +38,17 @@ Una caja se identifica por su **número y su línea (dueña)**. La caja 1001 de 
 
 El **conteo diario** ayuda a encontrar estos casos antes: muestra las unidades **no encontradas** y las **encontradas sin registro**.
 
+## Sellos de caja cargada
+Una **caja cargada que entra** solo pasa directo si **todos sus sellos están ÍNTEGROS**.
+Si algún sello viene **dañado, violado o falta** (sin sello), es **anomalía**:
+- La app lo marca en rojo en el formulario y pide **foto del sello**.
+- La entrada queda **en espera de autorización** (pase rojo) aunque la inspección esté bien.
+- En **Pendientes** el despachador ve "Sello no íntegro" con el detalle; el correo lo lista en las anomalías.
+
+Una caja vacía sin sello no es anomalía.
+
 ## Fotos de evidencia
-- Si la inspección tiene una **anomalía**, un sello está **dañado o violado**, o el intercambio marca **daños o llantas**, la app pide **al menos una foto** (hasta 6).
+- Si la inspección tiene una **anomalía**, un sello no está **íntegro**, o el intercambio marca **daños o llantas**, la app pide **al menos una foto** (hasta 6).
 - Las fotos van en el correo y el despachador las ve en **Pendientes** antes de decidir.
 - Al reportar un **daño** como incidencia también se pide foto.
 - Después del correo y de la decisión, las fotos se borran del sistema: **el correo es la copia oficial**.
@@ -63,6 +72,16 @@ Cada guardia entra después con **su propio usuario**.
 Si la app tiene configuradas las notificaciones (ver `docs/notificaciones.md`):
 - **Despachador y admin:** reciben aviso cuando una unidad espera autorización y cuando la caseta reporta una incidencia. Al tocarlo se abre Pendientes.
 - **Guardia:** recibe aviso cuando su entrada o salida se autoriza o rechaza.
+- Con la app **abierta**, el aviso aparece abajo en la pantalla; con la app cerrada o en segundo plano, en la barra del teléfono.
+- La **campana** 🔔 del menú revisa paso a paso si el teléfono puede recibir avisos y manda una prueba.
+
+## Conteo de patio y rondín de instalaciones
+El conteo diario tiene dos partes, y **no se puede terminar sin las dos**:
+1. **Unidades**: marcar cada caja y tracto como "Está" o "No está".
+2. **Instalaciones** (formato STX-FO-014): en cada una de las 14 áreas se revisa **buen estado, iluminación, cámara y limpieza**. "Todo bien" marca las cuatro de un toque. Si algo está **mal**, hay que escribir **qué está mal**.
+
+Al terminar llega un correo con el resultado del conteo, la tabla del rondín y el **PDF del formato STX-FO-014** ya lleno.
+Las áreas se cambian en Supabase, en la tabla `rondin_areas` (nombre, orden, activa).
 
 ## Incidencias
 El guardia puede reportar en cualquier momento (menú **Reportar incidencia** o desde el conteo): unidad sin registro, falla mecánica, daño u otro. Llega un correo y queda en **Pendientes → Incidencias** hasta que el despachador o admin la marque como atendida.

@@ -145,6 +145,7 @@ class _TarjetaPendiente extends StatelessWidget {
                 ? 'Conflicto: ${p.motivoConflicto ?? ''}'
                 : [
                     if (p.motivoRetencion != null) 'Salida de unidad ${p.motivoRetencion}',
+                    if (p.anomaliaSello != null) 'Sello: ${p.anomaliaSello}',
                     if (p.tieneAnomalia) 'Anomalía en inspección',
                   ].join(' · '),
             '${fechaHora(p.fecha)} · ${p.registradoPor ?? ''}',
@@ -282,6 +283,19 @@ class _DetallePendienteState extends State<_DetallePendiente> {
             const Text(
               'Revisa físicamente la unidad. "Aceptar" aplica el registro al patio; '
               '"Descartar" lo deja solo en el historial (por ejemplo, si fue una doble captura).',
+            ),
+          ],
+          if (widget.p.anomaliaSello != null) ...[
+            const SizedBox(height: 16),
+            Card(
+              color: tema.colorScheme.errorContainer,
+              child: ListTile(
+                leading: Icon(Icons.gpp_bad, color: tema.colorScheme.onErrorContainer),
+                title: Text('Sello no íntegro',
+                    style: TextStyle(color: tema.colorScheme.onErrorContainer, fontWeight: FontWeight.bold)),
+                subtitle: Text('${widget.p.anomaliaSello}. Caja cargada: revisa la carga antes de autorizar.',
+                    style: TextStyle(color: tema.colorScheme.onErrorContainer)),
+              ),
             ),
           ],
           const SizedBox(height: 16),

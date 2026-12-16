@@ -48,7 +48,17 @@ flutter build apk --release --dart-define-from-file=config.json
 Instálalo en los teléfonos. Al abrir la app y entrar, pide permiso de notificaciones: **Permitir**.
 
 ### 5. Probar
-En el menú principal, arriba a la derecha, aparece la **campana** 🔔. Tócala: en unos segundos debe llegar "Prueba de notificación".
+En el menú principal, arriba a la derecha, aparece la **campana** 🔔. Tócala y se abre la revisión paso a paso:
+
+| Paso | Si sale en rojo |
+|---|---|
+| App con Firebase | El APK se compiló sin `google-services.json`. Ponlo en `app/android/app/` y vuelve a compilar. |
+| Permiso del teléfono | Ajustes → Apps → STX Patio → Notificaciones → activar. |
+| Teléfono registrado | Toca **Registrar este teléfono**. |
+| Servidor de avisos | La tarea programada `stx-correos` no ha corrido; revisa que la migración 19 esté aplicada. |
+| Último aviso | Muestra el error que devolvió Firebase (por ejemplo, falta el secreto `FCM_SERVICE_ACCOUNT` o la llave es de otro proyecto). |
+
+Luego toca **Enviar prueba** y sal de la app con el botón de inicio: debe llegar "Prueba de notificación". Con la app abierta, el aviso aparece abajo en la pantalla (Android no lo pone en la barra si la app está en primer plano).
 
 Si no llega:
 - Revisa que el teléfono haya dado permiso (Ajustes → Apps → STX Patio → Notificaciones).
