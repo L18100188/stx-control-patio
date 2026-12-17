@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/push.dart';
@@ -16,6 +17,7 @@ import '../widgets/aviso_cola.dart';
 import '../widgets/aviso_conteo.dart';
 import '../widgets/en_espera.dart';
 import '../widgets/resumen_patio.dart';
+import '../widgets/resumen_taller.dart';
 import '../widgets/visual.dart';
 import 'accesos_screen.dart';
 import 'conteo_screen.dart';
@@ -46,10 +48,43 @@ class _HomeScreenState extends State<HomeScreen> {
 
   EscuchaCambios? _escuchaBloqueo;
   bool _paseAbierto = false;
+  Seccion? _seccion; // null = la primera disponible
+
+  static const _clavePreferencia = 'seccion_inicio';
+
+  /// Secciones que ve este usuario, en orden.
+  List<Seccion> get _secciones => [
+        if (const {Rol.admin, Rol.despachador, Rol.caseta, Rol.consulta, Rol.direccion, Rol.gerencia}
+            .contains(perfil.rol))
+          Seccion.caseta,
+        if (perfil.tieneTaller) Seccion.taller,
+        if (perfil.rol == Rol.admin) Seccion.admin,
+      ];
+
+  Seccion get _actual {
+    final s = _secciones;
+    return s.contains(_seccion) ? _seccion! : s.first;
+  }
+
+  Future<void> _leerSeccion() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final nombre = p.getString(_clavePreferencia);
+      final s = Seccion.values.where((x) => x.name == nombre).firstOrNull;
+      if (s != null && mounted && _secciones.contains(s)) setState(() => _seccion = s);
+    } catch (_) {}
+  }
+
+  void _cambiarSeccion(Seccion s) {
+    if (s == _actual) return;
+    setState(() => _seccion = s);
+    SharedPreferences.getInstance().then((p) => p.setString(_clavePreferencia, s.name)).catchError((_) => true);
+  }
 
   @override
   void initState() {
     super.initState();
+    _leerSeccion();
     Push.abrir.addListener(_desdeNotificacion);
     WidgetsBinding.instance.addPostFrameCallback((_) => _desdeNotificacion());
     // Guardia: si hay una unidad esperando autorización, su pase rojo aparece de
@@ -72,6 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final pantalla = datos['pantalla'];
     final mov = datos['movimiento_id'] as String?;
     if ((pantalla == 'pendientes' || pantalla == 'incidencias') && perfil.puedeSupervisar) {
+      if (_secciones.contains(Seccion.caseta)) _cambiarSeccion(Seccion.caseta);
       _abrir(PendientesScreen(perfil: perfil, pestana: pantalla == 'incidencias' ? 1 : 0));
     } else if (pantalla == 'pase' && mov != null && !_paseAbierto) {
       _abrir(PaseScreen(movimientoId: mov));
@@ -130,7 +166,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => _version++);
   }
 
-  List<_Opcion> get _opciones => [
+  List<_Opcion> _opcionesDe(Seccion s) => switch (s) {
+        Seccion.caseta => _opcionesCaseta,
+        Seccion.taller => _opcionesTaller,
+        Seccion.admin => _opcionesAdmin,
+      };
+
+  List<_Opcion> get _opcionesCaseta => [
     if (perfil.puedeOperar) ...[
       _Opcion(
         'Entrada de unidad',
@@ -213,6 +255,9 @@ class _HomeScreenState extends State<HomeScreen> {
         const Color(0xFF0277BD),
         () => _abrir(const ReportesScreen()),
       ),
+  ];
+
+  List<_Opcion> get _opcionesTaller => [
     if (perfil.tieneTaller) ...[
       _Opcion('Unidades de STX', Icons.local_shipping_outlined, 'Expediente y documentos', const Color(0xFF1565C0),
           () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller))),
@@ -224,6 +269,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (perfil.rol == Rol.taller && perfil.administraTaller)
       _Opcion('Mecánicos', Icons.handyman_outlined, 'Usuarios de mecánicos', const Color(0xFF5D4037),
           () => _abrir(const UsuariosScreen(soloMecanicos: true))),
+    // Quien solo tiene taller (jefe, mecánico) también consulta el patio
+    if (!_secciones.contains(Seccion.caseta))
+      _Opcion('Patio', Icons.grid_view_rounded, 'Qué unidades están dentro', ColoresStx.azulClaro,
+          () => _abrir(PatioScreen(perfil: perfil))),
+  ];
+
+  List<_Opcion> get _opcionesAdmin => [
     if (perfil.rol == Rol.admin)
       _Opcion('Ajustes de taller', Icons.tune, 'Monto de autorización y avisos', const Color(0xFF37474F),
           () => _abrirTaller(() => taller.AjustesTallerScreen())),
@@ -242,76 +294,145 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final opciones = _opciones;
-    return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: () async => setState(() => _version++),
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            _Encabezado(
-              perfil: perfil,
-              onSalir: () => _confirmarSalida(context),
-              onProbar: Push.esAndroid ? () => mostrarEstadoNotificaciones(context) : null,
-            ),
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Transform.translate(
-                        offset: const Offset(0, -28),
-                        child: ResumenPatio(key: ValueKey(_version)),
-                      ),
-                      Transform.translate(offset: const Offset(0, -16), child: const AvisoCola()),
-                      if (perfil.puedeOperar || perfil.puedeSupervisar)
-                        Transform.translate(
-                          offset: const Offset(0, -16),
-                          child: AvisoConteoDiario(
-                            key: ValueKey('conteo$_version'),
-                            onAbrir: () => _abrir(ConteoScreen(perfil: perfil)),
-                          ),
-                        ),
-                      if (perfil.puedeOperar || perfil.puedeSupervisar)
-                        Transform.translate(offset: const Offset(0, -16), child: const UnidadesEnEspera()),
-                      LayoutBuilder(
-                        builder: (context, c) {
-                          final columnas = c.maxWidth > 760 ? 4 : (c.maxWidth > 520 ? 3 : 2);
-                          const espacio = 12.0;
-                          final ancho = (c.maxWidth - espacio * (columnas - 1)) / columnas;
-                          // En pantalla ancha las tarjetas son más bajas para no dejar espacio vacío
-                          // Alto según el ancho, pero nunca menor a lo que necesitan el ícono y el
-                          // texto con el tamaño de letra del teléfono (letra grande = tarjeta más alta)
-                          final escala = MediaQuery.textScalerOf(context).scale(14) / 14;
-                          final caja = (ancho * 0.36).clamp(46.0, 84.0);
-                          final minimo = 28 + caja + 10 + (2 * 21 + 2 * 17) * escala + 6;
-                          final alto = math.max(ancho / (c.maxWidth > 760 ? 1.45 : 1.15), minimo);
-                          // Wrap centrado: la última fila incompleta queda al centro
-                          return Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: espacio,
-                            runSpacing: espacio,
-                            children: [
-                              for (final (i, o) in opciones.indexed)
-                                SizedBox(width: ancho, height: alto, child: _TarjetaOpcion(o))
-                                    .animate()
-                                    .fadeIn(delay: (80 * i).ms, duration: 350.ms)
-                                    .slideY(begin: 0.25, curve: Curves.easeOutCubic),
-                            ],
-                          );
-                        },
-                      ),
-                    ],
+    final secciones = _secciones;
+    final actual = _actual;
+    final ancho = MediaQuery.sizeOf(context).width;
+    final lateral = secciones.length > 1 && ancho >= 900;
+
+    final contenido = RefreshIndicator(
+      onRefresh: () async => setState(() => _version++),
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          _Encabezado(
+            perfil: perfil,
+            seccion: secciones.length > 1 ? actual : null,
+            onSalir: () => _confirmarSalida(context),
+            onProbar: Push.esAndroid ? () => mostrarEstadoNotificaciones(context) : null,
+          ),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: KeyedSubtree(
+                    key: ValueKey(actual),
+                    child: _cuerpoSeccion(actual),
                   ),
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+
+    if (secciones.length < 2) return Scaffold(body: contenido);
+
+    final indice = secciones.indexOf(actual);
+    if (lateral) {
+      return Scaffold(
+        body: Row(
+          children: [
+            NavigationRail(
+              extended: ancho >= 1200,
+              selectedIndex: indice,
+              onDestinationSelected: (i) => _cambiarSeccion(secciones[i]),
+              labelType: ancho >= 1200 ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+              leading: const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: LogoStx(alto: 30)),
+              destinations: [
+                for (final s in secciones)
+                  NavigationRailDestination(
+                    icon: Icon(s.icono),
+                    selectedIcon: Icon(s.iconoLleno, color: s.color),
+                    label: Text(s.titulo),
+                  ),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: contenido),
           ],
         ),
+      );
+    }
+    return Scaffold(
+      body: contenido,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: indice,
+        onDestinationSelected: (i) => _cambiarSeccion(secciones[i]),
+        destinations: [
+          for (final s in secciones)
+            NavigationDestination(
+              icon: Icon(s.icono),
+              selectedIcon: Icon(s.iconoLleno, color: s.color),
+              label: s.titulo,
+            ),
+        ],
       ),
+    );
+  }
+
+  Widget _cuerpoSeccion(Seccion s) {
+    final opciones = _opcionesDe(s);
+    final caseta = s == Seccion.caseta;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (caseta) ...[
+          Transform.translate(
+            offset: const Offset(0, -28),
+            child: ResumenPatio(key: ValueKey(_version)),
+          ),
+          Transform.translate(offset: const Offset(0, -16), child: const AvisoCola()),
+          if (perfil.puedeOperar || perfil.puedeSupervisar)
+            Transform.translate(
+              offset: const Offset(0, -16),
+              child: AvisoConteoDiario(
+                key: ValueKey('conteo$_version'),
+                onAbrir: () => _abrir(ConteoScreen(perfil: perfil)),
+              ),
+            ),
+          if (perfil.puedeOperar || perfil.puedeSupervisar)
+            Transform.translate(offset: const Offset(0, -16), child: const UnidadesEnEspera()),
+        ] else if (s == Seccion.taller)
+          Transform.translate(
+            offset: const Offset(0, -28),
+            child: ResumenTaller(
+              key: ValueKey('taller$_version'),
+              onAbrir: () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller)),
+            ),
+          )
+        else
+          const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, c) {
+            final columnas = c.maxWidth > 760 ? 4 : (c.maxWidth > 520 ? 3 : 2);
+            const espacio = 12.0;
+            final ancho = (c.maxWidth - espacio * (columnas - 1)) / columnas;
+            // Alto según el ancho, pero nunca menor a lo que necesitan el ícono y el
+            // texto con el tamaño de letra del teléfono (letra grande = tarjeta más alta)
+            final escala = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final caja = (ancho * 0.36).clamp(46.0, 84.0);
+            final minimo = 28 + caja + 10 + (2 * (caja > 60 ? 24 : 21) + 2 * 17) * escala + 6;
+            final alto = math.max(ancho / (c.maxWidth > 760 ? 1.45 : 1.15), minimo);
+            // Wrap centrado: la última fila incompleta queda al centro
+            return Wrap(
+              alignment: WrapAlignment.center,
+              spacing: espacio,
+              runSpacing: espacio,
+              children: [
+                for (final (i, o) in opciones.indexed)
+                  SizedBox(width: ancho, height: alto, child: _TarjetaOpcion(o))
+                      .animate()
+                      .fadeIn(delay: (60 * i).ms, duration: 300.ms)
+                      .slideY(begin: 0.2, curve: Curves.easeOutCubic),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 
@@ -336,9 +457,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class _Encabezado extends StatelessWidget {
   final Perfil perfil;
+  final Seccion? seccion;
   final VoidCallback onSalir;
   final VoidCallback? onProbar;
-  const _Encabezado({required this.perfil, required this.onSalir, this.onProbar});
+  const _Encabezado({required this.perfil, required this.onSalir, this.onProbar, this.seccion});
 
   @override
   Widget build(BuildContext context) {
@@ -411,6 +533,27 @@ class _Encabezado extends StatelessWidget {
                   ],
                 ),
               ).animate().fadeIn(delay: 200.ms),
+              if (seccion != null) ...[
+                const SizedBox(height: 16),
+                Row(
+                  key: ValueKey(seccion),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(color: seccion!.color, borderRadius: BorderRadius.circular(10)),
+                      child: Icon(seccion!.iconoLleno, color: Colors.white, size: 20),
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        seccion!.subtitulo,
+                        style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ).animate().fadeIn(duration: 300.ms).slideX(begin: -0.05),
+              ],
             ],
           ),
         ),
@@ -494,4 +637,18 @@ class _TarjetaOpcion extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Secciones del menú principal.
+enum Seccion {
+  caseta('Caseta', 'Caseta y patio', Icons.security_outlined, Icons.security, Color(0xFF1E88E5)),
+  taller('Taller', 'Taller y flota', Icons.build_outlined, Icons.build, Color(0xFFEF6C00)),
+  admin('Admin', 'Administración', Icons.settings_outlined, Icons.settings, Color(0xFF8E24AA));
+
+  final String titulo;
+  final String subtitulo;
+  final IconData icono;
+  final IconData iconoLleno;
+  final Color color;
+  const Seccion(this.titulo, this.subtitulo, this.icono, this.iconoLleno, this.color);
 }

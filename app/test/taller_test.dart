@@ -59,4 +59,50 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Admin: secciones Caseta, Taller y Admin abajo en el teléfono', (tester) async {
+    tester.view.physicalSize = const Size(412, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const perfil = Perfil(id: 'x', nombre: 'Admin', rol: Rol.admin, puedeAutorizar: true, activo: true);
+    await tester.pumpWidget(_app(412, 1.25, const HomeScreen(perfil: perfil)));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('Entrada de unidad'), findsOneWidget);
+    expect(find.text('Unidades de STX'), findsNothing);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Taller')));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Unidades de STX'), findsOneWidget);
+    expect(find.text('Entrada de unidad'), findsNothing);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Admin')));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Usuarios'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Admin en PC: menú lateral', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const perfil = Perfil(id: 'x', nombre: 'Admin', rol: Rol.admin, puedeAutorizar: true, activo: true);
+    await tester.pumpWidget(_app(1280, 1.0, const HomeScreen(perfil: perfil)));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Guardia: sin barra de secciones', (tester) async {
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const perfil = Perfil(id: 'x', nombre: 'Guardia', rol: Rol.caseta, puedeAutorizar: false, activo: true);
+    await tester.pumpWidget(_app(360, 1.25, const HomeScreen(perfil: perfil)));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.text('Entrada de unidad'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
