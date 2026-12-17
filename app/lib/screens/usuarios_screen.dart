@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Administración de guardias y despachadores (solo administrador).
+/// Administración de usuarios. El administrador maneja caseta y taller;
+/// el personal de taller (jefe y asistente) solo a los mecánicos.
 /// Los administradores se crean únicamente desde Supabase.
 class UsuariosScreen extends StatefulWidget {
-  const UsuariosScreen({super.key});
+  final bool soloMecanicos;
+  const UsuariosScreen({super.key, this.soloMecanicos = false});
 
   @override
   State<UsuariosScreen> createState() => _UsuariosScreenState();
@@ -17,6 +19,7 @@ class Usuario {
   final String rol;
   final bool puedeAutorizar;
   final bool activo;
+  final List<String> modulos;
 
   Usuario.desdeMapa(Map<String, dynamic> m)
       : id = m['id'] as String,
@@ -24,15 +27,51 @@ class Usuario {
         nombre = m['nombre'] as String? ?? '',
         rol = m['rol'] as String,
         puedeAutorizar = m['puede_autorizar'] as bool? ?? false,
-        activo = m['activo'] as bool? ?? false;
+        activo = m['activo'] as bool? ?? false,
+        modulos = [for (final x in (m['modulos'] as List?) ?? const []) x.toString()];
+
+  bool get conTaller => modulos.contains('taller');
 
   String get rolTexto => switch (rol) {
         'admin' => 'Administrador',
         'despachador' => puedeAutorizar ? 'Despachador (autoriza)' : 'Despachador',
-        'caseta' => 'Guardia',
-        _ => 'Sin rol',
-      };
+        _ => rolesUsuario[rol] ?? 'Sin rol',
+      } + (conTaller && !rolesConTaller.contains(rol) ? ' + Taller' : '');
 }
+
+/// Roles que el administrador asigna desde la app.
+const rolesUsuario = {
+  'caseta': 'Guardia',
+  'despachador': 'Despachador',
+  'consulta': 'Consulta',
+  'taller': 'Taller (jefe o asistente)',
+  'direccion': 'Dirección',
+  'gerencia': 'Gerencia',
+  'mecanico': 'Mecánico',
+};
+
+/// Roles que ya traen el módulo de taller.
+const rolesConTaller = {'taller', 'direccion', 'gerencia', 'mecanico'};
+
+IconData iconoRol(String rol) => switch (rol) {
+      'admin' => Icons.admin_panel_settings,
+      'despachador' => Icons.support_agent,
+      'consulta' => Icons.visibility,
+      'taller' => Icons.build_circle_outlined,
+      'direccion' => Icons.workspace_premium_outlined,
+      'gerencia' => Icons.insights_outlined,
+      'mecanico' => Icons.handyman_outlined,
+      _ => Icons.security,
+    };
+
+Color colorRol(String rol) => switch (rol) {
+      'admin' => Colors.indigo,
+      'despachador' => Colors.teal,
+      'caseta' => Colors.orange,
+      'taller' || 'mecanico' => const Color(0xFF5D4037),
+      'direccion' || 'gerencia' => const Color(0xFF6A1B9A),
+      _ => Colors.blueGrey,
+    };
 
 /// Llama a la función del servidor "admin-usuarios".
 Future<Map<String, dynamic>> _llamar(Map<String, dynamic> cuerpo) async {
@@ -65,7 +104,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   void _aviso(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
   Future<void> _crear() async {
-    final creado = await showDialog<bool>(context: context, builder: (_) => const _DialogoNuevo());
+    final creado = await showDialog<bool>(
+        context: context, builder: (_) => _DialogoNuevo(soloMecanicos: widget.soloMecanicos));
     if (creado == true) {
       _aviso('Usuario creado');
       _recargar();
@@ -81,7 +121,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      builder: (_) => _OpcionesUsuario(u: u),
+      builder: (_) => _OpcionesUsuario(u: u, esAdmin: !widget.soloMecanicos),
     );
     if (cambio == true) _recargar();
   }
@@ -90,13 +130,13 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Usuarios'),
+        title: Text(widget.soloMecanicos ? 'Mecánicos' : 'Usuarios'),
         actions: [IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar)],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _crear,
         icon: const Icon(Icons.person_add),
-        label: const Text('Nuevo usuario'),
+        label: Text(widget.soloMecanicos ? 'Nuevo mecánico' : 'Nuevo usuario'),
       ),
       body: FutureBuilder<List<Usuario>>(
         future: _lista,
@@ -110,8 +150,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           final todos = snap.data!;
           final lista = todos.where((u) => _verInactivos || u.activo).toList()
             ..sort((a, b) {
-              const orden = {'admin': 0, 'despachador': 1, 'caseta': 2};
-              final c = (orden[a.rol] ?? 3).compareTo(orden[b.rol] ?? 3);
+              const orden = ['admin', 'direccion', 'gerencia', 'despachador', 'caseta', 'taller', 'mecanico', 'consulta'];
+              int i(String r) => orden.contains(r) ? orden.indexOf(r) : 99;
+              final c = i(a.rol).compareTo(i(b.rol));
               return c != 0 ? c : a.nombre.compareTo(b.nombre);
             });
           final inactivos = todos.where((u) => !u.activo).length;
@@ -124,20 +165,20 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   value: _verInactivos,
                   onChanged: (v) => setState(() => _verInactivos = v),
                 ),
+              if (lista.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Text(widget.soloMecanicos ? 'Aún no hay mecánicos registrados.' : 'Sin usuarios.',
+                      textAlign: TextAlign.center),
+                ),
               for (final u in lista)
                 Card(
                   child: ListTile(
                     onTap: () => _opciones(u),
                     leading: CircleAvatar(
-                      backgroundColor: !u.activo
-                          ? Colors.grey
-                          : switch (u.rol) { 'admin' => Colors.indigo, 'despachador' => Colors.teal, _ => Colors.orange },
+                      backgroundColor: !u.activo ? Colors.grey : colorRol(u.rol),
                       foregroundColor: Colors.white,
-                      child: Icon(switch (u.rol) {
-                        'admin' => Icons.admin_panel_settings,
-                        'despachador' => Icons.support_agent,
-                        _ => Icons.security,
-                      }),
+                      child: Icon(iconoRol(u.rol)),
                     ),
                     title: Text(u.nombre, style: TextStyle(decoration: u.activo ? null : TextDecoration.lineThrough)),
                     subtitle: Text('${u.rolTexto} · ${u.usuario}${u.activo ? '' : ' · DESACTIVADO'}'),
@@ -153,7 +194,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
 }
 
 class _DialogoNuevo extends StatefulWidget {
-  const _DialogoNuevo();
+  final bool soloMecanicos;
+  const _DialogoNuevo({this.soloMecanicos = false});
 
   @override
   State<_DialogoNuevo> createState() => _DialogoNuevoState();
@@ -164,8 +206,9 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
   final _nombre = TextEditingController();
   final _usuario = TextEditingController();
   final _contrasena = TextEditingController();
-  String _rol = 'caseta';
+  late String _rol = widget.soloMecanicos ? 'mecanico' : 'caseta';
   bool _autoriza = false;
+  bool _conTaller = false;
   bool _enviando = false;
   String? _error;
 
@@ -191,6 +234,7 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
         'contrasena': _contrasena.text,
         'rol': _rol,
         'puede_autorizar': _rol == 'despachador' && _autoriza,
+        if (!widget.soloMecanicos && !rolesConTaller.contains(_rol)) 'modulos': [if (_conTaller) 'taller'],
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -204,7 +248,7 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Nuevo usuario'),
+      title: Text(widget.soloMecanicos ? 'Nuevo mecánico' : 'Nuevo usuario'),
       content: SizedBox(
         width: 380,
         child: Form(
@@ -213,15 +257,22 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'caseta', label: Text('Guardia'), icon: Icon(Icons.security)),
-                    ButtonSegment(value: 'despachador', label: Text('Despachador'), icon: Icon(Icons.support_agent)),
-                  ],
-                  selected: {_rol},
-                  onSelectionChanged: (s) => setState(() => _rol = s.first),
-                ),
-                const SizedBox(height: 16),
+                if (!widget.soloMecanicos) ...[
+                  DropdownButtonFormField<String>(
+                    initialValue: _rol,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Rol'),
+                    items: [
+                      for (final e in rolesUsuario.entries)
+                        DropdownMenuItem(
+                          value: e.key,
+                          child: Row(children: [Icon(iconoRol(e.key), size: 20), const SizedBox(width: 8), Text(e.value)]),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => _rol = v!),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 TextFormField(
                   controller: _nombre,
                   textCapitalization: TextCapitalization.words,
@@ -256,6 +307,13 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
                     value: _autoriza,
                     onChanged: (v) => setState(() => _autoriza = v),
                   ),
+                if (!widget.soloMecanicos && !rolesConTaller.contains(_rol))
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('También ve el módulo de taller'),
+                    value: _conTaller,
+                    onChanged: (v) => setState(() => _conTaller = v),
+                  ),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
                   Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -280,7 +338,8 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
 
 class _OpcionesUsuario extends StatefulWidget {
   final Usuario u;
-  const _OpcionesUsuario({required this.u});
+  final bool esAdmin;
+  const _OpcionesUsuario({required this.u, required this.esAdmin});
 
   @override
   State<_OpcionesUsuario> createState() => _OpcionesUsuarioState();
@@ -325,6 +384,29 @@ class _OpcionesUsuarioState extends State<_OpcionesUsuario> {
     await _ejecutar({'accion': 'contrasena', 'id': widget.u.id, 'contrasena': nueva}, 'Contraseña cambiada');
   }
 
+  Future<void> _cambiarRol() async {
+    final nuevo = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: Text('Rol de ${widget.u.nombre}'),
+        children: [
+          for (final e in rolesUsuario.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(d, e.key),
+              child: Row(children: [
+                Icon(iconoRol(e.key), size: 20),
+                const SizedBox(width: 12),
+                Expanded(child: Text(e.value)),
+                if (e.key == widget.u.rol) const Icon(Icons.check, size: 18),
+              ]),
+            ),
+        ],
+      ),
+    );
+    if (nuevo == null || nuevo == widget.u.rol) return;
+    await _ejecutar({'accion': 'editar', 'id': widget.u.id, 'rol': nuevo}, 'Ahora es ${rolesUsuario[nuevo]}');
+  }
+
   @override
   Widget build(BuildContext context) {
     final u = widget.u;
@@ -344,14 +426,15 @@ class _OpcionesUsuarioState extends State<_OpcionesUsuario> {
             enabled: !_enviando,
             onTap: _cambiarContrasena,
           ),
-          if (u.rol == 'caseta')
+          if (widget.esAdmin)
             ListTile(
-              leading: const Icon(Icons.support_agent),
-              title: const Text('Cambiar a despachador'),
+              leading: const Icon(Icons.badge_outlined),
+              title: const Text('Cambiar rol'),
+              subtitle: Text(rolesUsuario[u.rol] ?? u.rol),
               enabled: !_enviando,
-              onTap: () => _ejecutar({'accion': 'editar', 'id': u.id, 'rol': 'despachador'}, 'Ahora es despachador'),
-            )
-          else ...[
+              onTap: _cambiarRol,
+            ),
+          if (widget.esAdmin && u.rol == 'despachador')
             SwitchListTile(
               secondary: const Icon(Icons.verified_user),
               title: const Text('Puede autorizar o rechazar anomalías'),
@@ -361,13 +444,16 @@ class _OpcionesUsuarioState extends State<_OpcionesUsuario> {
                   : (v) => _ejecutar({'accion': 'editar', 'id': u.id, 'puede_autorizar': v},
                       v ? 'Ahora puede autorizar' : 'Ya no puede autorizar'),
             ),
-            ListTile(
-              leading: const Icon(Icons.security),
-              title: const Text('Cambiar a guardia'),
-              enabled: !_enviando,
-              onTap: () => _ejecutar({'accion': 'editar', 'id': u.id, 'rol': 'caseta'}, 'Ahora es guardia'),
+          if (widget.esAdmin && !rolesConTaller.contains(u.rol))
+            SwitchListTile(
+              secondary: const Icon(Icons.build_circle_outlined),
+              title: const Text('También ve el módulo de taller'),
+              value: u.conTaller,
+              onChanged: _enviando
+                  ? null
+                  : (v) => _ejecutar({'accion': 'editar', 'id': u.id, 'modulos': [if (v) 'taller']},
+                      v ? 'Ahora ve el módulo de taller' : 'Ya no ve el módulo de taller'),
             ),
-          ],
           ListTile(
             leading: Icon(u.activo ? Icons.block : Icons.check_circle_outline, color: u.activo ? Colors.red : Colors.green),
             title: Text(u.activo ? 'Desactivar (ya no podrá entrar)' : 'Reactivar'),

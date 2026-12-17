@@ -9,6 +9,7 @@ import '../data/repositorio.dart';
 import '../data/sesion.dart';
 import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
+import '../taller/taller.dart' deferred as taller;
 import '../theme.dart';
 import '../widgets/estado_notificaciones.dart';
 import '../widgets/aviso_cola.dart';
@@ -109,6 +110,21 @@ class _HomeScreenState extends State<HomeScreen> {
     await _abrir(MovimientoScreen(tipo: tipo));
   }
 
+  /// Abre una pantalla del módulo de taller (en la web lo descarga la primera vez).
+  Future<void> _abrirTaller(Widget Function() crear) async {
+    try {
+      await taller.loadLibrary();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No se pudo cargar el módulo de taller. Revisa tu conexión.')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    await _abrir(crear());
+  }
+
   Future<void> _abrir(Widget pantalla) async {
     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => pantalla));
     if (mounted) setState(() => _version++);
@@ -197,6 +213,20 @@ class _HomeScreenState extends State<HomeScreen> {
         const Color(0xFF0277BD),
         () => _abrir(const ReportesScreen()),
       ),
+    if (perfil.tieneTaller) ...[
+      _Opcion('Unidades de STX', Icons.local_shipping_outlined, 'Expediente y documentos', const Color(0xFF1565C0),
+          () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller))),
+      _Opcion('Operadores', Icons.groups_outlined, 'Altas y bajas de operadores', const Color(0xFF00838F),
+          () => _abrirTaller(() => taller.OperadoresScreen(puedeEditar: perfil.administraTaller))),
+      _Opcion('Proveedores', Icons.storefront_outlined, 'Talleres, refacciones y llantas', const Color(0xFF6D4C41),
+          () => _abrirTaller(() => taller.ProveedoresScreen(puedeEditar: perfil.administraTaller))),
+    ],
+    if (perfil.rol == Rol.taller && perfil.administraTaller)
+      _Opcion('Mecánicos', Icons.handyman_outlined, 'Usuarios de mecánicos', const Color(0xFF5D4037),
+          () => _abrir(const UsuariosScreen(soloMecanicos: true))),
+    if (perfil.rol == Rol.admin)
+      _Opcion('Ajustes de taller', Icons.tune, 'Monto de autorización y avisos', const Color(0xFF37474F),
+          () => _abrirTaller(() => taller.AjustesTallerScreen())),
     if (perfil.rol == Rol.admin)
       _Opcion('Correos y avisos', Icons.schedule_send_outlined, 'Inventario, recordatorios y destinatarios', const Color(0xFF6A1B9A),
           () => _abrir(const InventarioCorreoScreen())),
@@ -204,7 +234,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion(
         'Usuarios',
         Icons.manage_accounts_outlined,
-        'Guardias y despachadores',
+        'Caseta, taller y dirección',
         const Color(0xFF5D4037),
         () => _abrir(const UsuariosScreen()),
       ),
@@ -317,6 +347,10 @@ class _Encabezado extends StatelessWidget {
       Rol.despachador => Icons.support_agent,
       Rol.caseta => Icons.security,
       Rol.consulta => Icons.visibility,
+      Rol.taller => Icons.build_circle_outlined,
+      Rol.direccion => Icons.workspace_premium_outlined,
+      Rol.gerencia => Icons.insights_outlined,
+      Rol.mecanico => Icons.handyman_outlined,
     };
     return Container(
       decoration: const BoxDecoration(

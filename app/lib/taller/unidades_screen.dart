@@ -1,0 +1,596 @@
+import 'package:flutter/material.dart';
+
+import 'comun.dart';
+import 'datos_taller.dart';
+
+/// Catálogo de unidades propias (tractos y cajas de STX) y su expediente.
+class UnidadesTallerScreen extends StatefulWidget {
+  final bool puedeEditar;
+  const UnidadesTallerScreen({super.key, required this.puedeEditar});
+
+  @override
+  State<UnidadesTallerScreen> createState() => _UnidadesTallerScreenState();
+}
+
+class _UnidadesTallerScreenState extends State<UnidadesTallerScreen> {
+  late Future<List<Fila>> _lista = DatosTaller.unidades();
+  String _tipo = 'todas';
+  String _buscar = '';
+  bool _verBajas = false;
+
+  void _recargar() => setState(() { _lista = DatosTaller.unidades(); });
+
+  Future<void> _abrir(Widget w) async {
+    await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => w));
+    if (mounted) _recargar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Unidades de STX'),
+        actions: [IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh))],
+      ),
+      floatingActionButton: widget.puedeEditar
+          ? FloatingActionButton.extended(
+              onPressed: () => _abrir(const UnidadFormScreen()),
+              icon: const Icon(Icons.add),
+              label: const Text('Nueva unidad'),
+            )
+          : null,
+      body: FutureBuilder<List<Fila>>(
+        future: _lista,
+        builder: (context, snap) {
+          if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: _recargar);
+          final todas = snap.data!;
+          final q = _buscar.trim().toUpperCase();
+          final lista = todas.where((u) {
+            if (!_verBajas && u['activa'] != true) return false;
+            if (_tipo != 'todas' && u['tipo'] != _tipo) return false;
+            if (q.isEmpty) return true;
+            return [u['numero'], u['placas'], u['marca'], u['modelo'], u['vin']]
+                .any((x) => (x ?? '').toString().toUpperCase().contains(q));
+          }).toList();
+          final bajas = todas.where((u) => u['activa'] != true).length;
+          final tractos = todas.where((u) => u['activa'] == true && u['tipo'] == 'tractocamion').length;
+          final cajas = todas.where((u) => u['activa'] == true && u['tipo'] == 'caja').length;
+          return Angosto(
+            ancho: 900,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Buscar por número, placas, marca o VIN',
+                  ),
+                  onChanged: (v) => setState(() => _buscar = v),
+                ),
+                const SizedBox(height: 12),
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(value: 'todas', label: Text('Todas (${tractos + cajas})')),
+                    ButtonSegment(value: 'tractocamion', label: Text('Tractos ($tractos)')),
+                    ButtonSegment(value: 'caja', label: Text('Cajas ($cajas)')),
+                  ],
+                  selected: {_tipo},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (s) => setState(() => _tipo = s.first),
+                ),
+                if (bajas > 0)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Mostrar dadas de baja ($bajas)'),
+                    value: _verBajas,
+                    onChanged: (v) => setState(() => _verBajas = v),
+                  ),
+                const SizedBox(height: 8),
+                if (lista.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text(
+                      todas.isEmpty
+                          ? (widget.puedeEditar
+                              ? 'Aún no hay unidades. Toca "Nueva unidad" para dar de alta la primera.'
+                              : 'Aún no hay unidades registradas.')
+                          : 'Ninguna unidad coincide.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                for (final u in lista)
+                  _TarjetaUnidad(
+                    u: u,
+                    onTap: () => _abrir(ExpedienteScreen(id: u['id'] as String, puedeEditar: widget.puedeEditar)),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+String textoUbicacion(String? u) => switch (u) {
+      'patio' => 'En patio',
+      'fuera' => 'Fuera',
+      'taller' => 'En taller',
+      _ => 'Sin movimientos en caseta',
+    };
+
+class _TarjetaUnidad extends StatelessWidget {
+  final Fila u;
+  final VoidCallback onTap;
+  const _TarjetaUnidad({required this.u, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final esTracto = u['tipo'] == 'tractocamion';
+    final activa = u['activa'] == true;
+    final vencidos = (u['documentos_vencidos'] as num?)?.toInt() ?? 0;
+    final porVencer = (u['documentos_por_vencer'] as num?)?.toInt() ?? 0;
+    final desc = [u['marca'], u['modelo'], u['anio']].where((x) => x != null && '$x'.isNotEmpty).join(' ');
+    return Card(
+      child: ListTile(
+        onTap: onTap,
+        leading: CircleAvatar(
+          backgroundColor: activa ? (esTracto ? const Color(0xFF1565C0) : const Color(0xFF6D4C41)) : Colors.grey,
+          foregroundColor: Colors.white,
+          child: Icon(esTracto ? Icons.local_shipping : Icons.rv_hookup),
+        ),
+        title: Text('${esTracto ? 'Tracto' : 'Caja'} ${u['numero']}',
+            style: TextStyle(fontWeight: FontWeight.w600, decoration: activa ? null : TextDecoration.lineThrough)),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Wrap(spacing: 6, runSpacing: 4, children: [
+            if (desc.isNotEmpty) Text(desc),
+            if (u['placas'] != null) Text('· ${u['placas']}'),
+            if (!activa) const Etiqueta('BAJA', Colors.grey),
+            if (activa) Etiqueta(textoUbicacion(u['ubicacion'] as String?), const Color(0xFF455A64)),
+            if (vencidos > 0)
+              Etiqueta('$vencidos doc. vencido${vencidos == 1 ? '' : 's'}', colorEstadoDocumento('vencido'),
+                  icono: Icons.error_outline),
+            if (porVencer > 0)
+              Etiqueta('$porVencer por vencer', colorEstadoDocumento('por_vencer'), icono: Icons.schedule),
+          ]),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Expediente
+// ---------------------------------------------------------------------------
+class ExpedienteScreen extends StatefulWidget {
+  final String id;
+  final bool puedeEditar;
+  const ExpedienteScreen({super.key, required this.id, required this.puedeEditar});
+
+  @override
+  State<ExpedienteScreen> createState() => _ExpedienteScreenState();
+}
+
+class _ExpedienteScreenState extends State<ExpedienteScreen> {
+  late Future<(Fila?, List<Fila>)> _datos = _cargar();
+
+  Future<(Fila?, List<Fila>)> _cargar() async =>
+      (await DatosTaller.unidad(widget.id), await DatosTaller.documentos(widget.id));
+
+  void _recargar() => setState(() { _datos = _cargar(); });
+
+  Future<void> _editar() async {
+    final completa = await DatosTaller.unidadCompleta(widget.id);
+    if (!mounted) return;
+    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => UnidadFormScreen(datos: completa)));
+    if (ok == true) _recargar();
+  }
+
+  Future<void> _baja(Fila u) async {
+    if (u['activa'] == true) {
+      final motivo = await pedirMotivo(context, 'Dar de baja la unidad ${u['numero']}', ayuda: 'Motivo (venta, siniestro…)');
+      if (motivo == null || !mounted) return;
+      if (await intentar(context, () => DatosTaller.bajaUnidad(widget.id, motivo), exito: 'Unidad dada de baja')) {
+        _recargar();
+      }
+    } else {
+      if (await intentar(context, () => DatosTaller.reactivarUnidad(widget.id), exito: 'Unidad reactivada')) {
+        _recargar();
+      }
+    }
+  }
+
+  Future<void> _documento({Fila? doc}) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => _DialogoDocumento(unidadId: widget.id, doc: doc),
+    );
+    if (ok == true) _recargar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<(Fila?, List<Fila>)>(
+      future: _datos,
+      builder: (context, snap) {
+        final u = snap.data?.$1;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(u == null ? 'Expediente' : '${u['tipo'] == 'caja' ? 'Caja' : 'Tracto'} ${u['numero']}'),
+            actions: [
+              if (u != null && widget.puedeEditar) ...[
+                IconButton(tooltip: 'Editar datos', onPressed: _editar, icon: const Icon(Icons.edit_outlined)),
+                PopupMenuButton<String>(
+                  onSelected: (_) => _baja(u),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'baja',
+                      child: Text(u['activa'] == true ? 'Dar de baja' : 'Reactivar'),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+          body: !snap.hasData
+              ? EstadoCarga(snap: snap, reintentar: _recargar)
+              : u == null
+                  ? const Center(child: Text('La unidad ya no existe'))
+                  : _cuerpo(context, u, snap.data!.$2),
+        );
+      },
+    );
+  }
+
+  Widget _cuerpo(BuildContext context, Fila u, List<Fila> docs) {
+    final t = Theme.of(context).textTheme;
+    Widget dato(String etiqueta, Object? valor) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 150, child: Text(etiqueta, style: t.bodyMedium?.copyWith(color: Colors.grey.shade600))),
+            Expanded(child: Text(valor == null || '$valor'.isEmpty ? '—' : '$valor')),
+          ]),
+        );
+    return Angosto(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          if (u['activa'] != true)
+            Card(
+              color: Colors.grey.shade200,
+              child: ListTile(
+                leading: const Icon(Icons.block),
+                title: const Text('Unidad dada de baja'),
+                subtitle: Text('${fechaCorta(u['baja_en'] as String?)} · ${u['baja_motivo'] ?? ''}'),
+              ),
+            ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Situación', style: t.titleMedium),
+                const SizedBox(height: 8),
+                dato('Ubicación', textoUbicacion(u['ubicacion'] as String?)),
+                if (u['ultimo_movimiento_fecha'] != null)
+                  dato('Último movimiento', fechaCorta(u['ultimo_movimiento_fecha'] as String?)),
+                dato('Último operador', u['ultimo_operador']),
+                dato('Kilometraje', u['km_actual'] == null ? null : '${miles(u['km_actual'] as num)} km'),
+                const SizedBox(height: 4),
+                Text('Las órdenes de trabajo y el costo de mantenimiento aparecerán aquí en la Fase 1.',
+                    style: t.bodySmall?.copyWith(color: Colors.grey.shade600)),
+              ]),
+            ),
+          ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Datos', style: t.titleMedium),
+                const SizedBox(height: 8),
+                dato('Placas', u['placas']),
+                dato('VIN / serie', u['vin']),
+                dato('Marca', u['marca']),
+                dato('Modelo', u['modelo']),
+                dato('Año', u['anio']),
+                if (u['tipo'] == 'tractocamion') ...[
+                  dato('Motor', u['motor']),
+                  dato('Transmisión', u['transmision']),
+                  dato('Tanque', u['capacidad_tanque_l'] == null ? null : '${miles(u['capacidad_tanque_l'] as num)} L'),
+                ],
+                dato('Fecha de compra', u['fecha_compra'] == null ? null : fechaCorta(u['fecha_compra'] as String)),
+                dato('Notas', u['notas']),
+              ]),
+            ),
+          ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text('Documentos', style: t.titleMedium)),
+                  if (widget.puedeEditar)
+                    TextButton.icon(onPressed: () => _documento(), icon: const Icon(Icons.add), label: const Text('Agregar')),
+                ]),
+                if (docs.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text('Sin documentos registrados.'),
+                  ),
+                for (final d in docs)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    onTap: widget.puedeEditar ? () => _documento(doc: d) : null,
+                    leading: Icon(Icons.description_outlined, color: colorEstadoDocumento(d['estado'] as String?)),
+                    title: Text(d['tipo'] == 'otro'
+                        ? (d['descripcion'] as String? ?? 'Otro')
+                        : tiposDocumento[d['tipo']] ?? '${d['tipo']}'),
+                    subtitle: Text([
+                      if (d['folio'] != null) 'Folio ${d['folio']}',
+                      'Vence: ${fechaCorta(d['vence'] as String?)}',
+                    ].join(' · ')),
+                    trailing: Etiqueta(
+                      textoEstadoDocumento(d['estado'] as String?, (d['dias_restantes'] as num?)?.toInt()),
+                      colorEstadoDocumento(d['estado'] as String?),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DialogoDocumento extends StatefulWidget {
+  final String unidadId;
+  final Fila? doc;
+  const _DialogoDocumento({required this.unidadId, this.doc});
+
+  @override
+  State<_DialogoDocumento> createState() => _DialogoDocumentoState();
+}
+
+class _DialogoDocumentoState extends State<_DialogoDocumento> {
+  late String _tipo = widget.doc?['tipo'] as String? ?? 'tarjeta_circulacion';
+  late final _descripcion = TextEditingController(text: widget.doc?['descripcion'] as String?);
+  late final _folio = TextEditingController(text: widget.doc?['folio'] as String?);
+  late final _notas = TextEditingController(text: widget.doc?['notas'] as String?);
+  late String? _vence = widget.doc?['vence'] as String?;
+  bool _enviando = false;
+
+  @override
+  void dispose() {
+    _descripcion.dispose();
+    _folio.dispose();
+    _notas.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    if (_tipo == 'otro' && _descripcion.text.trim().isEmpty) {
+      avisar(context, 'Escribe qué documento es');
+      return;
+    }
+    setState(() => _enviando = true);
+    final ok = await intentar(
+      context,
+      () => DatosTaller.guardarDocumento({
+        if (widget.doc != null) 'id': widget.doc!['id'],
+        'unidad_id': widget.unidadId,
+        'tipo': _tipo,
+        'descripcion': _descripcion.text,
+        'folio': _folio.text,
+        'vence': _vence,
+        'notas': _notas.text,
+      }),
+      exito: 'Documento guardado',
+    );
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context, true);
+    } else {
+      setState(() => _enviando = false);
+    }
+  }
+
+  Future<void> _borrar() async {
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('¿Borrar el documento?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Borrar')),
+        ],
+      ),
+    );
+    if (seguro != true || !mounted) return;
+    if (await intentar(context, () => DatosTaller.borrarDocumento(widget.doc!['id'] as String), exito: 'Documento borrado') &&
+        mounted) {
+      Navigator.pop(context, true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.doc == null ? 'Agregar documento' : 'Documento'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownButtonFormField<String>(
+              initialValue: _tipo,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Tipo'),
+              items: [
+                for (final e in tiposDocumento.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+              ],
+              onChanged: (v) => setState(() => _tipo = v!),
+            ),
+            if (_tipo == 'otro') ...[
+              const SizedBox(height: 12),
+              TextField(controller: _descripcion, decoration: const InputDecoration(labelText: '¿Qué documento es? *')),
+            ],
+            const SizedBox(height: 12),
+            TextField(controller: _folio, decoration: const InputDecoration(labelText: 'Folio o número')),
+            const SizedBox(height: 12),
+            CampoFecha(etiqueta: 'Vence', valor: _vence, alCambiar: (v) => setState(() => _vence = v)),
+            const SizedBox(height: 12),
+            TextField(controller: _notas, decoration: const InputDecoration(labelText: 'Notas (aseguradora, etc.)')),
+          ]),
+        ),
+      ),
+      actions: [
+        if (widget.doc != null) TextButton(onPressed: _enviando ? null : _borrar, child: const Text('Borrar')),
+        TextButton(onPressed: _enviando ? null : () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(onPressed: _enviando ? null : _guardar, child: const Text('Guardar')),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Alta / edición
+// ---------------------------------------------------------------------------
+class UnidadFormScreen extends StatefulWidget {
+  final Fila? datos;
+  const UnidadFormScreen({super.key, this.datos});
+
+  @override
+  State<UnidadFormScreen> createState() => _UnidadFormScreenState();
+}
+
+class _UnidadFormScreenState extends State<UnidadFormScreen> {
+  final _form = GlobalKey<FormState>();
+  late String _tipo = widget.datos?['tipo'] as String? ?? 'tractocamion';
+  late String? _fechaCompra = widget.datos?['fecha_compra'] as String?;
+  final _c = <String, TextEditingController>{};
+  bool _enviando = false;
+
+  TextEditingController _campo(String k) =>
+      _c.putIfAbsent(k, () => TextEditingController(text: widget.datos?[k]?.toString() ?? ''));
+
+  @override
+  void dispose() {
+    for (final c in _c.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  num? _numero(String k) {
+    final t = _campo(k).text.replaceAll(',', '').trim();
+    return t.isEmpty ? null : num.tryParse(t);
+  }
+
+  Future<void> _guardar() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() => _enviando = true);
+    final p = <String, dynamic>{
+      if (widget.datos != null) 'id': widget.datos!['id'],
+      'tipo': _tipo,
+      for (final k in ['numero', 'placas', 'vin', 'marca', 'modelo', 'motor', 'transmision', 'notas']) k: _campo(k).text,
+      'anio': _numero('anio'),
+      'capacidad_tanque_l': _numero('capacidad_tanque_l'),
+      'km_actual': _numero('km_actual'),
+      'fecha_compra': _fechaCompra,
+    };
+    final ok = await intentar(context, () => DatosTaller.guardarUnidad(p), exito: 'Unidad guardada');
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context, true);
+    } else {
+      setState(() => _enviando = false);
+    }
+  }
+
+  String? _validarNumero(String? v, {int? min, int? max, bool entero = false}) {
+    final t = (v ?? '').replaceAll(',', '').trim();
+    if (t.isEmpty) return null;
+    final n = entero ? int.tryParse(t) : num.tryParse(t);
+    if (n == null) return 'Solo números';
+    if (min != null && n < min) return 'Mínimo $min';
+    if (max != null && n > max) return 'Máximo $max';
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nueva = widget.datos == null;
+    Widget campo(String k, String etiqueta,
+            {bool mayusculas = false, TextInputType? teclado, String? Function(String?)? validar, int lineas = 1}) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: TextFormField(
+            controller: _campo(k),
+            decoration: InputDecoration(labelText: etiqueta),
+            textCapitalization: mayusculas ? TextCapitalization.characters : TextCapitalization.sentences,
+            keyboardType: teclado,
+            validator: validar,
+            maxLines: lineas,
+          ),
+        );
+    return Scaffold(
+      appBar: AppBar(title: Text(nueva ? 'Nueva unidad' : 'Editar ${widget.datos!['numero']}')),
+      body: Form(
+        key: _form,
+        child: Angosto(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            children: [
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'tractocamion', label: Text('Tracto'), icon: Icon(Icons.local_shipping)),
+                  ButtonSegment(value: 'caja', label: Text('Caja'), icon: Icon(Icons.rv_hookup)),
+                ],
+                selected: {_tipo},
+                onSelectionChanged: (s) => setState(() => _tipo = s.first),
+              ),
+              const SizedBox(height: 16),
+              campo('numero', 'Número económico *',
+                  mayusculas: true, validar: (v) => (v ?? '').trim().isEmpty ? 'Obligatorio' : null),
+              if (nueva)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text('Si la unidad ya pasó por caseta con ese número, se usa el mismo registro.',
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
+              campo('placas', 'Placas', mayusculas: true),
+              campo('vin', 'VIN / número de serie', mayusculas: true),
+              campo('marca', 'Marca'),
+              campo('modelo', 'Modelo'),
+              campo('anio', 'Año',
+                  teclado: TextInputType.number, validar: (v) => _validarNumero(v, min: 1950, max: 2100, entero: true)),
+              if (_tipo == 'tractocamion') ...[
+                campo('motor', 'Motor'),
+                campo('transmision', 'Transmisión'),
+                campo('capacidad_tanque_l', 'Capacidad del tanque (litros)',
+                    teclado: TextInputType.number, validar: (v) => _validarNumero(v, min: 1)),
+                campo('km_actual', 'Kilometraje actual (km)',
+                    teclado: TextInputType.number, validar: (v) => _validarNumero(v, min: 0)),
+              ],
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: CampoFecha(
+                    etiqueta: 'Fecha de compra', valor: _fechaCompra, alCambiar: (v) => setState(() => _fechaCompra = v)),
+              ),
+              campo('notas', 'Notas', lineas: 3),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: _enviando ? null : _guardar,
+                icon: _enviando
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.save_outlined),
+                label: const Text('Guardar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

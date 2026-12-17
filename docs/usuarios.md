@@ -5,6 +5,15 @@
 | **Administrador** | `admin` | Todo, incluido Usuarios | Todo: registrar, autorizar o rechazar, tablero, reportes, usuarios, catálogos y empleados |
 | **Guardia** | `caseta` | Entrada y salida de unidad, Personal, Visitantes, Vehículo particular, Patio | Registrar entradas y salidas; consultar el patio; enviar a taller |
 | **Despachador** | `despachador` | Patio, Pendientes, Tablero, Reportes | Consultar; mandar a taller; retener o liberar unidades; resolver conflictos; autorizar o rechazar anomalías **solo si** `puede_autorizar = true`. No registra entradas ni salidas |
+| **Taller** (jefe de taller y su asistente) | `taller` | Patio, Unidades de STX, Operadores, Proveedores, Mecánicos | Dar de alta y de baja unidades, documentos, operadores, proveedores y usuarios de mecánicos. Jefe y asistente tienen exactamente los mismos permisos |
+| **Dirección** | `direccion` | Patio, Tablero, Reportes, módulo de taller (consulta) | Consulta; en la Fase 1 autoriza las OT arriba del monto y todo taller externo |
+| **Gerencia** | `gerencia` | Patio, Tablero, Reportes, módulo de taller (consulta) | Solo consulta |
+| **Mecánico** | `mecanico` | Patio, módulo de taller (consulta) | Consulta; en la Fase 1 trabaja sus OT asignadas |
+| **Consulta** | `consulta` | Patio, Tablero, Reportes | Solo consulta |
+
+**Módulos.** Además del rol, un usuario puede tener el módulo de **taller** aunque sea guardia, despachador o consulta. El administrador lo activa en *Usuarios → (usuario) → También ve el módulo de taller*. Los roles de taller, dirección, gerencia y mecánico ya lo traen.
+
+**Mecánicos.** El personal de taller los da de alta desde *Mecánicos* en su menú. Solo puede crear, cambiar contraseña y desactivar mecánicos; no ve ni toca a otros usuarios.
 
 Los permisos se validan en el servidor, no solo en el menú.
 

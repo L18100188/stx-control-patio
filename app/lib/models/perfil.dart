@@ -1,4 +1,4 @@
-enum Rol { admin, despachador, caseta, consulta }
+enum Rol { admin, despachador, caseta, consulta, taller, direccion, gerencia, mecanico }
 
 class Perfil {
   final String id;
@@ -6,6 +6,7 @@ class Perfil {
   final Rol rol;
   final bool puedeAutorizar;
   final bool activo;
+  final List<String> modulos;
 
   const Perfil({
     required this.id,
@@ -13,6 +14,7 @@ class Perfil {
     required this.rol,
     required this.puedeAutorizar,
     required this.activo,
+    this.modulos = const [],
   });
 
   factory Perfil.desdeMapa(Map<String, dynamic> m) => Perfil(
@@ -21,12 +23,22 @@ class Perfil {
         rol: Rol.values.byName(m['rol'] as String),
         puedeAutorizar: m['puede_autorizar'] as bool? ?? false,
         activo: m['activo'] as bool? ?? false,
+        modulos: [for (final x in (m['modulos'] as List?) ?? const []) x.toString()],
       );
 
   /// Registrar entradas y salidas: administrador y guardia.
   bool get puedeOperar => rol == Rol.admin || rol == Rol.caseta;
   bool get puedeSupervisar => rol == Rol.admin || rol == Rol.despachador;
-  bool get puedeVerReportes => rol != Rol.caseta;
+  bool get puedeVerReportes =>
+      const {Rol.admin, Rol.despachador, Rol.consulta, Rol.direccion, Rol.gerencia}.contains(rol);
+  bool tieneModulo(String m) => rol == Rol.admin || modulos.contains(m);
+
+  /// Ve el módulo de taller (expedientes, proveedores…).
+  bool get tieneTaller => tieneModulo('taller');
+
+  /// Da de alta unidades, operadores, proveedores y mecánicos: admin,
+  /// jefe de taller y su asistente (mismos permisos).
+  bool get administraTaller => (rol == Rol.admin || rol == Rol.taller) && tieneTaller;
   bool get autorizaAnomalias => rol == Rol.admin || (rol == Rol.despachador && puedeAutorizar);
 
   String get rolTexto => switch (rol) {
@@ -34,5 +46,9 @@ class Perfil {
         Rol.despachador => 'Despachador',
         Rol.caseta => 'Guardia',
         Rol.consulta => 'Consulta',
+        Rol.taller => 'Taller',
+        Rol.direccion => 'Dirección',
+        Rol.gerencia => 'Gerencia',
+        Rol.mecanico => 'Mecánico',
       };
 }

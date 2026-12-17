@@ -914,6 +914,128 @@ select rechazar_movimiento('5e000000-0000-0000-0000-000000000003', 'Sin sello, n
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 
 -- ---------------------------------------------------------------------
+-- Taller — Fase 0: roles, módulos, unidades propias, operadores, proveedores
+-- ---------------------------------------------------------------------
+reset role;
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000000a1', 'jefe@prueba',    '{"nombre":"Jefe de taller"}'),
+  ('00000000-0000-0000-0000-0000000000a2', 'alexis@prueba',  '{"nombre":"Asistente de taller"}'),
+  ('00000000-0000-0000-0000-0000000000a3', 'mecanico@prueba','{"nombre":"Mecánico"}'),
+  ('00000000-0000-0000-0000-0000000000a4', 'directora@prueba','{"nombre":"Directora"}');
+update perfiles set activo = true, rol = 'taller'    where id in ('00000000-0000-0000-0000-0000000000a1',
+                                                                   '00000000-0000-0000-0000-0000000000a2');
+update perfiles set activo = true, rol = 'mecanico'  where id = '00000000-0000-0000-0000-0000000000a3';
+update perfiles set activo = true, rol = 'direccion' where id = '00000000-0000-0000-0000-0000000000a4';
+set role authenticated;
+
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok(tengo_modulo('taller') and administro_taller() and not puedo_operar(),
+  'TALLER-1 Asistente de taller tiene el módulo de taller y no opera caseta');
+select pruebas.ok((select modulos from perfiles where id = auth.uid()) = array['taller'],
+  'TALLER-2 Al poner el rol se asignan sus módulos');
+select pruebas.ok((ajustes_taller()->>'monto_autorizacion')::numeric = 8000, 'TALLER-3 Monto de autorización inicial 8,000');
+select pruebas.falla($q$ select guardar_ajustes_taller('{"monto_autorizacion": 9000}') $q$,
+  'Solo el administrador', 'TALLER-4 Solo el admin cambia los ajustes');
+
+-- Unidades
+select pruebas.ok(guardar_unidad('{"tipo":"tractocamion","numero":" 701 ","placas":"abc12","marca":"Freightliner","anio":2019,"km_actual":1134737}') is not null,
+  'TALLER-5 Alta de tracto propio');
+select pruebas.ok((select propia and numero = '701' and placas = 'ABC12' and km_actualizado_en is not null
+                     from unidades where tipo = 'tractocamion' and numero = '701'), 'TALLER-6 Datos del tracto guardados');
+do $$
+declare v_caja uuid := (select id from unidades where tipo = 'caja' and not propia order by numero limit 1);
+        v_num text := (select numero from unidades where id = v_caja);
+        v_id uuid;
+begin
+  v_id := guardar_unidad(jsonb_build_object('tipo', 'caja', 'numero', lower(v_num)));
+  perform pruebas.ok(v_id = v_caja and (select propia from unidades where id = v_caja),
+    'TALLER-7 Una caja que ya pasó por caseta se reutiliza');
+end $$;
+select pruebas.ok(guardar_unidad('{"tipo":"tractocamion","numero":"702"}') is not null, 'TALLER-8 Alta de segundo tracto');
+select pruebas.falla($q$ select guardar_unidad(jsonb_build_object('id', (select id from unidades where numero = '702'),
+  'tipo','tractocamion','numero','701')) $q$, 'Ya existe otra unidad', 'TALLER-9 No se repite el número económico');
+select pruebas.falla($q$ select guardar_unidad('{"tipo":"avion","numero":"9"}') $q$, 'tracto o caja', 'TALLER-10 Tipo inválido');
+select pruebas.falla($q$ select guardar_unidad('{"tipo":"caja","numero":"  "}') $q$, 'número económico', 'TALLER-11 Número obligatorio');
+
+-- Documentos
+select guardar_documento(jsonb_build_object('unidad_id', (select id from unidades where numero = '701'),
+  'tipo', 'tarjeta_circulacion', 'folio', 'TC-1', 'vence', '2020-01-01'));
+select guardar_documento(jsonb_build_object('unidad_id', (select id from unidades where numero = '701'),
+  'tipo', 'poliza_seguro', 'vence', ((now() at time zone 'America/Matamoros')::date + 10)::text));
+select guardar_documento(jsonb_build_object('unidad_id', (select id from unidades where numero = '701'),
+  'tipo', 'tarjeta_circulacion', 'folio', 'TC-2', 'vence', '2020-06-01'));
+select pruebas.ok((select count(*) from unidad_documentos d join unidades u on u.id = d.unidad_id
+                    where u.numero = '701' and d.tipo = 'tarjeta_circulacion') = 1
+                  and (select folio from v_documentos_unidad where numero = '701' and tipo = 'tarjeta_circulacion') = 'TC-2',
+  'TALLER-12 Renovar un documento edita el mismo');
+select pruebas.ok((select documentos_vencidos = 1 and documentos_por_vencer = 1 and activa
+                     from v_unidades_propias where numero = '701'), 'TALLER-13 Expediente cuenta vencidos y por vencer');
+select pruebas.falla($q$ select guardar_documento(jsonb_build_object('unidad_id', (select id from unidades where numero = '701'),
+  'tipo', 'otro')) $q$, 'documento_otro_con_descripcion', 'TALLER-14 Documento "otro" requiere descripción');
+
+-- Baja y reactivación
+select pruebas.falla($q$ select baja_unidad((select id from unidades where numero = '702'), ' ') $q$,
+  'motivo', 'TALLER-15 La baja requiere motivo');
+select baja_unidad((select id from unidades where numero = '702'), 'Vendida');
+select pruebas.ok((select not activa from v_unidades_propias where numero = '702'), 'TALLER-16 Unidad dada de baja');
+select reactivar_unidad((select id from unidades where numero = '702'));
+select pruebas.ok((select activa from v_unidades_propias where numero = '702'), 'TALLER-17 Unidad reactivada');
+
+-- Operadores
+select pruebas.ok(guardar_operador('{"nombre":"Operador Uno","numero_empleado":"op-01","licencia_vence":"2030-01-01"}') is not null,
+  'TALLER-18 Alta de operador');
+select pruebas.falla($q$ select guardar_operador('{"nombre":"Otro","numero_empleado":"OP-01"}') $q$,
+  'Ya existe un operador', 'TALLER-19 Número de empleado único');
+select pruebas.falla($q$ select guardar_operador('{"nombre":"Sin número"}') $q$, 'número de empleado', 'TALLER-20 Número de empleado obligatorio');
+select baja_operador((select id from operadores where numero_empleado = 'OP-01'), 'Renuncia');
+select pruebas.ok((select not activo and estado_licencia = 'vigente' from v_operadores_propios where numero_empleado = 'OP-01'),
+  'TALLER-21 Baja de operador conserva su registro');
+select reactivar_operador((select id from operadores where numero_empleado = 'OP-01'));
+select pruebas.ok((select activo from operadores where numero_empleado = 'OP-01'), 'TALLER-22 Operador reactivado');
+
+-- Proveedores
+select pruebas.ok(guardar_proveedor('{"nombre":"Taller Diesel del Norte","rfc":"tdn010101ab1","giro":"Taller externo"}') is not null,
+  'TALLER-23 Alta de proveedor');
+select pruebas.falla($q$ select guardar_proveedor('{"nombre":"taller diesel del norte"}') $q$, 'Ya existe un proveedor', 'TALLER-24 Proveedor sin repetir');
+select pruebas.falla($q$ select guardar_proveedor('{"nombre":"Otro","rfc":"123"}') $q$, 'RFC', 'TALLER-25 RFC con formato');
+select pruebas.falla($q$ insert into proveedores (nombre) values ('Directo') $q$, 'permission denied', 'TALLER-26 Sin escritura directa');
+
+-- El jefe tiene exactamente lo mismo que el asistente
+select pruebas.como('00000000-0000-0000-0000-0000000000a1');
+select pruebas.ok(administro_taller() and (select count(*) from proveedores) = 1, 'TALLER-27 Jefe de taller con los mismos permisos');
+
+-- Mecánico: ve taller, no administra
+select pruebas.como('00000000-0000-0000-0000-0000000000a3');
+select pruebas.ok(tengo_modulo('taller') and not administro_taller() and (select count(*) from proveedores) = 1,
+  'TALLER-28 Mecánico ve taller pero no administra');
+select pruebas.falla($q$ select guardar_unidad('{"tipo":"caja","numero":"X1"}') $q$, 'No tienes permiso', 'TALLER-29 Mecánico no da de alta unidades');
+
+-- Dirección: reportes de caseta y taller
+select pruebas.como('00000000-0000-0000-0000-0000000000a4');
+select pruebas.ok(puedo_ver_reportes() and tengo_modulo('taller') and not administro_taller(), 'TALLER-30 Dirección ve reportes y taller');
+
+-- Caseta no ve taller
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok(not tengo_modulo('taller') and (select count(*) from proveedores) = 0
+                  and (select count(*) from unidad_documentos) = 0, 'TALLER-31 Caseta no ve datos de taller');
+select pruebas.falla($q$ select guardar_operador('{"nombre":"X","numero_empleado":"X"}') $q$, 'No tienes permiso', 'TALLER-32 Caseta no da de alta operadores de STX');
+
+-- Admin: ajustes y todos los módulos
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select pruebas.ok((guardar_ajustes_taller('{"monto_autorizacion": 9000}')->>'monto_autorizacion')::numeric = 9000,
+  'TALLER-33 Admin cambia el monto de autorización');
+select pruebas.falla($q$ select guardar_ajustes_taller('{"dias_aviso_gerencia": -1}') $q$, 'mayor a cero', 'TALLER-34 Ajuste inválido');
+select pruebas.falla($q$ select guardar_ajustes_taller('{"empresa_propia_id": "99999999-0000-0000-0000-000000000000"}') $q$,
+  'no existe', 'TALLER-35 Línea propia debe existir');
+select guardar_ajustes_taller('{"empresa_propia_id": "10000000-0000-0000-0000-000000000001"}');
+do $$ declare v uuid := guardar_operador('{"nombre":"Operador Dos","numero_empleado":"OP-02"}'); begin
+  perform pruebas.ok((select empresa_id from operadores where id = v) = '10000000-0000-0000-0000-000000000001',
+    'TALLER-36 Operadores nuevos quedan en la línea propia');
+end $$;
+select pruebas.ok(tengo_modulo('taller') and administro_taller(), 'TALLER-37 Admin tiene el módulo de taller');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+
+-- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------
 select pruebas.falla($q$ insert into movimientos (id, tipo_movimiento, estado, registrado_por, fecha_local)

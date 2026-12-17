@@ -1,0 +1,62 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:stx_control_patio/models/perfil.dart';
+import 'package:stx_control_patio/screens/home_screen.dart';
+import 'package:stx_control_patio/taller/unidades_screen.dart';
+import 'package:stx_control_patio/theme.dart';
+
+Widget _app(double ancho, double escala, Widget hijo) => MaterialApp(
+      theme: temaStx(Brightness.light),
+      home: MediaQuery(
+        data: MediaQueryData(size: Size(ancho, 900), textScaler: TextScaler.linear(escala)),
+        child: hijo,
+      ),
+    );
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('Permisos de taller por rol', () {
+    Perfil p(Rol r, [List<String> m = const []]) =>
+        Perfil(id: 'x', nombre: 'X', rol: r, puedeAutorizar: false, activo: true, modulos: m);
+    expect(p(Rol.taller, ['taller']).administraTaller, isTrue);
+    expect(p(Rol.mecanico, ['taller']).administraTaller, isFalse);
+    expect(p(Rol.mecanico, ['taller']).tieneTaller, isTrue);
+    expect(p(Rol.direccion, ['taller']).puedeVerReportes, isTrue);
+    expect(p(Rol.despachador).tieneTaller, isFalse);
+    expect(p(Rol.despachador, ['taller']).tieneTaller, isTrue);
+    expect(p(Rol.admin).administraTaller, isTrue);
+    expect(p(Rol.mecanico, ['taller']).puedeOperar, isFalse);
+  });
+
+  for (final (ancho, escala) in [(320.0, 1.25), (412.0, 1.0)]) {
+    testWidgets('Menú de taller sin desbordes: ancho $ancho', (tester) async {
+      tester.view.physicalSize = Size(ancho, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const perfil =
+          Perfil(id: 'x', nombre: 'Jefe de taller', rol: Rol.taller, puedeAutorizar: false, activo: true, modulos: ['taller']);
+      await tester.pumpWidget(_app(ancho, escala, const HomeScreen(perfil: perfil)));
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Unidades de STX'), findsOneWidget);
+      expect(find.text('Mecánicos'), findsOneWidget);
+      expect(find.text('Entrada de unidad'), findsNothing);
+    });
+
+    testWidgets('Alta de unidad sin desbordes: ancho $ancho', (tester) async {
+      tester.view.physicalSize = Size(ancho, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(ancho, escala, const UnidadFormScreen()));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Capacidad del tanque (litros)'), findsOneWidget);
+      await tester.tap(find.text('Caja'));
+      await tester.pump();
+      expect(find.text('Capacidad del tanque (litros)'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

@@ -1,0 +1,8 @@
+/// Módulo de taller. En la web se descarga solo cuando alguien lo abre
+/// (importación diferida), para que caseta no cargue código que no usa.
+library;
+
+export 'ajustes_taller_screen.dart';
+export 'operadores_screen.dart';
+export 'proveedores_screen.dart';
+export 'unidades_screen.dart';

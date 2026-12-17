@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// ("setState() callback argument returned a Future"). Se debe usar llaves.
 void main() {
   test('Ningún setState asigna directamente una consulta (Future)', () {
-    final patron = RegExp(r'setState\(\(\) => _\w+ = _(cargar|repo)');
+    final patron = RegExp(r'setState\(\(\) => _\w+ = (_cargar|_repo|DatosTaller)');
     final malos = <String>[];
     for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) {
       if (!f.path.endsWith('.dart')) continue;

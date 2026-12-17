@@ -24,6 +24,8 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20261215000018_correcciones_caseta.sql` | Caja por número + línea, bloqueos de entrada/salida, incidencias y conteo diario |
 | `20261216000019_fotos_push_estadias_ubicacion_turno.sql` | Fotos de evidencia, notificaciones en el teléfono, estadías por línea, ubicación en patio (fila/cajón) y entrega de turno |
 | `20261217000020_sello_rondin_diagnostico_push.sql` | Sello no íntegro en caja cargada = anomalía, rondín de instalaciones (STX-FO-014) dentro del conteo y diagnóstico de notificaciones |
+| `20261218000021_roles_taller.sql` | Taller Fase 0: roles nuevos (taller, dirección, gerencia, mecánico) |
+| `20261218000022_taller_base.sql` | Taller Fase 0: permisos por módulo, unidades propias con documentos, operadores de STX, proveedores y ajustes de taller |
 
 ## Decisiones de arquitectura
 
@@ -102,7 +104,7 @@ Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El 
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 198 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 235 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 

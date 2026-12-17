@@ -1,0 +1,67 @@
+# Respaldo semanal de la base de datos de Supabase.
+#
+# Necesita dos secretos del repositorio (Settings > Secrets and variables > Actions):
+#   SUPABASE_DB_URL   cadena de conexión "Session pooler" de Supabase (con la contraseña)
+#   RESPALDO_CLAVE    contraseña larga para cifrar el respaldo (guárdala fuera de GitHub)
+#
+# El respaldo queda CIFRADO como artefacto de la ejecución durante 90 días.
+# Cómo restaurarlo: docs/respaldos.md
+name: Respaldo semanal
+
+on:
+  schedule:
+    - cron: '17 9 * * 0'   # domingos 3:17 a. m. de Nuevo Laredo (09:17 UTC)
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Revisar secretos
+        env:
+          URL: ${{ secrets.SUPABASE_DB_URL }}
+          CLAVE: ${{ secrets.RESPALDO_CLAVE }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$CLAVE" ]; then
+            echo "::error::Faltan los secretos SUPABASE_DB_URL y RESPALDO_CLAVE (ver docs/respaldos.md)"
+            exit 1
+          fi
+
+      - name: Instalar pg_dump 17
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Respaldar y cifrar
+        env:
+          URL: ${{ secrets.SUPABASE_DB_URL }}
+          CLAVE: ${{ secrets.RESPALDO_CLAVE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          FECHA=$(TZ=America/Matamoros date +%Y-%m-%d)
+          mkdir -p r
+          PGDUMP=/usr/lib/postgresql/17/bin/pg_dump
+          # Tablas, datos y funciones de la app
+          $PGDUMP "$URL" --schema=public --no-owner --no-privileges -Fc -f r/public.dump
+          # Usuarios (para poder entrar con las mismas cuentas)
+          $PGDUMP "$URL" --table=auth.users --table=auth.identities --data-only --no-owner -Fc -f r/usuarios.dump
+          tar -czf - -C r . | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:CLAVE \
+            -out "respaldo_stx_${FECHA}.tar.gz.enc"
+          rm -rf r
+          ls -lh respaldo_stx_*.enc
+          echo "ARCHIVO=respaldo_stx_${FECHA}.tar.gz.enc" >> "$GITHUB_ENV"
+
+      - name: Guardar respaldo (90 días)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVO }}
+          path: ${{ env.ARCHIVO }}
+          retention-days: 90
+          if-no-files-found: error

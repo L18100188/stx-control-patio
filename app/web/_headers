@@ -14,3 +14,5 @@
   Cache-Control: no-cache
 /manifest.json
   Cache-Control: no-cache
+/*.part.js
+  Cache-Control: no-cache
