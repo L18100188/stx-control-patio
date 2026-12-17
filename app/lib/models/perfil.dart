@@ -20,7 +20,7 @@ class Perfil {
   factory Perfil.desdeMapa(Map<String, dynamic> m) => Perfil(
         id: m['id'] as String,
         nombre: m['nombre'] as String,
-        rol: Rol.values.byName(m['rol'] as String),
+        rol: Rol.values.asNameMap()[m['rol']] ?? (throw RolDesconocido('${m['rol']}')),
         puedeAutorizar: m['puede_autorizar'] as bool? ?? false,
         activo: m['activo'] as bool? ?? false,
         modulos: [for (final x in (m['modulos'] as List?) ?? const []) x.toString()],
@@ -53,4 +53,13 @@ class Perfil {
         Rol.gerencia => 'Gerencia',
         Rol.mecanico => 'Mecánico',
       };
+}
+
+/// El servidor tiene un rol que esta versión de la app no conoce (la app está
+/// desactualizada).
+class RolDesconocido implements Exception {
+  final String rol;
+  const RolDesconocido(this.rol);
+  @override
+  String toString() => 'Tu usuario tiene el rol "$rol", que esta versión de la app no conoce.';
 }

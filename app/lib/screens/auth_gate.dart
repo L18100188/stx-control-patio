@@ -58,6 +58,14 @@ class _AuthGateState extends State<AuthGate> {
             if (snap.connectionState != ConnectionState.done) {
               return const PantallaCarga();
             }
+            if (snap.error is RolDesconocido) {
+              return _Aviso(
+                titulo: 'Actualiza la app',
+                detalle: '${snap.error}\n\nInstala la versión más reciente (APK nuevo) o recarga la página '
+                    'con Ctrl + F5 si estás en la computadora.',
+                onReintentar: _recargar,
+              );
+            }
             if (snap.hasError) {
               return _Aviso(
                 titulo: 'No se pudo cargar tu perfil',

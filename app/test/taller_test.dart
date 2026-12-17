@@ -32,6 +32,9 @@ void main() {
     expect(dir.esAdmin && dir.administraTaller && dir.autorizaAnomalias && dir.puedeSupervisar, isTrue);
     expect(dir.rolTexto, 'Director(a)');
     expect(p(Rol.taller, ['taller']).esAdmin, isFalse);
+    expect(() => Perfil.desdeMapa({'id': 'x', 'nombre': 'X', 'rol': 'rol_futuro'}),
+        throwsA(isA<RolDesconocido>()));
+    expect(Perfil.desdeMapa({'id': 'x', 'nombre': 'X', 'rol': 'mecanico'}).rol, Rol.mecanico);
   });
 
   for (final (ancho, escala) in [(320.0, 1.25), (412.0, 1.0)]) {
