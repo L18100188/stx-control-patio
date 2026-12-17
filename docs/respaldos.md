@@ -17,6 +17,8 @@ El plan gratuito de Supabase no guarda respaldos que se puedan descargar. Por es
    - `RESPALDO_CLAVE` con la contraseña del paso 2.
 4. En la pestaña **Actions**, abre **Respaldo semanal** y toca **Run workflow** para probarlo. Debe terminar en verde.
 
+**Importante:** GitHub solo ejecuta las tareas programadas que están en la rama principal (`main`). Mientras el trabajo siga en la rama `modelo-de-datos`, el respaldo solo corre a mano: en *Run workflow* elige la rama `modelo-de-datos`. Cuando el código pase a `main`, se hace solo cada domingo.
+
 ## Descargar un respaldo
 
 En **Actions → Respaldo semanal**, abre una ejecución en verde. Abajo, en *Artifacts*, descarga el archivo `respaldo_stx_AAAA-MM-DD.tar.gz.enc`. GitHub lo entrega dentro de un .zip.
