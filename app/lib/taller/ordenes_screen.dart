@@ -1,0 +1,1024 @@
+import 'package:flutter/material.dart';
+
+import 'comun.dart';
+import 'datos_taller.dart';
+import 'ot_comun.dart';
+
+/// Permisos de la pantalla de OT (se pasan desde el menú).
+class PermisosOt {
+  final bool administra; // jefe de taller, Alexis, admin, directora
+  final bool autoriza; // admin y directora
+  const PermisosOt({required this.administra, required this.autoriza});
+}
+
+/// Lista de órdenes de trabajo: abiertas, por autorizar y cerradas.
+class OrdenesScreen extends StatefulWidget {
+  final PermisosOt permisos;
+  final bool soloPorAutorizar;
+  const OrdenesScreen({super.key, required this.permisos, this.soloPorAutorizar = false});
+
+  @override
+  State<OrdenesScreen> createState() => _OrdenesScreenState();
+}
+
+class _OrdenesScreenState extends State<OrdenesScreen> {
+  late String _vista = widget.soloPorAutorizar ? 'autorizar' : 'abiertas';
+  late Future<List<Fila>> _lista = _cargar();
+  String _buscar = '';
+
+  Future<List<Fila>> _cargar() => DatosTaller.ordenes(abiertas: _vista != 'cerradas');
+
+  void _recargar() => setState(() {
+        _lista = _cargar();
+      });
+
+  Future<void> _abrir(String id) async {
+    await Navigator.push(context,
+        MaterialPageRoute<void>(builder: (_) => OtDetalleScreen(id: id, permisos: widget.permisos)));
+    if (mounted) _recargar();
+  }
+
+  Future<void> _nueva() async {
+    final id = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const NuevaOtScreen()));
+    if (id != null && mounted) await _abrir(id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Órdenes de trabajo'),
+        actions: [IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh))],
+      ),
+      floatingActionButton: widget.permisos.administra
+          ? FloatingActionButton.extended(onPressed: _nueva, icon: const Icon(Icons.add), label: const Text('Nueva OT'))
+          : null,
+      body: RefreshIndicator(
+        onRefresh: () async {
+          _recargar();
+          await _lista.catchError((_) => <Fila>[]);
+        },
+        child: FutureBuilder<List<Fila>>(
+          future: _lista,
+          builder: (context, snap) {
+            final todas = snap.data;
+            final q = _buscar.trim().toUpperCase();
+            final lista = (todas ?? const <Fila>[])
+                .where((o) =>
+                    (_vista != 'autorizar' || o['estado'] == 'por_autorizar') &&
+                    (q.isEmpty ||
+                        [o['folio_texto'], o['unidad_numero'], o['falla'], o['sistema'], o['proveedor']]
+                            .any((x) => (x ?? '').toString().toUpperCase().contains(q))))
+                .toList();
+            final porAutorizar = (todas ?? const <Fila>[]).where((o) => o['estado'] == 'por_autorizar').length;
+            return Angosto(
+              ancho: 860,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SegmentedButton<String>(
+                      segments: [
+                        const ButtonSegment(value: 'abiertas', label: Text('Abiertas')),
+                        ButtonSegment(
+                            value: 'autorizar',
+                            label: Text(_vista != 'cerradas' && porAutorizar > 0
+                                ? 'Por autorizar ($porAutorizar)'
+                                : 'Por autorizar')),
+                        const ButtonSegment(value: 'cerradas', label: Text('Cerradas')),
+                      ],
+                      selected: {_vista},
+                      onSelectionChanged: (s) {
+                        final antes = _vista;
+                        setState(() => _vista = s.first);
+                        if ((antes == 'cerradas') != (_vista == 'cerradas')) _recargar();
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search), hintText: 'Buscar por folio, unidad, falla o proveedor'),
+                    onChanged: (v) => setState(() => _buscar = v),
+                  ),
+                  const SizedBox(height: 8),
+                  if (todas == null)
+                    SizedBox(height: 240, child: EstadoCarga(snap: snap, reintentar: _recargar))
+                  else if (lista.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                          switch (_vista) {
+                            'autorizar' => 'No hay órdenes esperando autorización.',
+                            'cerradas' => 'No hay órdenes cerradas.',
+                            _ => todas.isEmpty ? 'No hay órdenes abiertas.' : 'Ninguna orden coincide.',
+                          },
+                          textAlign: TextAlign.center),
+                    ),
+                  for (final o in lista) _TarjetaOt(o: o, onTap: () => _abrir('${o['id']}')),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _TarjetaOt extends StatelessWidget {
+  final Fila o;
+  final VoidCallback onTap;
+  const _TarjetaOt({required this.o, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final (texto, color, icono) = estadoOt(o['estado'] as String?);
+    final tema = Theme.of(context);
+    final total = (o['tareas_total'] as num?)?.toInt() ?? 0;
+    final aprobadas = (o['tareas_aprobadas'] as num?)?.toInt() ?? 0;
+    final porRevisar = (o['tareas_por_revisar'] as num?)?.toInt() ?? 0;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text('${o['folio_texto']}', style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+              const SizedBox(width: 8),
+              Expanded(child: Text(unidadTexto(o), overflow: TextOverflow.ellipsis, style: tema.textTheme.titleSmall)),
+              if (o['prioridad'] == 'urgente') const Etiqueta('Urgente', Color(0xFFC62828), icono: Icons.priority_high),
+            ]),
+            const SizedBox(height: 6),
+            Text('${o['falla']}', maxLines: 2, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Etiqueta(texto, color, icono: icono),
+              if (o['externo'] == true) Etiqueta('Externo: ${o['proveedor'] ?? '—'}', const Color(0xFF6D4C41)),
+              if (total > 0) Etiqueta('Tareas $aprobadas/$total', const Color(0xFF455A64), icono: Icons.checklist),
+              if (porRevisar > 0) Etiqueta('$porRevisar por revisar', const Color(0xFF8E24AA)),
+              Text('${o['dias_abierta'] ?? 0} d', style: tema.textTheme.bodySmall),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Alta de una OT por taller.
+class NuevaOtScreen extends StatefulWidget {
+  const NuevaOtScreen({super.key});
+
+  @override
+  State<NuevaOtScreen> createState() => _NuevaOtScreenState();
+}
+
+class _NuevaOtScreenState extends State<NuevaOtScreen> {
+  final _unidades = DatosTaller.unidades();
+  final _km = TextEditingController();
+  final _falla = TextEditingController();
+  Fila? _unidad;
+  String _prioridad = 'normal';
+  String _tipo = 'correctiva';
+  String? _sistema;
+  bool? _puedeRodar;
+  bool _guardando = false;
+
+  @override
+  void dispose() {
+    _km.dispose();
+    _falla.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    if (_unidad == null) return avisar(context, 'Elige la unidad');
+    if (_falla.text.trim().isEmpty) return avisar(context, 'Describe la falla o el trabajo');
+    setState(() => _guardando = true);
+    try {
+      final id = await DatosTaller.crearOt({
+        'unidad_id': _unidad!['id'],
+        'km': num.tryParse(_km.text.replaceAll(',', '').trim()),
+        'prioridad': _prioridad,
+        'tipo': _tipo,
+        'sistema': _sistema,
+        'falla': _falla.text.trim(),
+        'puede_rodar': _puedeRodar,
+      });
+      if (mounted) Navigator.pop(context, id);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _guardando = false);
+        await intentar(context, () => Future.error(e));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Nueva orden de trabajo')),
+      body: FutureBuilder<List<Fila>>(
+        future: _unidades,
+        builder: (context, snap) {
+          if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: () => setState(() {}));
+          final activas = snap.data!.where((u) => u['activa'] == true).toList();
+          return Angosto(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Autocomplete<Fila>(
+                  displayStringForOption: unidadTexto2,
+                  optionsBuilder: (v) {
+                    final q = v.text.trim().toUpperCase();
+                    return activas.where((u) => q.isEmpty || unidadTexto2(u).toUpperCase().contains(q)).take(30);
+                  },
+                  onSelected: (u) => setState(() {
+                    _unidad = u;
+                    if (_km.text.isEmpty && u['km_actual'] != null) _km.text = '${(u['km_actual'] as num).round()}';
+                  }),
+                  fieldViewBuilder: (context, c, foco, enviar) => TextField(
+                    controller: c,
+                    focusNode: foco,
+                    decoration: const InputDecoration(
+                        labelText: 'Unidad *', hintText: 'Número económico', prefixIcon: Icon(Icons.local_shipping)),
+                  ),
+                ),
+                if (activas.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('Primero da de alta las unidades de STX en "Unidades de STX".'),
+                  ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _km,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Kilometraje', suffixText: 'km'),
+                ),
+                const SizedBox(height: 16),
+                const Text('Prioridad'),
+                const SizedBox(height: 6),
+                SegmentedButton<String>(
+                  segments: [for (final e in prioridades.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+                  selected: {_prioridad},
+                  onSelectionChanged: (s) => setState(() => _prioridad = s.first),
+                ),
+                const SizedBox(height: 16),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'correctiva', label: Text('Correctiva')),
+                    ButtonSegment(value: 'preventiva', label: Text('Preventiva')),
+                  ],
+                  selected: {_tipo},
+                  onSelectionChanged: (s) => setState(() => _tipo = s.first),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: _sistema,
+                  decoration: const InputDecoration(labelText: 'Sistema'),
+                  items: [for (final s in sistemas) DropdownMenuItem(value: s, child: Text(s))],
+                  onChanged: (v) => setState(() => _sistema = v),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _falla,
+                  minLines: 2,
+                  maxLines: 5,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(labelText: 'Falla o trabajo a realizar *'),
+                ),
+                const SizedBox(height: 16),
+                const Text('¿La unidad puede rodar?'),
+                const SizedBox(height: 6),
+                SegmentedButton<bool?>(
+                  segments: const [
+                    ButtonSegment(value: true, label: Text('Sí')),
+                    ButtonSegment(value: false, label: Text('No')),
+                    ButtonSegment(value: null, label: Text('No sé')),
+                  ],
+                  selected: {_puedeRodar},
+                  onSelectionChanged: (s) => setState(() => _puedeRodar = s.first),
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: _guardando ? null : _guardar,
+                  icon: const Icon(Icons.save),
+                  label: Text(_guardando ? 'Guardando…' : 'Crear OT'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Unidad de la vista v_unidades_propias (campos tipo/numero).
+String unidadTexto2(Fila u) => '${u['tipo'] == 'caja' ? 'Caja' : 'Tracto'} ${u['numero']}';
+
+/// Detalle de la OT: datos, autorización, tareas e historial.
+class OtDetalleScreen extends StatefulWidget {
+  final String id;
+  final PermisosOt permisos;
+  const OtDetalleScreen({super.key, required this.id, required this.permisos});
+
+  @override
+  State<OtDetalleScreen> createState() => _OtDetalleScreenState();
+}
+
+class _OtDetalleScreenState extends State<OtDetalleScreen> {
+  late Future<(Fila, List<Fila>, List<Fila>)> _datos = _cargar();
+  List<Fila> _mecanicos = const [];
+
+  Future<(Fila, List<Fila>, List<Fila>)> _cargar() async {
+    final r = await Future.wait([
+      DatosTaller.orden(widget.id),
+      DatosTaller.tareasDeOt(widget.id),
+      DatosTaller.historialOt(widget.id),
+      if (widget.permisos.administra && _mecanicos.isEmpty) DatosTaller.mecanicos(),
+    ]);
+    if (r.length > 3) _mecanicos = r[3] as List<Fila>;
+    return (r[0] as Fila, r[1] as List<Fila>, r[2] as List<Fila>);
+  }
+
+  void _recargar() => setState(() {
+        _datos = _cargar();
+      });
+
+  Future<void> _hacer(Future<void> Function() accion, String exito) async {
+    if (await intentar(context, accion, exito: exito)) _recargar();
+  }
+
+  // ----- Acciones de la OT -----
+
+  Future<void> _editar(Fila o) async {
+    final ok = await showDialog<bool>(context: context, builder: (_) => _DialogoDiagnostico(o: o));
+    if (ok == true) _recargar();
+  }
+
+  Future<void> _autorizarTaller(Fila o) async {
+    final aDireccion = o['requiere_direccion'] == true && !widget.permisos.autoriza;
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(aDireccion ? 'Mandar a la directora' : 'Autorizar la OT'),
+        content: Text(aDireccion
+            ? 'Esta OT ${o['externo'] == true ? 'es de taller externo' : 'pasa del monto autorizado por taller'}. '
+                'Se le avisará a la directora para que la autorice.'
+            : 'Costo estimado: \$${miles(o['costo_estimado'] as num?)} MXN. Se podrá empezar a trabajar.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(aDireccion ? 'Mandar' : 'Autorizar')),
+        ],
+      ),
+    );
+    if (si != true || !mounted) return;
+    await _hacer(() => DatosTaller.pedirAutorizacion(widget.id),
+        aDireccion ? 'Se mandó a la directora' : 'OT autorizada');
+  }
+
+  Future<void> _decidir(bool aprobar) async {
+    final motivo = await pedirTexto(context, aprobar ? 'Autorizar OT' : 'Rechazar OT',
+        etiqueta: aprobar ? 'Comentario (opcional)' : 'Motivo del rechazo',
+        obligatorio: !aprobar,
+        boton: aprobar ? 'Autorizar' : 'Rechazar');
+    if (motivo == null || !mounted) return;
+    await _hacer(() => DatosTaller.autorizarOt(widget.id, aprobar, motivo.isEmpty ? null : motivo),
+        aprobar ? 'OT autorizada' : 'OT rechazada');
+  }
+
+  Future<void> _liberar() async {
+    final nota = await pedirTexto(context, 'Liberar unidad', etiqueta: 'Nota (prueba de camino, etc.)', boton: 'Liberar');
+    if (nota == null || !mounted) return;
+    await _hacer(() => DatosTaller.liberarOt(widget.id, nota.isEmpty ? null : nota), 'Unidad liberada');
+  }
+
+  Future<void> _cancelar() async {
+    final motivo = await pedirMotivo(context, 'Cancelar la OT', ayuda: 'Motivo de la cancelación');
+    if (motivo == null || !mounted) return;
+    await _hacer(() => DatosTaller.cancelarOt(widget.id, motivo), 'OT cancelada');
+  }
+
+  // ----- Tareas -----
+
+  Future<void> _nuevaTarea() async {
+    final ok = await showDialog<bool>(
+        context: context, builder: (_) => _DialogoTarea(otId: widget.id, mecanicos: _mecanicos));
+    if (ok == true) _recargar();
+  }
+
+  Future<String?> _elegirMecanico({String? actual}) async {
+    const libre = '__libre__';
+    final r = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('¿Quién la hace?'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, libre),
+            child: const ListTile(
+              leading: Icon(Icons.pan_tool_alt_outlined),
+              title: Text('Dejarla libre'),
+              subtitle: Text('Cualquier mecánico la puede tomar'),
+            ),
+          ),
+          for (final m in _mecanicos)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(d, '${m['id']}'),
+              child: ListTile(
+                leading: const Icon(Icons.handyman_outlined),
+                title: Text('${m['nombre']}'),
+                trailing: m['id'] == actual ? const Icon(Icons.check) : null,
+              ),
+            ),
+        ],
+      ),
+    );
+    return r == null ? null : (r == libre ? '' : r);
+  }
+
+  Future<void> _accionesTarea(Fila t) async {
+    final estado = t['estado'] as String?;
+    final abierta = !const {'aprobada', 'cancelada'}.contains(estado);
+    final accion = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (d) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text('${t['descripcion']}', style: const TextStyle(fontWeight: FontWeight.bold))),
+          if (estado == 'por_revisar') ...[
+            ListTile(
+                leading: const Icon(Icons.check_circle, color: Color(0xFF2E7D32)),
+                title: const Text('Aprobar'),
+                onTap: () => Navigator.pop(d, 'aprobar')),
+            ListTile(
+                leading: const Icon(Icons.undo, color: Color(0xFFC62828)),
+                title: const Text('Regresar para corregir'),
+                onTap: () => Navigator.pop(d, 'regresar')),
+          ],
+          if (abierta && estado != 'por_revisar')
+            ListTile(
+                leading: const Icon(Icons.person_add_alt),
+                title: Text(t['mecanico_id'] == null ? 'Asignar a un mecánico' : 'Reasignar'),
+                onTap: () => Navigator.pop(d, 'asignar')),
+          if (abierta)
+            ListTile(leading: const Icon(Icons.edit), title: const Text('Editar'), onTap: () => Navigator.pop(d, 'editar')),
+          if (abierta)
+            ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Cancelar tarea'),
+                onTap: () => Navigator.pop(d, 'cancelar')),
+        ]),
+      ),
+    );
+    if (!mounted || accion == null) return;
+    final id = '${t['id']}';
+    switch (accion) {
+      case 'aprobar':
+        await _hacer(() => DatosTaller.revisarTarea(id, true), 'Tarea aprobada');
+      case 'regresar':
+        final m = await pedirTexto(context, 'Regresar tarea', etiqueta: '¿Qué hay que corregir?', obligatorio: true,
+            boton: 'Regresar');
+        if (m != null && mounted) await _hacer(() => DatosTaller.revisarTarea(id, false, m), 'Tarea regresada');
+      case 'asignar':
+        final m = await _elegirMecanico(actual: t['mecanico_id'] as String?);
+        if (m != null && mounted) {
+          await _hacer(() => DatosTaller.asignarTarea(id, m.isEmpty ? null : m),
+              m.isEmpty ? 'La tarea quedó libre' : 'Tarea asignada');
+        }
+      case 'editar':
+        final ok = await showDialog<bool>(
+            context: context, builder: (_) => _DialogoTarea(otId: widget.id, mecanicos: _mecanicos, tarea: t));
+        if (ok == true) _recargar();
+      case 'cancelar':
+        await _hacer(() => DatosTaller.cancelarTarea(id), 'Tarea cancelada');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<(Fila, List<Fila>, List<Fila>)>(
+      future: _datos,
+      builder: (context, snap) {
+        final o = snap.data?.$1;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(o == null ? 'Orden de trabajo' : '${o['folio_texto']}'),
+            actions: [
+              IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh)),
+              if (o != null && widget.permisos.administra && otAbierta(o['estado'] as String?))
+                PopupMenuButton<String>(
+                  onSelected: (v) => v == 'cancelar' ? _cancelar() : null,
+                  itemBuilder: (_) => const [PopupMenuItem(value: 'cancelar', child: Text('Cancelar la OT'))],
+                ),
+            ],
+          ),
+          body: o == null
+              ? EstadoCarga(snap: snap, reintentar: _recargar)
+              : RefreshIndicator(
+                  onRefresh: () async {
+                    _recargar();
+                    await _datos.catchError((_) => (o, <Fila>[], <Fila>[]));
+                  },
+                  child: _cuerpo(o, snap.data!.$2, snap.data!.$3),
+                ),
+        );
+      },
+    );
+  }
+
+  Widget _cuerpo(Fila o, List<Fila> tareas, List<Fila> historial) {
+    final tema = Theme.of(context);
+    final estado = o['estado'] as String?;
+    final (texto, color, icono) = estadoOt(estado);
+    final abierta = otAbierta(estado);
+    final adm = widget.permisos.administra;
+    final pendientes = tareas.where((t) => !const {'aprobada', 'cancelada'}.contains(t['estado'])).length;
+
+    final acciones = <Widget>[
+      if (adm && (estado == 'solicitud' || estado == 'diagnostico'))
+        FilledButton.icon(
+          onPressed: () => _autorizarTaller(o),
+          icon: const Icon(Icons.verified_outlined),
+          label: Text(o['requiere_direccion'] == true && !widget.permisos.autoriza
+              ? 'Mandar a la directora'
+              : 'Autorizar'),
+        ),
+      if (widget.permisos.autoriza && estado == 'por_autorizar') ...[
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32)),
+          onPressed: () => _decidir(true),
+          icon: const Icon(Icons.check),
+          label: const Text('Autorizar'),
+        ),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFC62828)),
+          onPressed: () => _decidir(false),
+          icon: const Icon(Icons.close),
+          label: const Text('Rechazar'),
+        ),
+      ],
+      if (adm && (estado == 'autorizada' || estado == 'en_reparacion'))
+        OutlinedButton.icon(
+          onPressed: () => _hacer(() => DatosTaller.cambiarEstadoOt(widget.id, 'espera_refaccion'), 'En espera de refacción'),
+          icon: const Icon(Icons.inventory_2_outlined),
+          label: const Text('Espera de refacción'),
+        ),
+      if (adm && estado == 'espera_refaccion')
+        OutlinedButton.icon(
+          onPressed: () => _hacer(() => DatosTaller.cambiarEstadoOt(widget.id, 'en_reparacion'), 'Reparación reanudada'),
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('Llegó la refacción'),
+        ),
+      if (adm && pendientes == 0 && const {'autorizada', 'en_reparacion', 'espera_refaccion'}.contains(estado))
+        OutlinedButton.icon(
+          onPressed: () => _hacer(() => DatosTaller.cambiarEstadoOt(widget.id, 'terminada'), 'OT terminada'),
+          icon: const Icon(Icons.task_alt),
+          label: const Text('Marcar terminada'),
+        ),
+      if (adm && estado == 'terminada')
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32)),
+          onPressed: _liberar,
+          icon: const Icon(Icons.check_circle),
+          label: const Text('Liberar unidad'),
+        ),
+    ];
+
+    String? dinero(String k) => o[k] == null ? null : '\$${miles(o[k] as num?)}';
+
+    return Angosto(
+      ancho: 860,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(unidadTexto(o), style: tema.textTheme.titleLarge)),
+                  Etiqueta(texto, color, icono: icono),
+                ]),
+                const SizedBox(height: 4),
+                Text([
+                  if (o['marca'] != null) '${o['marca']} ${o['modelo'] ?? ''}'.trim(),
+                  if (o['km'] != null) '${miles(o['km'] as num?)} km',
+                  prioridades[o['prioridad']] ?? '',
+                  o['tipo'] == 'preventiva' ? 'Preventiva' : 'Correctiva',
+                  if (o['sistema'] != null) '${o['sistema']}',
+                ].join(' · ')),
+                const Divider(height: 20),
+                Text('Falla', style: tema.textTheme.labelLarge),
+                Text('${o['falla']}'),
+                if (o['puede_rodar'] == false) ...[
+                  const SizedBox(height: 6),
+                  const Etiqueta('No puede rodar', Color(0xFFC62828), icono: Icons.warning_amber),
+                ],
+                if (o['motivo'] != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Motivo: ${o['motivo']}', style: TextStyle(color: color)),
+                ],
+                const SizedBox(height: 8),
+                Text(
+                    'Abierta hace ${o['dias_abierta'] ?? 0} días · por ${o['creado_por_nombre'] ?? '—'}'
+                    '${o['autorizada_por_nombre'] != null ? ' · autorizó ${o['autorizada_por_nombre']}' : ''}',
+                    style: tema.textTheme.bodySmall),
+              ]),
+            ),
+          ),
+          if (acciones.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Wrap(spacing: 8, runSpacing: 8, children: acciones),
+            ),
+          if (estado == 'por_autorizar' && !widget.permisos.autoriza)
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.hourglass_top, color: Color(0xFF8E24AA)),
+                title: Text('Esperando a la directora'),
+                subtitle: Text('Mientras tanto no se pueden iniciar tareas.'),
+              ),
+            ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text('Diagnóstico y costos', style: tema.textTheme.titleMedium)),
+                  if (adm && abierta)
+                    TextButton.icon(onPressed: () => _editar(o), icon: const Icon(Icons.edit), label: const Text('Editar')),
+                ]),
+                const SizedBox(height: 4),
+                _Dato('Diagnóstico', o['diagnostico'] as String?),
+                _Dato('Taller', o['externo'] == true ? 'Externo: ${o['proveedor'] ?? '—'}' : 'Interno'),
+                _Dato('Costo estimado', dinero('costo_estimado')),
+                _Dato('Costo final', dinero('costo_final')),
+                _Dato('Autorizado hasta', dinero('monto_autorizado')),
+                _Dato('Trabajo realizado', o['trabajo_realizado'] as String?),
+              ]),
+            ),
+          ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Tareas', style: tema.textTheme.titleMedium)),
+                  if (adm && abierta && estado != 'terminada')
+                    TextButton.icon(onPressed: _nuevaTarea, icon: const Icon(Icons.add), label: const Text('Agregar')),
+                ]),
+                if (tareas.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text('Sin tareas. Agrega las tareas y asígnalas a un mecánico o déjalas libres.'),
+                  ),
+                for (final t in tareas) _FilaTarea(t: t, onTap: adm ? () => _accionesTarea(t) : null),
+              ]),
+            ),
+          ),
+          Card(
+            child: ExpansionTile(
+              title: const Text('Historial'),
+              children: [
+                for (final h in historial)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(estadoOt(h['estado'] as String?).$3, color: estadoOt(h['estado'] as String?).$2),
+                    title: Text(estadoOt(h['estado'] as String?).$1 + (h['nota'] != null ? ' — ${h['nota']}' : '')),
+                    subtitle: Text('${fechaHora(h['en'] as String?)} · ${h['usuario'] ?? 'Sistema'}'),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String fechaHora(String? iso) {
+  final d = DateTime.tryParse(iso ?? '')?.toLocal();
+  if (d == null) return '—';
+  return '${fechaCorta(iso)} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
+class _Dato extends StatelessWidget {
+  final String etiqueta;
+  final String? valor;
+  const _Dato(this.etiqueta, this.valor);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 130, child: Text(etiqueta, style: Theme.of(context).textTheme.bodySmall)),
+          Expanded(child: Text(valor == null || valor!.isEmpty ? '—' : valor!)),
+        ]),
+      );
+}
+
+class _FilaTarea extends StatelessWidget {
+  final Fila t;
+  final VoidCallback? onTap;
+  const _FilaTarea({required this.t, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final (texto, color, icono) = estadoTarea(t['estado'] as String?);
+    final corriendo = t['estado'] == 'en_curso';
+    final est = (t['minutos_estimados'] as num?)?.toInt();
+    return ListTile(
+      onTap: onTap,
+      leading: Icon(icono, color: color),
+      title: Text('${t['descripcion']}',
+          style: TextStyle(decoration: t['estado'] == 'cancelada' ? TextDecoration.lineThrough : null)),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('$texto · ${t['mecanico'] ?? 'Sin mecánico'}'),
+        Row(children: [
+          const Icon(Icons.timer_outlined, size: 14),
+          const SizedBox(width: 4),
+          Cronometro(minutosBase: (t['minutos_trabajados'] as num?) ?? 0, corriendo: corriendo),
+          if (est != null) Text(' de ${duracion(est)} estimados'),
+        ]),
+        if (t['motivo_pausa'] != null && t['estado'] == 'en_pausa') Text('Pausa: ${t['motivo_pausa']}'),
+        if (t['nota_mecanico'] != null) Text('Nota: ${t['nota_mecanico']}'),
+        if (t['motivo_regreso'] != null && t['estado'] != 'aprobada')
+          Text('Regresada: ${t['motivo_regreso']}', style: const TextStyle(color: Color(0xFFC62828))),
+      ]),
+      trailing: onTap == null ? null : const Icon(Icons.more_vert),
+    );
+  }
+}
+
+/// Diagnóstico, taller externo y costos.
+class _DialogoDiagnostico extends StatefulWidget {
+  final Fila o;
+  const _DialogoDiagnostico({required this.o});
+
+  @override
+  State<_DialogoDiagnostico> createState() => _DialogoDiagnosticoState();
+}
+
+class _DialogoDiagnosticoState extends State<_DialogoDiagnostico> {
+  late final _diag = TextEditingController(text: widget.o['diagnostico'] as String?);
+  late final _trabajo = TextEditingController(text: widget.o['trabajo_realizado'] as String?);
+  late final _estimado = TextEditingController(text: _num(widget.o['costo_estimado']));
+  late final _final = TextEditingController(text: _num(widget.o['costo_final']));
+  late final _falla = TextEditingController(text: widget.o['falla'] as String?);
+  late bool _externo = widget.o['externo'] == true;
+  late String? _proveedor = widget.o['proveedor_id'] as String?;
+  late String _prioridad = '${widget.o['prioridad'] ?? 'normal'}';
+  late String? _sistema = widget.o['sistema'] as String?;
+  final _proveedores = DatosTaller.proveedores();
+  bool _guardando = false;
+
+  static String _num(Object? x) => x == null ? '' : '${(x as num).round()}';
+
+  @override
+  void dispose() {
+    for (final c in [_diag, _trabajo, _estimado, _final, _falla]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  num? _leer(TextEditingController c) => num.tryParse(c.text.replaceAll(',', '').replaceAll('\$', '').trim());
+
+  Future<void> _guardar() async {
+    if (_externo && _proveedor == null) return avisar(context, 'Elige el proveedor del taller externo');
+    setState(() => _guardando = true);
+    String? nuevo;
+    final ok = await intentar(context, () async {
+      nuevo = await DatosTaller.editarOt({
+        'id': widget.o['id'],
+        'falla': _falla.text.trim(),
+        'prioridad': _prioridad,
+        'sistema': _sistema,
+        'diagnostico': _diag.text.trim(),
+        'trabajo_realizado': _trabajo.text.trim(),
+        'externo': _externo,
+        'proveedor_id': _externo ? _proveedor : null,
+        'costo_estimado': _leer(_estimado),
+        'costo_final': _leer(_final),
+      });
+    });
+    if (!mounted) return;
+    if (ok) {
+      if (nuevo == 'por_autorizar' && widget.o['estado'] != 'por_autorizar') {
+        avisar(context, 'El costo pasó de lo autorizado: se mandó a la directora');
+      }
+      Navigator.pop(context, true);
+    } else {
+      setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Diagnóstico y costos'),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: _falla,
+              minLines: 1,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Falla'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: prioridades.containsKey(_prioridad) ? _prioridad : 'normal',
+              decoration: const InputDecoration(labelText: 'Prioridad'),
+              items: [for (final e in prioridades.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+              onChanged: (v) => setState(() => _prioridad = v ?? 'normal'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: sistemas.contains(_sistema) ? _sistema : null,
+              decoration: const InputDecoration(labelText: 'Sistema'),
+              items: [for (final s in sistemas) DropdownMenuItem(value: s, child: Text(s))],
+              onChanged: (v) => setState(() => _sistema = v),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _diag,
+              minLines: 2,
+              maxLines: 5,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Diagnóstico'),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Taller externo'),
+              subtitle: const Text('Siempre lo autoriza la directora'),
+              value: _externo,
+              onChanged: (v) => setState(() => _externo = v),
+            ),
+            if (_externo)
+              FutureBuilder<List<Fila>>(
+                future: _proveedores,
+                builder: (context, snap) {
+                  final lista = (snap.data ?? const <Fila>[]).where((p) => p['activo'] == true).toList();
+                  return DropdownButtonFormField<String>(
+                    initialValue: lista.any((p) => p['id'] == _proveedor) ? _proveedor : null,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                        labelText: 'Proveedor *',
+                        helperText: lista.isEmpty && snap.hasData ? 'Da de alta el taller en Proveedores' : null),
+                    items: [
+                      for (final p in lista)
+                        DropdownMenuItem(value: '${p['id']}', child: Text('${p['nombre']}', overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => setState(() => _proveedor = v),
+                  );
+                },
+              ),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _estimado,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Costo estimado', prefixText: '\$ ', suffixText: 'MXN'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _final,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Costo final', prefixText: '\$ ', suffixText: 'MXN'),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _trabajo,
+              minLines: 2,
+              maxLines: 5,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Trabajo realizado'),
+            ),
+          ]),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(onPressed: _guardando ? null : _guardar, child: Text(_guardando ? 'Guardando…' : 'Guardar')),
+      ],
+    );
+  }
+}
+
+/// Nueva tarea o edición.
+class _DialogoTarea extends StatefulWidget {
+  final String otId;
+  final List<Fila> mecanicos;
+  final Fila? tarea;
+  const _DialogoTarea({required this.otId, required this.mecanicos, this.tarea});
+
+  @override
+  State<_DialogoTarea> createState() => _DialogoTareaState();
+}
+
+class _DialogoTareaState extends State<_DialogoTarea> {
+  late final _desc = TextEditingController(text: widget.tarea?['descripcion'] as String?);
+  late final _min = TextEditingController(
+      text: widget.tarea?['minutos_estimados'] == null ? '' : '${widget.tarea!['minutos_estimados']}');
+  String? _mecanico; // null = libre
+  bool _guardando = false;
+
+  @override
+  void dispose() {
+    _desc.dispose();
+    _min.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    if (_desc.text.trim().isEmpty) return avisar(context, 'Describe la tarea');
+    final min = int.tryParse(_min.text.trim());
+    setState(() => _guardando = true);
+    final ok = await intentar(context, () async {
+      if (widget.tarea == null) {
+        await DatosTaller.agregarTarea({
+          'ot_id': widget.otId,
+          'descripcion': _desc.text.trim(),
+          'mecanico_id': _mecanico,
+          'minutos_estimados': min,
+        });
+      } else {
+        await DatosTaller.editarTarea({'id': widget.tarea!['id'], 'descripcion': _desc.text.trim(), 'minutos_estimados': min});
+      }
+    });
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context, true);
+    } else {
+      setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nueva = widget.tarea == null;
+    return AlertDialog(
+      title: Text(nueva ? 'Nueva tarea' : 'Editar tarea'),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: _desc,
+              autofocus: true,
+              minLines: 1,
+              maxLines: 3,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Tarea *', hintText: 'Ej. Cambiar balatas traseras'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _min,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Tiempo estimado (opcional)', suffixText: 'min'),
+            ),
+            if (nueva) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                initialValue: _mecanico,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: '¿Quién la hace?'),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('Libre: la toma cualquier mecánico')),
+                  for (final m in widget.mecanicos) DropdownMenuItem<String?>(value: '${m['id']}', child: Text('${m['nombre']}')),
+                ],
+                onChanged: (v) => setState(() => _mecanico = v),
+              ),
+              if (widget.mecanicos.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text('Aún no hay mecánicos. Dalos de alta en "Mecánicos".'),
+                ),
+            ],
+          ]),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(onPressed: _guardando ? null : _guardar, child: Text(_guardando ? 'Guardando…' : 'Guardar')),
+      ],
+    );
+  }
+}

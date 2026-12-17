@@ -119,7 +119,11 @@ class _HomeScreenState extends State<HomeScreen> {
     Push.abrir.value = null;
     final pantalla = datos['pantalla'];
     final mov = datos['movimiento_id'] as String?;
-    if ((pantalla == 'pendientes' || pantalla == 'incidencias') && perfil.puedeSupervisar) {
+    if (pantalla == 'tareas' && perfil.rol == Rol.mecanico) {
+      _abrirTaller(() => taller.MisTareasScreen());
+    } else if (pantalla == 'ot' && datos['ot_id'] != null && perfil.tieneTaller) {
+      _abrirTaller(() => taller.OtDetalleScreen(id: '${datos['ot_id']}', permisos: _permisosOt));
+    } else if ((pantalla == 'pendientes' || pantalla == 'incidencias') && perfil.puedeSupervisar) {
       if (_secciones.contains(Seccion.caseta)) _cambiarSeccion(Seccion.caseta);
       _abrir(PendientesScreen(perfil: perfil, pestana: pantalla == 'incidencias' ? 1 : 0));
     } else if (pantalla == 'pase' && mov != null && !_paseAbierto) {
@@ -270,7 +274,24 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
   ];
 
+  // Sin tipo: las clases del módulo diferido no se pueden nombrar aquí. Solo se
+  // usa dentro de _abrirTaller, cuando el módulo ya está cargado.
+  dynamic get _permisosOt =>
+      taller.PermisosOt(administra: perfil.administraTaller, autoriza: perfil.esAdmin);
+
   List<_Opcion> get _opcionesTaller => [
+    if (perfil.rol == Rol.mecanico)
+      _Opcion('Mis tareas', Icons.handyman, 'Mi cola y tareas libres', const Color(0xFFEF6C00),
+          () => _abrirTaller(() => taller.MisTareasScreen())),
+    if (perfil.tieneTaller)
+      _Opcion('Órdenes de trabajo', Icons.assignment_outlined, 'OT, autorización y tareas', const Color(0xFFEF6C00),
+          () => _abrirTaller(() => taller.OrdenesScreen(permisos: _permisosOt))),
+    if (perfil.esAdmin)
+      _Opcion('Por autorizar', Icons.verified_outlined, 'OT que esperan tu autorización', const Color(0xFF8E24AA),
+          () => _abrirTaller(() => taller.OrdenesScreen(permisos: _permisosOt, soloPorAutorizar: true))),
+    if (perfil.administraTaller)
+      _Opcion('Tablero de taller', Icons.dashboard_outlined, 'Quién trabaja en qué', const Color(0xFF00897B),
+          () => _abrirTaller(() => taller.TableroTallerScreen(permisos: _permisosOt))),
     if (perfil.tieneTaller) ...[
       _Opcion('Unidades de STX', Icons.local_shipping_outlined, 'Expediente y documentos', const Color(0xFF1565C0),
           () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller))),

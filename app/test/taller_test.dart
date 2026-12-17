@@ -142,4 +142,43 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('Avisos de caseta en mi teléfono'), findsNothing);
   });
+
+  testWidgets('Mecánico: Mis tareas primero en su menú, sin desbordes', (tester) async {
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const mec = Perfil(id: 'm', nombre: 'Mecánico', rol: Rol.mecanico, puedeAutorizar: false, activo: true,
+        modulos: ['taller']);
+    await tester.pumpWidget(_app(320, 1.25, const HomeScreen(perfil: mec)));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Mis tareas'), findsOneWidget);
+    expect(find.text('Tablero de taller'), findsNothing);
+    expect(find.text('Por autorizar'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Jefe de taller: órdenes y tablero; directora: por autorizar', (tester) async {
+    tester.view.physicalSize = const Size(412, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const jefe = Perfil(id: 'j', nombre: 'Jefe', rol: Rol.taller, puedeAutorizar: false, activo: true,
+        modulos: ['taller']);
+    await tester.pumpWidget(_app(412, 1.0, const HomeScreen(perfil: jefe)));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Órdenes de trabajo'), findsOneWidget);
+    expect(find.text('Tablero de taller'), findsOneWidget);
+    expect(find.text('Por autorizar'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    const dir = Perfil(id: 'd', nombre: 'Directora', rol: Rol.direccion, puedeAutorizar: false, activo: true,
+        modulos: ['taller']);
+    await tester.pumpWidget(_app(412, 1.0, const HomeScreen(perfil: dir)));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Taller')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Por autorizar'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

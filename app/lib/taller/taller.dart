@@ -4,5 +4,7 @@ library;
 
 export 'ajustes_taller_screen.dart';
 export 'operadores_screen.dart';
+export 'ordenes_screen.dart';
+export 'tareas_screen.dart';
 export 'proveedores_screen.dart';
 export 'unidades_screen.dart';

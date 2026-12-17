@@ -67,6 +67,64 @@ class DatosTaller {
 
   static Future<void> guardarAjustes(Fila p) => _db.rpc('guardar_ajustes_taller', params: {'p': p});
 
+  // Órdenes de trabajo
+  static const _cerradas = '(liberada,rechazada,cancelada)';
+
+  static Future<List<Fila>> ordenes({required bool abiertas}) async {
+    final q = _db.from('v_ordenes_trabajo').select();
+    final f = abiertas ? q.not('estado', 'in', _cerradas) : q.filter('estado', 'in', _cerradas);
+    return _lista(await f.order('folio', ascending: false).limit(abiertas ? 500 : 200));
+  }
+
+  static Future<Fila> orden(String id) async =>
+      Map<String, dynamic>.from(await _db.from('v_ordenes_trabajo').select().eq('id', id).single());
+
+  static Future<List<Fila>> historialOt(String otId) async =>
+      _lista(await _db.from('v_ot_historial').select().eq('ot_id', otId).order('en', ascending: false));
+
+  static Future<String> crearOt(Fila p) async => await _db.rpc('crear_ot', params: {'p': p}) as String;
+  static Future<String> editarOt(Fila p) async => await _db.rpc('editar_ot', params: {'p': p}) as String;
+  static Future<String> pedirAutorizacion(String id) async =>
+      await _db.rpc('pedir_autorizacion_ot', params: {'p_id': id}) as String;
+  static Future<String> autorizarOt(String id, bool aprobar, String? motivo) async =>
+      await _db.rpc('autorizar_ot', params: {'p_id': id, 'p_aprobar': aprobar, 'p_motivo': motivo}) as String;
+  static Future<void> cambiarEstadoOt(String id, String estado, [String? nota]) =>
+      _db.rpc('cambiar_estado_ot', params: {'p_id': id, 'p_estado': estado, 'p_nota': nota});
+  static Future<void> liberarOt(String id, [String? nota]) =>
+      _db.rpc('liberar_ot', params: {'p_id': id, 'p_nota': nota});
+  static Future<void> cancelarOt(String id, String motivo) =>
+      _db.rpc('cancelar_ot', params: {'p_id': id, 'p_motivo': motivo});
+
+  // Tareas
+  static const _tareasAbiertas = '(libre,asignada,en_curso,en_pausa,por_revisar)';
+
+  static Future<List<Fila>> tareasDeOt(String otId) async =>
+      _lista(await _db.from('v_tareas').select().eq('ot_id', otId).order('creada_en'));
+
+  /// Todas las tareas sin cerrar (tablero de taller y pantalla del mecánico).
+  static Future<List<Fila>> tareasAbiertas() async =>
+      _lista(await _db.from('v_tareas').select().filter('estado', 'in', _tareasAbiertas));
+
+  static Future<List<Fila>> mecanicos() async => _lista(await _db.from('v_mecanicos').select().order('nombre'));
+
+  static Future<String> agregarTarea(Fila p) async => await _db.rpc('agregar_tarea', params: {'p': p}) as String;
+  static Future<void> editarTarea(Fila p) => _db.rpc('editar_tarea', params: {'p': p});
+  static Future<void> asignarTarea(String id, String? mecanico) =>
+      _db.rpc('asignar_tarea', params: {'p_id': id, 'p_mecanico': mecanico});
+  static Future<void> cancelarTarea(String id) => _db.rpc('cancelar_tarea', params: {'p_id': id});
+  static Future<void> revisarTarea(String id, bool aprobar, [String? motivo]) =>
+      _db.rpc('revisar_tarea', params: {'p_id': id, 'p_aprobar': aprobar, 'p_motivo': motivo});
+  static Future<void> ordenarCola(String mecanico, List<String> tareas) =>
+      _db.rpc('ordenar_cola', params: {'p_mecanico': mecanico, 'p_tareas': tareas});
+  static Future<void> tomarTarea(String id) => _db.rpc('tomar_tarea', params: {'p_id': id});
+  static Future<void> iniciarTarea(String id) => _db.rpc('iniciar_tarea', params: {'p_id': id});
+  static Future<void> pausarTarea(String id, String motivo) =>
+      _db.rpc('pausar_tarea', params: {'p_id': id, 'p_motivo': motivo});
+  static Future<void> terminarTarea(String id, String? nota) =>
+      _db.rpc('terminar_tarea', params: {'p_id': id, 'p_nota': nota});
+
+  static String get miId => _db.auth.currentUser?.id ?? '';
+
   static Future<List<Fila>> empresas() async =>
       _lista(await _db.from('empresas').select('id, nombre').eq('activo', true).order('nombre'));
 }
