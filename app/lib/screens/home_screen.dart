@@ -65,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
             .contains(perfil.rol))
           Seccion.caseta,
         if (perfil.tieneTaller) Seccion.taller,
-        if (perfil.rol == Rol.admin) Seccion.admin,
+        if (perfil.esAdmin) Seccion.admin,
       ];
 
   Seccion get _actual {
@@ -288,13 +288,13 @@ class _HomeScreenState extends State<HomeScreen> {
   ];
 
   List<_Opcion> get _opcionesAdmin => [
-    if (perfil.rol == Rol.admin)
+    if (perfil.esAdmin)
       _Opcion('Ajustes de taller', Icons.tune, 'Monto de autorización y avisos', const Color(0xFF37474F),
           () => _abrirTaller(() => taller.AjustesTallerScreen())),
-    if (perfil.rol == Rol.admin)
+    if (perfil.esAdmin)
       _Opcion('Correos y avisos', Icons.schedule_send_outlined, 'Inventario, recordatorios y destinatarios', const Color(0xFF6A1B9A),
           () => _abrir(const InventarioCorreoScreen())),
-    if (perfil.rol == Rol.admin)
+    if (perfil.esAdmin)
       _Opcion(
         'Usuarios',
         Icons.manage_accounts_outlined,

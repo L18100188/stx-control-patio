@@ -194,7 +194,7 @@ class _AccesosScreenState extends State<AccesosScreen> {
         actions: [IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar)],
       ),
       floatingActionButton: esEmpleado
-          ? (widget.perfil.rol == Rol.admin
+          ? (widget.perfil.esAdmin
               ? FloatingActionButton.extended(
                   onPressed: _agregarEmpleado, icon: const Icon(Icons.person_add), label: const Text('Empleado'))
               : null)
@@ -289,7 +289,7 @@ class _AccesosScreenState extends State<AccesosScreen> {
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
-                    child: Text(widget.perfil.rol == Rol.admin
+                    child: Text(widget.perfil.esAdmin
                         ? 'No hay empleados. Agrégalos con el botón "Empleado".'
                         : 'No hay empleados registrados. Pide al administrador que los agregue.',
                         textAlign: TextAlign.center),

@@ -6,7 +6,7 @@ Diseño completo (Fases 0 y 1): documento "Taller STX: diseño de la Fase 0 y 1"
 
 | Qué | Dónde | Quién |
 |---|---|---|
-| Roles nuevos: taller (jefe y asistente), dirección, gerencia, mecánico | Usuarios | Admin |
+| Roles nuevos: taller (jefe y asistente), director(a) (mismos permisos que admin), mecánico | Usuarios | Admin |
 | Usuarios de mecánicos | Menú → Mecánicos | Taller |
 | Unidades de STX: alta una por una, expediente y documentos con vencimiento | Menú → Unidades de STX | Taller y admin (los demás con el módulo solo consultan) |
 | Operadores de STX: alta, edición, baja y reactivación | Menú → Operadores | Taller y admin |
@@ -25,7 +25,7 @@ Reglas:
 
 ## Instalar la Fase 0 en Supabase
 
-1. **SQL Editor:** ejecuta, en orden, `supabase/migrations/20261218000021_roles_taller.sql` y luego `20261218000022_taller_base.sql` (cada uno por separado).
+1. **SQL Editor:** ejecuta, en orden, `supabase/migrations/20261218000021_roles_taller.sql` , luego `20261218000022_taller_base.sql` y luego `20261219000023_director_admin.sql` (cada uno por separado).
 2. **Edge Functions → admin-usuarios:** pega el código nuevo de `supabase/functions/admin-usuarios/index.ts` y despliega.
 3. Genera el APK y la web nuevos (versión 1.8.0).
 4. En la app, como admin: *Ajustes de taller* → elige la **línea de STX**.

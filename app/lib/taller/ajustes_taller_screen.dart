@@ -22,7 +22,7 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
   static const _campos = [
     ('monto_autorizacion', 'Monto que requiere autorización de la directora (MXN)',
         'Arriba de este costo estimado, la OT la autoriza dirección.'),
-    ('dias_aviso_gerencia', 'Días de OT abierta para avisar a gerencia', null),
+    ('dias_aviso_gerencia', 'Días de OT abierta para avisar a dirección y taller', null),
     ('dias_aviso_documentos', 'Días de anticipación para documentos y licencias por vencer', null),
     ('rendimiento_minimo', 'Rendimiento mínimo aceptable de diésel (km/L)', 'Se usará en la Fase 2.'),
     ('folio_ot_inicial', 'Primer folio de órdenes de trabajo', 'OT-000001 si es 1.'),

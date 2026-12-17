@@ -1010,9 +1010,19 @@ select pruebas.ok(tengo_modulo('taller') and not administro_taller() and (select
   'TALLER-28 Mecánico ve taller pero no administra');
 select pruebas.falla($q$ select guardar_unidad('{"tipo":"caja","numero":"X1"}') $q$, 'No tienes permiso', 'TALLER-29 Mecánico no da de alta unidades');
 
--- Dirección: reportes de caseta y taller
+-- Director(a): mismos permisos que el admin
 select pruebas.como('00000000-0000-0000-0000-0000000000a4');
-select pruebas.ok(puedo_ver_reportes() and tengo_modulo('taller') and not administro_taller(), 'TALLER-30 Dirección ve reportes y taller');
+select pruebas.ok(mi_rol() = 'admin' and puedo_ver_reportes() and tengo_modulo('taller') and administro_taller()
+                  and puedo_autorizar() and puedo_supervisar(), 'TALLER-30 Director(a) tiene permisos de admin');
+select pruebas.ok((guardar_ajustes_taller('{"dias_aviso_gerencia": 30}')->>'dias_aviso_gerencia')::numeric = 30,
+  'TALLER-38 Director(a) cambia ajustes de taller');
+select pruebas.falla($q$ update perfiles set rol = 'consulta' where id = '00000000-0000-0000-0000-0000000000a4' $q$,
+  'propio rol', 'TALLER-39 Director(a) no se quita su propio rol');
+do $$ declare n int; begin
+  update perfiles set nombre = nombre where id = '00000000-0000-0000-0000-0000000000a3';
+  get diagnostics n = row_count;
+  perform pruebas.ok(n = 1, 'TALLER-40 Director(a) edita usuarios como el admin');
+end $$;
 
 -- Caseta no ve taller
 select pruebas.como('00000000-0000-0000-0000-00000000000c');

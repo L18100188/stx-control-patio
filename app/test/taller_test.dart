@@ -28,6 +28,10 @@ void main() {
     expect(p(Rol.despachador, ['taller']).tieneTaller, isTrue);
     expect(p(Rol.admin).administraTaller, isTrue);
     expect(p(Rol.mecanico, ['taller']).puedeOperar, isFalse);
+    final dir = p(Rol.direccion, ['taller']);
+    expect(dir.esAdmin && dir.administraTaller && dir.autorizaAnomalias && dir.puedeSupervisar, isTrue);
+    expect(dir.rolTexto, 'Director(a)');
+    expect(p(Rol.taller, ['taller']).esAdmin, isFalse);
   });
 
   for (final (ancho, escala) in [(320.0, 1.25), (412.0, 1.0)]) {

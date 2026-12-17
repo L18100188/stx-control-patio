@@ -6,12 +6,11 @@
 | **Guardia** | `caseta` | Entrada y salida de unidad, Personal, Visitantes, Vehículo particular, Patio | Registrar entradas y salidas; consultar el patio; enviar a taller |
 | **Despachador** | `despachador` | Patio, Pendientes, Tablero, Reportes | Consultar; mandar a taller; retener o liberar unidades; resolver conflictos; autorizar o rechazar anomalías **solo si** `puede_autorizar = true`. No registra entradas ni salidas |
 | **Taller** (jefe de taller y su asistente) | `taller` | Patio, Unidades de STX, Operadores, Proveedores, Mecánicos | Dar de alta y de baja unidades, documentos, operadores, proveedores y usuarios de mecánicos. Jefe y asistente tienen exactamente los mismos permisos |
-| **Dirección** | `direccion` | Patio, Tablero, Reportes, módulo de taller (consulta) | Consulta; en la Fase 1 autoriza las OT arriba del monto y todo taller externo |
-| **Gerencia** | `gerencia` | Patio, Tablero, Reportes, módulo de taller (consulta) | Solo consulta |
+| **Director(a)** | `direccion` | Todo, igual que el administrador | Los mismos permisos que el administrador. Además, en la Fase 1 autoriza las OT arriba del monto y todo taller externo |
 | **Mecánico** | `mecanico` | Patio, módulo de taller (consulta) | Consulta; en la Fase 1 trabaja sus OT asignadas |
 | **Consulta** | `consulta` | Patio, Tablero, Reportes | Solo consulta |
 
-**Módulos.** Además del rol, un usuario puede tener el módulo de **taller** aunque sea guardia, despachador o consulta. El administrador lo activa en *Usuarios → (usuario) → También ve el módulo de taller*. Los roles de taller, dirección, gerencia y mecánico ya lo traen.
+**Módulos.** Además del rol, un usuario puede tener el módulo de **taller** aunque sea guardia, despachador o consulta. El administrador lo activa en *Usuarios → (usuario) → También ve el módulo de taller*. Los roles de taller, director(a) y mecánico ya lo traen.
 
 **Mecánicos.** El personal de taller los da de alta desde *Mecánicos* en su menú. Solo puede crear, cambiar contraseña y desactivar mecánicos; no ve ni toca a otros usuarios.
 
@@ -22,6 +21,8 @@ El **administrador** entra a **Usuarios** en el menú:
 - **Nuevo usuario:** nombre, **usuario** (por ejemplo `guardia1`, sin correo), contraseña y rol.
 - Al tocar un usuario: **cambiar contraseña**, cambiar de rol, dar o quitar el permiso de **autorizar anomalías**, y **desactivar o reactivar**.
 - Los **administradores** no aparecen editables: solo se crean y cambian desde Supabase.
+- El rol **Director(a)** sí se crea desde la app (el admin o la directora). Tiene los mismos permisos que el administrador.
+- **Gerencia** ya no se ofrece al crear usuarios. Si alguien ya lo tenía, se le puede cambiar el rol.
 
 El guardia inicia sesión escribiendo solo su **usuario** (`guardia1`) y su contraseña.
 

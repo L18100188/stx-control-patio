@@ -27,19 +27,21 @@ class Perfil {
       );
 
   /// Registrar entradas y salidas: administrador y guardia.
-  bool get puedeOperar => rol == Rol.admin || rol == Rol.caseta;
-  bool get puedeSupervisar => rol == Rol.admin || rol == Rol.despachador;
+  /// Admin y director(a): la directora tiene los mismos permisos que el admin.
+  bool get esAdmin => rol == Rol.admin || rol == Rol.direccion;
+  bool get puedeOperar => esAdmin || rol == Rol.caseta;
+  bool get puedeSupervisar => esAdmin || rol == Rol.despachador;
   bool get puedeVerReportes =>
       const {Rol.admin, Rol.despachador, Rol.consulta, Rol.direccion, Rol.gerencia}.contains(rol);
-  bool tieneModulo(String m) => rol == Rol.admin || modulos.contains(m);
+  bool tieneModulo(String m) => esAdmin || modulos.contains(m);
 
   /// Ve el módulo de taller (expedientes, proveedores…).
   bool get tieneTaller => tieneModulo('taller');
 
   /// Da de alta unidades, operadores, proveedores y mecánicos: admin,
   /// jefe de taller y su asistente (mismos permisos).
-  bool get administraTaller => (rol == Rol.admin || rol == Rol.taller) && tieneTaller;
-  bool get autorizaAnomalias => rol == Rol.admin || (rol == Rol.despachador && puedeAutorizar);
+  bool get administraTaller => (esAdmin || rol == Rol.taller) && tieneTaller;
+  bool get autorizaAnomalias => esAdmin || (rol == Rol.despachador && puedeAutorizar);
 
   String get rolTexto => switch (rol) {
         Rol.admin => 'Administrador',
@@ -47,7 +49,7 @@ class Perfil {
         Rol.caseta => 'Guardia',
         Rol.consulta => 'Consulta',
         Rol.taller => 'Taller',
-        Rol.direccion => 'Dirección',
+        Rol.direccion => 'Director(a)',
         Rol.gerencia => 'Gerencia',
         Rol.mecanico => 'Mecánico',
       };

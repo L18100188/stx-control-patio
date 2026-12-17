@@ -21,7 +21,11 @@ import { createClient } from 'npm:@supabase/supabase-js@2.49.1';
 /** Terminación que se agrega a los usuarios sin correo (debe coincidir con la app). */
 const DOMINIO = Deno.env.get('DOMINIO_USUARIOS') ?? 'usuarios.stx-patio.invalid';
 /** Roles que el administrador asigna desde la app. */
-export const ROLES_ADMIN = ['caseta', 'despachador', 'consulta', 'taller', 'direccion', 'gerencia', 'mecanico'];
+export const ROLES_ADMIN = ['caseta', 'despachador', 'consulta', 'taller', 'direccion', 'mecanico'];
+/** Roles viejos que ya no se asignan, pero sus usuarios se pueden editar. */
+export const ROLES_RETIRADOS = ['gerencia'];
+/** Roles con permisos de administrador (la directora controla todo). */
+export const ROLES_SUPER = ['admin', 'direccion'];
 /** Roles que el personal de taller asigna (solo mecánicos). */
 export const ROLES_TALLER = ['mecanico'];
 /** Módulos que se pueden dar además de los del rol. */
@@ -76,12 +80,12 @@ if (!Deno.env.get('STX_PRUEBA')) {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-      // 1. ¿Quién llama? Debe ser un administrador activo.
+      // 1. ¿Quién llama? Admin o director(a) activo, o taller (solo mecánicos).
       const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
       const { data: quien, error: eAuth } = await db.auth.getUser(token);
       if (eAuth || !quien?.user) return responder({ error: 'Sesión no válida. Vuelve a iniciar sesión.' }, 401);
       const { data: yo } = await db.from('perfiles').select('rol, activo, modulos').eq('id', quien.user.id).single();
-      const esAdmin = yo?.activo && yo.rol === 'admin';
+      const esAdmin = yo?.activo && ROLES_SUPER.includes(yo.rol);
       const esTaller = yo?.activo && yo.rol === 'taller' && (yo.modulos ?? []).includes('taller');
       if (!esAdmin && !esTaller) {
         return responder({ error: 'No tienes permiso para administrar usuarios' }, 403);
@@ -95,7 +99,8 @@ if (!Deno.env.get('STX_PRUEBA')) {
         const { data: obj } = await db.from('perfiles').select('rol').eq('id', id).single();
         if (!obj) throw new ErrorUsuario('Usuario no encontrado');
         if (obj.rol === 'admin') throw new ErrorUsuario('Los administradores solo se administran desde Supabase');
-        if (!rolesPermitidos.includes(obj.rol)) throw new ErrorUsuario('Solo puedes administrar mecánicos');
+        const editables = esAdmin ? [...ROLES_ADMIN, ...ROLES_RETIRADOS] : ROLES_TALLER;
+        if (!editables.includes(obj.rol)) throw new ErrorUsuario('Solo puedes administrar mecánicos');
       };
 
       switch (p.accion) {

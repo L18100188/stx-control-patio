@@ -164,7 +164,7 @@ class _PatioScreenState extends State<PatioScreen> {
             ],
           ),
           IconButton(tooltip: 'Historial de una unidad', icon: const Icon(Icons.history), onPressed: _buscarHistorial),
-          if (widget.perfil.rol == Rol.admin)
+          if (widget.perfil.esAdmin)
             IconButton(tooltip: 'Días de alerta', icon: const Icon(Icons.timer_outlined), onPressed: _cambiarDias),
           IconButton(
             tooltip: _soloNumeros ? 'Ver con detalle' : 'Ver solo números',

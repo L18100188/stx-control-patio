@@ -35,6 +35,8 @@ class Usuario {
   String get rolTexto => switch (rol) {
         'admin' => 'Administrador',
         'despachador' => puedeAutorizar ? 'Despachador (autoriza)' : 'Despachador',
+        'direccion' => 'Director(a)',
+        'gerencia' => 'Gerencia',
         _ => rolesUsuario[rol] ?? 'Sin rol',
       } + (conTaller && !rolesConTaller.contains(rol) ? ' + Taller' : '');
 }
@@ -45,8 +47,7 @@ const rolesUsuario = {
   'despachador': 'Despachador',
   'consulta': 'Consulta',
   'taller': 'Taller (jefe o asistente)',
-  'direccion': 'Dirección',
-  'gerencia': 'Gerencia',
+  'direccion': 'Director(a) · como admin',
   'mecanico': 'Mecánico',
 };
 
@@ -430,7 +431,7 @@ class _OpcionesUsuarioState extends State<_OpcionesUsuario> {
             ListTile(
               leading: const Icon(Icons.badge_outlined),
               title: const Text('Cambiar rol'),
-              subtitle: Text(rolesUsuario[u.rol] ?? u.rol),
+              subtitle: Text(u.rolTexto),
               enabled: !_enviando,
               onTap: _cambiarRol,
             ),
