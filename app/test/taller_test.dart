@@ -91,6 +91,19 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('Taller'), findsWidgets);
     expect(find.byType(NavigationBar), findsNothing);
+    expect(find.text('Caseta'), findsOneWidget);
+    // Encoger el menú: quedan solo los íconos, sin desbordes durante la animación
+    await tester.tap(find.byTooltip('Encoger menú'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    expect(find.text('Caseta'), findsNothing);
+    expect(find.byTooltip('Taller'), findsOneWidget);
+    await tester.tap(find.byTooltip('Mostrar menú'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    expect(find.text('Caseta'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

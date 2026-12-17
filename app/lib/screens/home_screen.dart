@@ -51,6 +51,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Seccion? _seccion; // null = la primera disponible
 
   static const _clavePreferencia = 'seccion_inicio';
+  static const _claveMenuChico = 'menu_lateral_chico';
+  bool _menuChico = false; // PC: menú lateral solo con íconos
+
+  void _alternarMenu() {
+    setState(() => _menuChico = !_menuChico);
+    SharedPreferences.getInstance().then((p) => p.setBool(_claveMenuChico, _menuChico)).catchError((_) => true);
+  }
 
   /// Secciones que ve este usuario, en orden.
   List<Seccion> get _secciones => [
@@ -71,7 +78,12 @@ class _HomeScreenState extends State<HomeScreen> {
       final p = await SharedPreferences.getInstance();
       final nombre = p.getString(_clavePreferencia);
       final s = Seccion.values.where((x) => x.name == nombre).firstOrNull;
-      if (s != null && mounted && _secciones.contains(s)) setState(() => _seccion = s);
+      final chico = p.getBool(_claveMenuChico) ?? false;
+      if (!mounted) return;
+      setState(() {
+        if (s != null && _secciones.contains(s)) _seccion = s;
+        _menuChico = chico;
+      });
     } catch (_) {}
   }
 
@@ -340,7 +352,9 @@ class _HomeScreenState extends State<HomeScreen> {
               secciones: secciones,
               actual: actual,
               compacto: ancho < 1200,
+              chico: _menuChico,
               alElegir: _cambiarSeccion,
+              alAlternar: _alternarMenu,
             ),
             const VerticalDivider(width: 1),
             Expanded(child: contenido),
@@ -660,46 +674,84 @@ enum Seccion {
 class _MenuLateral extends StatelessWidget {
   final List<Seccion> secciones;
   final Seccion actual;
-  final bool compacto;
+  final bool compacto; // pantalla mediana: ícono arriba del nombre
+  final bool chico; // el usuario lo encogió: solo íconos
   final ValueChanged<Seccion> alElegir;
-  const _MenuLateral({required this.secciones, required this.actual, required this.compacto, required this.alElegir});
+  final VoidCallback alAlternar;
+  const _MenuLateral({
+    required this.secciones,
+    required this.actual,
+    required this.compacto,
+    required this.chico,
+    required this.alElegir,
+    required this.alAlternar,
+  });
 
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    return Container(
-      width: compacto ? 120 : 260,
-      color: tema.colorScheme.surfaceContainerLow,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
-              child: LogoStx(alto: compacto ? 36 : 52),
-            ),
-            for (final s in secciones)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                child: _BotonSeccion(seccion: s, activa: s == actual, compacto: compacto, onTap: () => alElegir(s)),
+    final ancho = chico ? 88.0 : (compacto ? 120.0 : 260.0);
+    final modo = chico ? _ModoBoton.icono : (compacto ? _ModoBoton.vertical : _ModoBoton.fila);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOutCubic,
+      width: ancho,
+      clipBehavior: Clip.hardEdge,
+      decoration: BoxDecoration(color: tema.colorScheme.surfaceContainerLow),
+      // Se dibuja al ancho final y se recorta mientras se anima: nada se desborda
+      child: OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: ancho,
+        maxWidth: ancho,
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: chico ? Alignment.center : Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                  child: IconButton(
+                    tooltip: chico ? 'Mostrar menú' : 'Encoger menú',
+                    iconSize: 28,
+                    onPressed: alAlternar,
+                    icon: Icon(chico ? Icons.menu : Icons.menu_open),
+                  ),
+                ),
               ),
-          ],
+              if (!chico)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                  child: LogoStx(alto: compacto ? 36 : 52),
+                )
+              else
+                const SizedBox(height: 20),
+              for (final s in secciones)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  child: _BotonSeccion(seccion: s, activa: s == actual, modo: modo, onTap: () => alElegir(s)),
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
+enum _ModoBoton { fila, vertical, icono }
+
 class _BotonSeccion extends StatelessWidget {
   final Seccion seccion;
   final bool activa;
-  final bool compacto;
+  final _ModoBoton modo;
   final VoidCallback onTap;
-  const _BotonSeccion({required this.seccion, required this.activa, required this.compacto, required this.onTap});
+  const _BotonSeccion({required this.seccion, required this.activa, required this.modo, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
+    final compacto = modo != _ModoBoton.fila;
     final colorTexto = activa ? Colors.white : tema.colorScheme.onSurface;
     final icono = Icon(activa ? seccion.iconoLleno : seccion.icono,
         size: compacto ? 32 : 30, color: activa ? Colors.white : seccion.color);
@@ -712,7 +764,7 @@ class _BotonSeccion extends StatelessWidget {
         color: colorTexto,
       ),
     );
-    return Material(
+    final boton = Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -731,11 +783,15 @@ class _BotonSeccion extends StatelessWidget {
                 ? [BoxShadow(color: seccion.color.withValues(alpha: 0.4), blurRadius: 12, offset: const Offset(0, 4))]
                 : null,
           ),
-          child: compacto
-              ? Column(mainAxisSize: MainAxisSize.min, children: [icono, const SizedBox(height: 6), texto])
-              : Row(children: [icono, const SizedBox(width: 14), Expanded(child: texto)]),
+          child: switch (modo) {
+            _ModoBoton.icono => Center(child: icono),
+            _ModoBoton.vertical =>
+              Column(mainAxisSize: MainAxisSize.min, children: [icono, const SizedBox(height: 6), texto]),
+            _ModoBoton.fila => Row(children: [icono, const SizedBox(width: 14), Expanded(child: texto)]),
+          },
         ),
       ),
     );
+    return modo == _ModoBoton.icono ? Tooltip(message: seccion.titulo, child: boton) : boton;
   }
 }
