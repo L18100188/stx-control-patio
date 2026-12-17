@@ -122,4 +122,24 @@ void main() {
     expect(find.text('Entrada de unidad'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Directora: interruptor de avisos de caseta, solo para ella', (tester) async {
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const dir = Perfil(id: 'x', nombre: 'Directora', rol: Rol.direccion, puedeAutorizar: false, activo: true,
+        modulos: ['taller']);
+    await tester.pumpWidget(_app(360, 1.25, const HomeScreen(perfil: dir)));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Admin'), findsWidgets); // tiene la sección de administración
+    await tester.scrollUntilVisible(find.text('Avisos de caseta en mi teléfono'), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.byType(SwitchListTile), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    const admin = Perfil(id: 'y', nombre: 'Jefe', rol: Rol.admin, puedeAutorizar: false, activo: true);
+    await tester.pumpWidget(_app(360, 1.25, const HomeScreen(perfil: admin)));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Avisos de caseta en mi teléfono'), findsNothing);
+  });
 }

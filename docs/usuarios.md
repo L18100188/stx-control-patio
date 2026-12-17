@@ -22,6 +22,7 @@ El **administrador** entra a **Usuarios** en el menú:
 - Al tocar un usuario: **cambiar contraseña**, cambiar de rol, dar o quitar el permiso de **autorizar anomalías**, y **desactivar o reactivar**.
 - Los **administradores** no aparecen editables: solo se crean y cambian desde Supabase.
 - El rol **Director(a)** sí se crea desde la app (el admin o la directora). Tiene los mismos permisos que el administrador.
+- La directora decide si le llegan al teléfono los avisos de caseta (unidades esperando autorización e incidencias) con el interruptor **Avisos de caseta en mi teléfono** de su sección Caseta. Viene apagado.
 - **Gerencia** ya no se ofrece al crear usuarios. Si alguien ya lo tenía, se le puede cambiar el rol.
 
 El guardia inicia sesión escribiendo solo su **usuario** (`guardia1`) y su contraseña.

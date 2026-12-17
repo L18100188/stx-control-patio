@@ -25,7 +25,7 @@ Reglas:
 
 ## Instalar la Fase 0 en Supabase
 
-1. **SQL Editor:** ejecuta, en orden, `supabase/migrations/20261218000021_roles_taller.sql` , luego `20261218000022_taller_base.sql` y luego `20261219000023_director_admin.sql` (cada uno por separado).
+1. **SQL Editor:** ejecuta, en orden, `supabase/migrations/20261218000021_roles_taller.sql` , luego `20261218000022_taller_base.sql` luego `20261219000023_director_admin.sql` y luego `20261219000024_avisos_caseta_director.sql` (cada uno por separado).
 2. **Edge Functions → admin-usuarios:** pega el código nuevo de `supabase/functions/admin-usuarios/index.ts` y despliega.
 3. Genera el APK y la web nuevos (versión 1.8.0).
 4. En la app, como admin: *Ajustes de taller* → elige la **línea de STX**.

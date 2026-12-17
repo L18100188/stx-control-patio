@@ -14,6 +14,7 @@ import '../taller/taller.dart' deferred as taller;
 import '../theme.dart';
 import '../widgets/estado_notificaciones.dart';
 import '../widgets/aviso_cola.dart';
+import '../widgets/avisos_caseta.dart';
 import '../widgets/aviso_conteo.dart';
 import '../widgets/en_espera.dart';
 import '../widgets/resumen_patio.dart';
@@ -413,6 +414,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           if (perfil.puedeOperar || perfil.puedeSupervisar)
             Transform.translate(offset: const Offset(0, -16), child: const UnidadesEnEspera()),
+          if (perfil.rol == Rol.direccion)
+            Transform.translate(offset: const Offset(0, -16), child: const InterruptorAvisosCaseta()),
         ] else if (s == Seccion.taller)
           Transform.translate(
             offset: const Offset(0, -28),

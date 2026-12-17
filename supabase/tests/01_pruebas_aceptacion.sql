@@ -1023,6 +1023,27 @@ do $$ declare n int; begin
   get diagnostics n = row_count;
   perform pruebas.ok(n = 1, 'TALLER-40 Director(a) edita usuarios como el admin');
 end $$;
+-- Avisos de caseta para la directora: apagados hasta que ella los prenda
+select registrar_push(repeat('d', 40), 'android');
+select pruebas.ok(not mis_avisos_caseta(), 'TALLER-41 Avisos de caseta de la directora vienen apagados');
+reset role;
+insert into push_cola (roles, titulo, cuerpo) values (array['admin', 'despachador'], 'PRUEBA-DIR-1', 'x');
+select pruebas.ok(not exists (select 1 from tomar_push(50) where titulo = 'PRUEBA-DIR-1' and repeat('d', 40) = any (tokens)),
+  'TALLER-42 Sin activarlos, a la directora no le llegan los avisos de caseta');
+set role authenticated;
+select cambiar_avisos_caseta(true);
+select pruebas.ok(mis_avisos_caseta(), 'TALLER-43 La directora activa los avisos de caseta');
+reset role;
+insert into push_cola (roles, titulo, cuerpo) values (array['admin', 'despachador'], 'PRUEBA-DIR-2', 'x');
+insert into push_cola (roles, titulo, cuerpo) values (array['taller'], 'PRUEBA-DIR-3', 'x');
+select pruebas.ok((select repeat('d', 40) = any (tokens) from tomar_push(50) where titulo = 'PRUEBA-DIR-2'),
+  'TALLER-44 Con los avisos activos, le llegan los de caseta');
+select pruebas.ok(not exists (select 1 from push_cola c where titulo = 'PRUEBA-DIR-3' and enviado_en is null
+                                 and exists (select 1 from tomar_push(50) t where t.id = c.id and repeat('d', 40) = any (t.tokens))),
+  'TALLER-45 Los avisos para otros roles no le llegan');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a3');
+select pruebas.falla($q$ select cambiar_avisos_caseta(true) $q$, 'Solo la directora', 'TALLER-46 Solo la directora usa ese interruptor');
 
 -- Caseta no ve taller
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
