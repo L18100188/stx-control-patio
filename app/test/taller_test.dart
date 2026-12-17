@@ -89,7 +89,7 @@ void main() {
     const perfil = Perfil(id: 'x', nombre: 'Admin', rol: Rol.admin, puedeAutorizar: true, activo: true);
     await tester.pumpWidget(_app(1280, 1.0, const HomeScreen(perfil: perfil)));
     await tester.pump(const Duration(seconds: 2));
-    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.text('Taller'), findsWidgets);
     expect(find.byType(NavigationBar), findsNothing);
     expect(tester.takeException(), isNull);
   });

@@ -336,20 +336,11 @@ class _HomeScreenState extends State<HomeScreen> {
       return Scaffold(
         body: Row(
           children: [
-            NavigationRail(
-              extended: ancho >= 1200,
-              selectedIndex: indice,
-              onDestinationSelected: (i) => _cambiarSeccion(secciones[i]),
-              labelType: ancho >= 1200 ? NavigationRailLabelType.none : NavigationRailLabelType.all,
-              leading: const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: LogoStx(alto: 30)),
-              destinations: [
-                for (final s in secciones)
-                  NavigationRailDestination(
-                    icon: Icon(s.icono),
-                    selectedIcon: Icon(s.iconoLleno, color: s.color),
-                    label: Text(s.titulo),
-                  ),
-              ],
+            _MenuLateral(
+              secciones: secciones,
+              actual: actual,
+              compacto: ancho < 1200,
+              alElegir: _cambiarSeccion,
             ),
             const VerticalDivider(width: 1),
             Expanded(child: contenido),
@@ -359,17 +350,29 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     return Scaffold(
       body: contenido,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: indice,
-        onDestinationSelected: (i) => _cambiarSeccion(secciones[i]),
-        destinations: [
-          for (final s in secciones)
-            NavigationDestination(
-              icon: Icon(s.icono),
-              selectedIcon: Icon(s.iconoLleno, color: s.color),
-              label: s.titulo,
-            ),
-        ],
+      bottomNavigationBar: NavigationBarTheme(
+        data: NavigationBarThemeData(
+          height: 78,
+          indicatorColor: actual.color.withValues(alpha: 0.18),
+          iconTheme: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected)
+              ? IconThemeData(size: 32, color: actual.color)
+              : IconThemeData(size: 28, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          labelTextStyle: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected)
+              ? TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: actual.color)
+              : const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+        ),
+        child: NavigationBar(
+          selectedIndex: indice,
+          onDestinationSelected: (i) => _cambiarSeccion(secciones[i]),
+          destinations: [
+            for (final s in secciones)
+              NavigationDestination(
+                icon: Icon(s.icono),
+                selectedIcon: Icon(s.iconoLleno),
+                label: s.titulo,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -651,4 +654,88 @@ enum Seccion {
   final IconData iconoLleno;
   final Color color;
   const Seccion(this.titulo, this.subtitulo, this.icono, this.iconoLleno, this.color);
+}
+
+/// Menú lateral de la PC: botones grandes; la sección activa va pintada con su color.
+class _MenuLateral extends StatelessWidget {
+  final List<Seccion> secciones;
+  final Seccion actual;
+  final bool compacto;
+  final ValueChanged<Seccion> alElegir;
+  const _MenuLateral({required this.secciones, required this.actual, required this.compacto, required this.alElegir});
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Container(
+      width: compacto ? 120 : 260,
+      color: tema.colorScheme.surfaceContainerLow,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
+              child: LogoStx(alto: compacto ? 36 : 52),
+            ),
+            for (final s in secciones)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                child: _BotonSeccion(seccion: s, activa: s == actual, compacto: compacto, onTap: () => alElegir(s)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BotonSeccion extends StatelessWidget {
+  final Seccion seccion;
+  final bool activa;
+  final bool compacto;
+  final VoidCallback onTap;
+  const _BotonSeccion({required this.seccion, required this.activa, required this.compacto, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final colorTexto = activa ? Colors.white : tema.colorScheme.onSurface;
+    final icono = Icon(activa ? seccion.iconoLleno : seccion.icono,
+        size: compacto ? 32 : 30, color: activa ? Colors.white : seccion.color);
+    final texto = Text(
+      seccion.titulo,
+      overflow: TextOverflow.ellipsis,
+      style: tema.textTheme.titleMedium?.copyWith(
+        fontSize: compacto ? 15 : 20,
+        fontWeight: activa ? FontWeight.bold : FontWeight.w600,
+        color: colorTexto,
+      ),
+    );
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.symmetric(horizontal: compacto ? 8 : 18, vertical: compacto ? 14 : 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            gradient: activa
+                ? LinearGradient(colors: [seccion.color, Color.lerp(seccion.color, Colors.black, 0.25)!])
+                : null,
+            color: activa ? null : seccion.color.withValues(alpha: 0.08),
+            boxShadow: activa
+                ? [BoxShadow(color: seccion.color.withValues(alpha: 0.4), blurRadius: 12, offset: const Offset(0, 4))]
+                : null,
+          ),
+          child: compacto
+              ? Column(mainAxisSize: MainAxisSize.min, children: [icono, const SizedBox(height: 6), texto])
+              : Row(children: [icono, const SizedBox(width: 14), Expanded(child: texto)]),
+        ),
+      ),
+    );
+  }
 }
