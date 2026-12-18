@@ -843,7 +843,7 @@ select pruebas.ok((select not dentro and salida is not null and dias >= 2.9 and 
 select pruebas.ok((select count(*) = 1 from reporte_estadias(current_date - 30, current_date)
                     where caja = '1001' and linea = 'Transportes Norte' and dentro and salida is null),
   'La caja que sigue dentro aparece como dentro');
-select pruebas.ok((select dias_periodo <= 1.01 from reporte_estadias(current_date, current_date) where caja = 'FOTO-1'),
+select pruebas.ok((select dias_periodo <= 1.01 from reporte_estadias((now() at time zone 'America/Matamoros')::date, (now() at time zone 'America/Matamoros')::date) where caja = 'FOTO-1'),
   'Los días en el periodo se cortan a las fechas elegidas');
 
 -- Entrega de turno
@@ -1067,16 +1067,28 @@ select pruebas.ok(tengo_modulo('taller') and administro_taller(), 'TALLER-37 Adm
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 
 -- ---------------------------------------------------------------------
--- Taller — Fase 1A: órdenes de trabajo y tareas de mecánicos
+-- Taller — Fase 1A: órdenes de trabajo y tareas (taller marca a nombre del mecánico)
 -- ---------------------------------------------------------------------
 reset role;
 insert into auth.users (id, email, raw_user_meta_data) values
-  ('00000000-0000-0000-0000-0000000000a5', 'mecanico2@prueba', '{"nombre":"Mecánico Dos"}');
+  ('00000000-0000-0000-0000-0000000000a5', 'mecanico2@prueba', '{"nombre":"Pedro con app"}');
 update perfiles set activo = true, rol = 'mecanico' where id = '00000000-0000-0000-0000-0000000000a5';
 update configuracion set valor = valor || '{"monto_autorizacion": 8000}' where clave = 'taller';
 set role authenticated;
 
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');  -- Alexis
+select guardar_personal_taller('{"nombre":"Juan Mecánico","numero_empleado":"m-01","especialidad":"Mecánico"}');
+select guardar_personal_taller('{"nombre":"Pedro Mecánico","numero_empleado":"M-02"}');
+select pruebas.ok((select numero_empleado = 'M-01' from personal_taller where nombre = 'Juan Mecánico'),
+  'OT-0 Taller da de alta personal de taller sin usuario');
+select pruebas.falla($q$ select guardar_personal_taller('{"nombre":"Otro","numero_empleado":"M-01"}') $q$,
+  'número de empleado', 'OT-0b Número de empleado sin repetir');
+reset role;
+-- Pedro usa la app con su usuario (opcional, a futuro)
+update personal_taller set perfil_id = '00000000-0000-0000-0000-0000000000a5' where nombre = 'Pedro Mecánico';
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+
 select guardar_unidad('{"tipo":"tractocamion","numero":"OT-T1","km_actual":1000}');
 select guardar_proveedor('{"nombre":"Taller Externo Uno","giro":"taller externo"}');
 select crear_ot(jsonb_build_object('unidad_id', (select id from unidades where numero = 'OT-T1'),
@@ -1093,65 +1105,66 @@ select editar_ot(jsonb_build_object('id', (select id from ordenes_trabajo where 
 select pruebas.ok(pedir_autorizacion_ot((select id from ordenes_trabajo where folio = 1)) = 'autorizada',
   'OT-5 Hasta 8,000 MXN autoriza taller');
 
+-- Tareas: una que empieza ya, una sin asignar, una en cola
 select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 1),
-  'descripcion', 'Cambiar balatas', 'mecanico_id', '00000000-0000-0000-0000-0000000000a3', 'minutos_estimados', 90));
+  'descripcion', 'Cambiar balatas', 'mecanico_id', (select id from personal_taller where nombre = 'Juan Mecánico'), 'minutos_estimados', 90, 'iniciar', true));
+select pruebas.ok((select estado = 'en_curso' and en_curso_desde is not null and mecanico = 'Juan Mecánico'
+                     from v_tareas where descripcion = 'Cambiar balatas')
+                  and (select estado = 'en_reparacion' from ordenes_trabajo where folio = 1),
+  'OT-6 Taller asigna y empieza la tarea a nombre del mecánico; la OT pasa a reparación');
+select pruebas.ok((select registrado_por = '00000000-0000-0000-0000-0000000000a2' from ot_tramos
+                     where tarea_id = (select id from ot_tareas where descripcion = 'Cambiar balatas')),
+  'OT-7 El tramo guarda quién lo registró');
 select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 1),
   'descripcion', 'Revisar fuga de aire'));
 select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 1),
-  'descripcion', 'Ajustar frenos', 'mecanico_id', '00000000-0000-0000-0000-0000000000a3'));
-reset role;
-select pruebas.ok(exists (select 1 from push_cola where usuario_id = '00000000-0000-0000-0000-0000000000a3'
-                            and titulo = 'Tarea nueva asignada'), 'OT-6 Al asignar, el mecánico recibe aviso');
-select pruebas.ok(exists (select 1 from push_cola where 'mecanico' = any (roles) and titulo = 'Tarea disponible'),
-  'OT-7 Tarea libre avisa a todos los mecánicos');
-set role authenticated;
-
-select pruebas.como('00000000-0000-0000-0000-0000000000a3');  -- Mecánico uno
-select pruebas.falla($q$ select crear_ot(jsonb_build_object('unidad_id', (select id from unidades where numero = 'OT-T1'),
-  'falla', 'x')) $q$, 'No tienes permiso', 'OT-8 El mecánico no crea OT');
-select pruebas.como('00000000-0000-0000-0000-0000000000a5');  -- Mecánico dos
-select tomar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'));
-select pruebas.como('00000000-0000-0000-0000-0000000000a3');
-select pruebas.falla($q$ select tomar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire')) $q$,
-  'ya tomó', 'OT-9 Una tarea libre solo la toma un mecánico');
+  'descripcion', 'Ajustar frenos', 'mecanico_id', (select id from personal_taller where nombre = 'Juan Mecánico')));
 select pruebas.falla($q$ select iniciar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire')) $q$,
-  'no es tuya', 'OT-10 No se trabaja la tarea de otro');
-select iniciar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'));
-select pruebas.ok((select estado = 'en_reparacion' from ordenes_trabajo where folio = 1)
-                  and (select en_curso_desde is not null from v_tareas where descripcion = 'Cambiar balatas'),
-  'OT-11 Al iniciar, la OT pasa a reparación y corre el contador');
+  'Asigna la tarea', 'OT-8 Sin asignar no se empieza');
 select pruebas.falla($q$ select iniciar_tarea((select id from ot_tareas where descripcion = 'Ajustar frenos')) $q$,
-  'Ya tienes una tarea en curso', 'OT-12 Solo una tarea en curso por mecánico');
+  'Juan Mecánico ya tiene una tarea en curso', 'OT-9 Solo una tarea en curso por mecánico');
 select pruebas.falla($q$ select pausar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'), ' ') $q$,
-  'motivo', 'OT-13 La pausa pide motivo');
+  'motivo', 'OT-10 La pausa pide motivo');
 select pausar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'), 'Esperando refacción');
-select pruebas.ok((select estado = 'en_pausa' and en_curso_desde is null from v_tareas where descripcion = 'Cambiar balatas'),
-  'OT-14 En pausa, el contador se detiene');
+select pruebas.ok((select estado = 'en_pausa' and en_curso_desde is null from v_tareas where descripcion = 'Cambiar balatas')
+                  and (select cerrado_por = '00000000-0000-0000-0000-0000000000a2' from ot_tramos
+                         where tarea_id = (select id from ot_tareas where descripcion = 'Cambiar balatas')),
+  'OT-11 En pausa, el contador se detiene y queda quién la pausó');
 select iniciar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'));
-select terminar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'), 'Balatas nuevas puestas');
-reset role;
-select pruebas.ok(exists (select 1 from push_cola where 'taller' = any (roles) and titulo = 'Tarea terminada, por revisar'),
-  'OT-15 Al terminar, taller recibe aviso para revisar');
-set role authenticated;
-
-select pruebas.como('00000000-0000-0000-0000-0000000000a2');
-select pruebas.falla($q$ select revisar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'), false, '') $q$,
-  'qué hay que corregir', 'OT-16 Regresar pide motivo');
-select revisar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'), false, 'Falta apretar birlos');
-select pruebas.ok((select estado = 'asignada' and veces_regresada = 1 from ot_tareas where descripcion = 'Cambiar balatas'),
-  'OT-17 La tarea regresada vuelve a la cola del mismo mecánico');
-select pruebas.como('00000000-0000-0000-0000-0000000000a3');
-select iniciar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'));
-select terminar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'), 'Corregido');
-select pruebas.ok((select count(*) = 3 from ot_tramos where tarea_id = (select id from ot_tareas where descripcion = 'Cambiar balatas'))
+select revisar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'), true, 'Balatas nuevas');
+select pruebas.ok((select estado = 'aprobada' and terminada_en is not null and nota_mecanico = 'Balatas nuevas'
+                     from ot_tareas where descripcion = 'Cambiar balatas')
+                  and (select count(*) = 2 and bool_and(fin is not null) from ot_tramos
+                         where tarea_id = (select id from ot_tareas where descripcion = 'Cambiar balatas'))
                   and (select minutos_trabajados >= 0 and minutos_totales >= minutos_trabajados
                          from v_tareas where descripcion = 'Cambiar balatas'),
-  'OT-18 Se guardan los tramos de trabajo y los tiempos');
+  'OT-12 El jefe la da por terminada y aprobada en un paso; se guardan tramos y tiempos');
+select pruebas.ok((select estado = 'en_reparacion' from ordenes_trabajo where folio = 1),
+  'OT-13 La OT sigue abierta mientras haya tareas pendientes');
+select asignar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'), (select id from personal_taller where nombre = 'Pedro Mecánico'));
+select pruebas.ok((select mecanico = 'Pedro Mecánico' and estado = 'asignada' from v_tareas
+                     where descripcion = 'Revisar fuga de aire'), 'OT-14 Taller asigna la tarea pendiente');
+reset role;
+select pruebas.ok(exists (select 1 from push_cola where usuario_id = '00000000-0000-0000-0000-0000000000a5'
+                            and titulo = 'Tarea nueva asignada'), 'OT-15 Si el mecánico usa la app, le llega aviso');
+set role authenticated;
+
+-- El mecánico con usuario (opcional) marca él mismo y taller revisa
+select pruebas.como('00000000-0000-0000-0000-0000000000a5');
+select pruebas.falla($q$ select iniciar_tarea((select id from ot_tareas where descripcion = 'Ajustar frenos')) $q$,
+  'No tienes permiso', 'OT-16 Un mecánico no mueve la tarea de otro');
+select iniciar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'));
+select terminar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'), 'Cambié manguera');
+reset role;
+select pruebas.ok(exists (select 1 from push_cola where 'taller' = any (roles) and titulo = 'Tarea terminada, por revisar'),
+  'OT-17 Cuando el mecánico termina desde su app, taller recibe aviso');
+set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
-select revisar_tarea((select id from ot_tareas where descripcion = 'Cambiar balatas'), true);
-select pruebas.ok((select estado = 'aprobada' from ot_tareas where descripcion = 'Cambiar balatas')
-                  and (select estado = 'en_reparacion' from ordenes_trabajo where folio = 1),
-  'OT-19 Aprobada una tarea, la OT sigue abierta mientras haya pendientes');
+select pruebas.falla($q$ select revisar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'), false, '') $q$,
+  'qué hay que corregir', 'OT-18 Regresar pide motivo');
+select revisar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'), false, 'Sigue la fuga');
+select pruebas.ok((select estado = 'asignada' and veces_regresada = 1 from ot_tareas where descripcion = 'Revisar fuga de aire'),
+  'OT-19 La tarea regresada vuelve a la cola del mismo mecánico');
 
 -- El costo sube por encima del monto: vuelve a pedir autorización
 select pruebas.ok(editar_ot(jsonb_build_object('id', (select id from ordenes_trabajo where folio = 1), 'costo_final', 9500))
@@ -1160,10 +1173,8 @@ reset role;
 select pruebas.ok(exists (select 1 from push_cola where 'direccion' = any (roles) and titulo like 'OT por autorizar%'),
   'OT-21 La directora recibe aviso de la OT por autorizar');
 set role authenticated;
-select pruebas.como('00000000-0000-0000-0000-0000000000a5');
 select pruebas.falla($q$ select iniciar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire')) $q$,
-  'espera la autorización', 'OT-22 Mientras espera autorización no se inicia trabajo');
-select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+  'espera la autorización', 'OT-22 Mientras espera autorización no se empieza trabajo');
 select pruebas.falla($q$ select autorizar_ot((select id from ordenes_trabajo where folio = 1), true) $q$,
   'Solo la directora', 'OT-23 Taller no autoriza arriba del monto');
 select pruebas.como('00000000-0000-0000-0000-0000000000a4');
@@ -1171,16 +1182,14 @@ select autorizar_ot((select id from ordenes_trabajo where folio = 1), true, 'Va'
 select pruebas.ok((select estado = 'en_reparacion' and monto_autorizado = 9500 from ordenes_trabajo where folio = 1),
   'OT-24 La directora autoriza y la OT regresa a reparación');
 
-select pruebas.como('00000000-0000-0000-0000-0000000000a5');
-select iniciar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'));
-select terminar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'));
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select iniciar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'));
 select revisar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'), true);
 select pruebas.falla($q$ select liberar_ot((select id from ordenes_trabajo where folio = 1)) $q$,
   'terminada', 'OT-25 No se libera con tareas pendientes');
-select asignar_tarea((select id from ot_tareas where descripcion = 'Ajustar frenos'), '00000000-0000-0000-0000-0000000000a5');
-select pruebas.ok((select mecanico_id = '00000000-0000-0000-0000-0000000000a5' and estado = 'asignada'
-                     from ot_tareas where descripcion = 'Ajustar frenos'), 'OT-26 Taller reasigna una tarea');
+select pruebas.falla($q$ select baja_personal_taller((select id from personal_taller where nombre = 'Juan Mecánico'), 'Renunció') $q$,
+  'tareas pendientes', 'OT-26 No se da de baja a quien tiene tareas pendientes');
+select asignar_tarea((select id from ot_tareas where descripcion = 'Ajustar frenos'), (select id from personal_taller where nombre = 'Pedro Mecánico'));
 select cancelar_tarea((select id from ot_tareas where descripcion = 'Ajustar frenos'));
 select pruebas.ok((select estado = 'terminada' and terminada_en is not null from ordenes_trabajo where folio = 1),
   'OT-27 Con todas las tareas aprobadas o canceladas, la OT queda terminada');
@@ -1209,14 +1218,14 @@ select pruebas.falla($q$ select autorizar_ot((select id from ordenes_trabajo whe
 select pruebas.ok(autorizar_ot((select id from ordenes_trabajo where folio = 2), false, 'Muy caro') = 'rechazada',
   'OT-33 La directora rechaza');
 
--- Cancelar y ordenar la cola
+-- Cancelar, ordenar la cola y baja de personal
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
 select crear_ot(jsonb_build_object('unidad_id', (select id from unidades where numero = 'OT-T1'), 'falla', 'Luces'));
 select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 3),
-  'descripcion', 'Luz trasera', 'mecanico_id', '00000000-0000-0000-0000-0000000000a3'));
+  'descripcion', 'Luz trasera', 'mecanico_id', (select id from personal_taller where nombre = 'Juan Mecánico')));
 select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 3),
-  'descripcion', 'Luz de freno', 'mecanico_id', '00000000-0000-0000-0000-0000000000a3'));
-select ordenar_cola('00000000-0000-0000-0000-0000000000a3',
+  'descripcion', 'Luz de freno', 'mecanico_id', (select id from personal_taller where nombre = 'Juan Mecánico')));
+select ordenar_cola((select id from personal_taller where nombre = 'Juan Mecánico'),
   array[(select id from ot_tareas where descripcion = 'Luz de freno'), (select id from ot_tareas where descripcion = 'Luz trasera')]);
 select pruebas.ok((select posicion = 1 from ot_tareas where descripcion = 'Luz de freno')
                   and (select posicion = 2 from ot_tareas where descripcion = 'Luz trasera'), 'OT-34 Taller ordena la cola');
@@ -1226,12 +1235,24 @@ select cancelar_ot((select id from ordenes_trabajo where folio = 3), 'Se duplic�
 select pruebas.ok((select estado = 'cancelada' from ordenes_trabajo where folio = 3)
                   and not exists (select 1 from ot_tareas t join ordenes_trabajo o on o.id = t.ot_id
                                    where o.folio = 3 and t.estado <> 'cancelada'), 'OT-36 Cancelar la OT cancela sus tareas');
+select baja_personal_taller((select id from personal_taller where nombre = 'Juan Mecánico'), 'Renunció');
+select pruebas.ok(not exists (select 1 from v_mecanicos where nombre = 'Juan Mecánico')
+                  and (select mecanico = 'Juan Mecánico' from v_tareas where descripcion = 'Cambiar balatas'),
+  'OT-37 La baja lo quita de la lista y conserva su historial');
+select crear_ot(jsonb_build_object('unidad_id', (select id from unidades where numero = 'OT-T1'), 'falla', 'Llantas'));
+select pruebas.falla($q$ select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+  'descripcion', 'x', 'mecanico_id', (select id from personal_taller where nombre = 'Juan Mecánico'))) $q$,
+  'personal de taller activo', 'OT-38 No se asigna a personal dado de baja');
 
 -- Caseta no ve órdenes de trabajo
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 select pruebas.ok((select count(*) from ordenes_trabajo) = 0 and (select count(*) from v_tareas) = 0,
-  'OT-37 Caseta no ve las órdenes de trabajo');
-select pruebas.falla($q$ select crear_ot('{}') $q$, 'No tienes permiso', 'OT-38 Caseta no crea OT');
+  'OT-39 Caseta no ve órdenes de trabajo');
+select pruebas.ok((select count(*) from personal_taller) = 0 and (select count(*) from v_mecanicos) = 0,
+  'OT-39b Caseta no ve al personal de taller');
+select pruebas.falla($q$ select crear_ot('{}') $q$, 'No tienes permiso', 'OT-40 Caseta no crea OT');
+select pruebas.falla($q$ select guardar_personal_taller('{"nombre":"X"}') $q$, 'No tienes permiso',
+  'OT-41 Caseta no da de alta personal de taller');
 
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve

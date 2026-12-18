@@ -281,7 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<_Opcion> get _opcionesTaller => [
     if (perfil.rol == Rol.mecanico)
-      _Opcion('Mis tareas', Icons.handyman, 'Mi cola y tareas libres', const Color(0xFFEF6C00),
+      _Opcion('Mis tareas', Icons.handyman, 'Mi cola y tareas sin asignar', const Color(0xFFEF6C00),
           () => _abrirTaller(() => taller.MisTareasScreen())),
     if (perfil.tieneTaller)
       _Opcion('Órdenes de trabajo', Icons.assignment_outlined, 'OT, autorización y tareas', const Color(0xFFEF6C00),
@@ -290,8 +290,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion('Por autorizar', Icons.verified_outlined, 'OT que esperan tu autorización', const Color(0xFF8E24AA),
           () => _abrirTaller(() => taller.OrdenesScreen(permisos: _permisosOt, soloPorAutorizar: true))),
     if (perfil.administraTaller)
-      _Opcion('Tablero de taller', Icons.dashboard_outlined, 'Quién trabaja en qué', const Color(0xFF00897B),
+      _Opcion('Tablero de taller', Icons.dashboard_outlined, 'Marcar tareas de los mecánicos', const Color(0xFF00897B),
           () => _abrirTaller(() => taller.TableroTallerScreen(permisos: _permisosOt))),
+    if (perfil.administraTaller)
+      _Opcion('Personal de taller', Icons.engineering_outlined, 'Mecánicos y ayudantes', const Color(0xFF5D4037),
+          () => _abrirTaller(() => taller.PersonalTallerScreen())),
     if (perfil.tieneTaller) ...[
       _Opcion('Unidades de STX', Icons.local_shipping_outlined, 'Expediente y documentos', const Color(0xFF1565C0),
           () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller))),
@@ -300,9 +303,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion('Proveedores', Icons.storefront_outlined, 'Talleres, refacciones y llantas', const Color(0xFF6D4C41),
           () => _abrirTaller(() => taller.ProveedoresScreen(puedeEditar: perfil.administraTaller))),
     ],
-    if (perfil.rol == Rol.taller && perfil.administraTaller)
-      _Opcion('Mecánicos', Icons.handyman_outlined, 'Usuarios de mecánicos', const Color(0xFF5D4037),
-          () => _abrir(const UsuariosScreen(soloMecanicos: true))),
     // Quien solo tiene taller (jefe, mecánico) también consulta el patio
     if (!_secciones.contains(Seccion.caseta))
       _Opcion('Patio', Icons.grid_view_rounded, 'Qué unidades están dentro', ColoresStx.azulClaro,

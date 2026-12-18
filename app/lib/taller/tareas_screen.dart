@@ -7,7 +7,9 @@ import 'datos_taller.dart';
 import 'ordenes_screen.dart';
 import 'ot_comun.dart';
 
-/// Pantalla del mecánico: su tarea en curso, su cola y las tareas libres.
+/// Pantalla del mecánico que usa la app con su usuario (opcional):
+/// su tarea en curso, su cola y las tareas sin asignar.
+/// Lo normal es que taller marque las tareas desde el tablero.
 class MisTareasScreen extends StatefulWidget {
   const MisTareasScreen({super.key});
 
@@ -16,7 +18,14 @@ class MisTareasScreen extends StatefulWidget {
 }
 
 class _MisTareasScreenState extends State<MisTareasScreen> {
-  late Future<List<Fila>> _tareas = DatosTaller.tareasAbiertas();
+  late Future<List<Fila>> _tareas = _cargar();
+  String? _yo; // mi registro en personal de taller
+
+  Future<List<Fila>> _cargar() async {
+    final r = await Future.wait([DatosTaller.tareasAbiertas(), DatosTaller.mecanicos()]);
+    _yo = r[1].where((m) => m['perfil_id'] == DatosTaller.miId).firstOrNull?['id'] as String?;
+    return r[0];
+  }
   Timer? _auto;
   bool _ocupado = false;
 
@@ -36,7 +45,7 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
   void _recargar() {
     if (!mounted || _ocupado) return;
     setState(() {
-      _tareas = DatosTaller.tareasAbiertas();
+      _tareas = _cargar();
     });
   }
 
@@ -65,14 +74,13 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final yo = DatosTaller.miId;
     return DefaultTabController(
       length: 2,
       child: FutureBuilder<List<Fila>>(
         future: _tareas,
         builder: (context, snap) {
           final todas = snap.data ?? const <Fila>[];
-          final mias = todas.where((t) => t['mecanico_id'] == yo).toList();
+          final mias = _yo == null ? const <Fila>[] : todas.where((t) => t['mecanico_id'] == _yo).toList();
           final libres = todas.where((t) => t['estado'] == 'libre').toList()..sort(compararCola);
           final enCurso = mias.where((t) => t['estado'] == 'en_curso').firstOrNull;
           final cola = mias.where((t) => t['estado'] == 'asignada' || t['estado'] == 'en_pausa').toList()
@@ -89,7 +97,7 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
                 labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                 tabs: [
                   Tab(text: 'Mis tareas (${cola.length + (enCurso == null ? 0 : 1)})'),
-                  Tab(text: 'Disponibles (${libres.length})'),
+                  Tab(text: 'Sin asignar (${libres.length})'),
                 ],
               ),
             ),
@@ -104,7 +112,15 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
                             children: [
-                              if (enCurso != null)
+                              if (_yo == null)
+                                const Card(
+                                  child: ListTile(
+                                    leading: Icon(Icons.info_outline),
+                                    title: Text('Tu usuario no está en el personal de taller'),
+                                    subtitle: Text('Taller marca tus tareas desde el tablero.'),
+                                  ),
+                                )
+                              else if (enCurso != null)
                                 _TareaEnCurso(
                                   t: enCurso,
                                   onPausar: _ocupado ? null : () => _pausar(enCurso),
@@ -120,7 +136,7 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
                                       cola.isNotEmpty
                                           ? 'Inicia la siguiente de tu cola.'
                                           : libres.isNotEmpty
-                                          ? 'Tu cola está vacía: toma una en Disponibles.'
+                                          ? 'Tu cola está vacía: toma una en Sin asignar.'
                                           : 'Tu cola está vacía.',
                                     ),
                                   ),
@@ -161,13 +177,13 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
                               if (libres.isEmpty)
                                 const Padding(
                                   padding: EdgeInsets.all(32),
-                                  child: Text('No hay tareas libres por ahora.', textAlign: TextAlign.center),
+                                  child: Text('No hay tareas sin asignar.', textAlign: TextAlign.center),
                                 ),
                               for (final t in libres)
                                 _TarjetaTarea(
                                   t: t,
                                   boton: FilledButton.tonalIcon(
-                                    onPressed: _ocupado
+                                    onPressed: _ocupado || _yo == null
                                         ? null
                                         : () => _hacer(
                                             () => DatosTaller.tomarTarea('${t['id']}'),
@@ -336,7 +352,8 @@ class _TarjetaTarea extends StatelessWidget {
   }
 }
 
-/// Tablero de taller: quién trabaja en qué, colas, libres y por revisar.
+/// Tablero de taller: el jefe o Alexis ven quién trabaja en qué y marcan
+/// las tareas a nombre de cada mecánico (empezar, pausar, terminada).
 class TableroTallerScreen extends StatefulWidget {
   final PermisosOt permisos;
   const TableroTallerScreen({super.key, required this.permisos});
@@ -348,6 +365,7 @@ class TableroTallerScreen extends StatefulWidget {
 class _TableroTallerScreenState extends State<TableroTallerScreen> {
   late Future<(List<Fila>, List<Fila>)> _datos = _cargar();
   Timer? _auto;
+  bool _ocupado = false;
 
   Future<(List<Fila>, List<Fila>)> _cargar() async {
     final r = await Future.wait([DatosTaller.tareasAbiertas(), DatosTaller.mecanicos()]);
@@ -367,21 +385,31 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
   }
 
   void _recargar() {
-    if (!mounted) return;
+    if (!mounted || _ocupado) return;
     setState(() {
       _datos = _cargar();
     });
   }
 
+  /// Corre una acción sin que la recarga automática interrumpa.
+  Future<void> _hacer(Future<bool> Function() accion) async {
+    setState(() => _ocupado = true);
+    final cambio = await accion();
+    if (!mounted) return;
+    _ocupado = false;
+    if (cambio) _recargar();
+  }
+
   Future<void> _abrirOt(Fila t) async {
     await Navigator.push(
       context,
-      MaterialPageRoute<void>(
-        builder: (_) => OtDetalleScreen(id: '${t['ot_id']}', permisos: widget.permisos),
-      ),
+      MaterialPageRoute<void>(builder: (_) => OtDetalleScreen(id: '${t['ot_id']}', permisos: widget.permisos)),
     );
     _recargar();
   }
+
+  void _acciones(Fila t, List<Fila> personal) => _hacer(
+      () => accionesTareaTaller(context, t, personal: personal, abrirOt: () => _abrirOt(t)));
 
   Future<void> _ordenar(Fila m, List<Fila> cola) async {
     final lista = [...cola];
@@ -418,13 +446,11 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    if (await intentar(
-      context,
-      () => DatosTaller.ordenarCola('${m['id']}', [for (final t in lista) '${t['id']}']),
-      exito: 'Orden guardado',
-    )) {
-      _recargar();
-    }
+    await _hacer(() => intentar(
+          context,
+          () => DatosTaller.ordenarCola('${m['id']}', [for (final t in lista) '${t['id']}']),
+          exito: 'Orden guardado',
+        ));
   }
 
   @override
@@ -438,9 +464,18 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
         future: _datos,
         builder: (context, snap) {
           if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: _recargar);
-          final (tareas, mecanicos) = snap.data!;
-          final libres = tareas.where((t) => t['estado'] == 'libre').toList()..sort(compararCola);
+          final (tareas, personal) = snap.data!;
+          final sinAsignar = tareas.where((t) => t['estado'] == 'libre').toList()..sort(compararCola);
           final revisar = tareas.where((t) => t['estado'] == 'por_revisar').toList();
+          final trabajando = tareas.where((t) => t['estado'] == 'en_curso').length;
+          // Primero quien trabaja, luego quien tiene cola, luego el resto
+          int carga(Fila m) {
+            final suyas = tareas.where((t) => t['mecanico_id'] == m['id']);
+            if (suyas.any((t) => t['estado'] == 'en_curso')) return 0;
+            return suyas.isNotEmpty ? 1 : 2;
+          }
+
+          final orden = [...personal]..sort((a, b) => carga(a).compareTo(carga(b)));
           return RefreshIndicator(
             onRefresh: () async => _recargar(),
             child: LayoutBuilder(
@@ -455,23 +490,18 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        Etiqueta(
-                          '${tareas.where((t) => t['estado'] == 'en_curso').length} en curso',
-                          const Color(0xFFEF6C00),
-                          icono: Icons.play_circle_outline,
-                        ),
-                        Etiqueta(
-                          '${libres.length} libres sin tomar',
-                          const Color(0xFF607D8B),
-                          icono: Icons.pan_tool_alt_outlined,
-                        ),
-                        Etiqueta(
-                          '${revisar.length} por revisar',
-                          const Color(0xFF8E24AA),
-                          icono: Icons.fact_check_outlined,
-                        ),
+                        Etiqueta('$trabajando de ${personal.length} trabajando', const Color(0xFFEF6C00),
+                            icono: Icons.play_circle_outline),
+                        Etiqueta('${sinAsignar.length} sin asignar', const Color(0xFF607D8B),
+                            icono: Icons.pan_tool_alt_outlined),
+                        if (revisar.isNotEmpty)
+                          Etiqueta('${revisar.length} por revisar', const Color(0xFF8E24AA),
+                              icono: Icons.fact_check_outlined),
                       ],
                     ),
+                    const SizedBox(height: 4),
+                    Text('Toca una tarea para empezarla, pausarla, terminarla o reasignarla.',
+                        style: Theme.of(context).textTheme.bodySmall),
                     const SizedBox(height: 12),
                     if (revisar.isNotEmpty) ...[
                       const _Titulo('Por revisar'),
@@ -484,38 +514,42 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
                               '${t['folio_texto']} · ${unidadTexto(t)} · ${t['mecanico'] ?? ''}'
                               '${t['nota_mecanico'] != null ? '\n${t['nota_mecanico']}' : ''}',
                             ),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => _abrirOt(t),
+                            trailing: const Icon(Icons.more_vert),
+                            onTap: _ocupado ? null : () => _acciones(t, personal),
                           ),
                         ),
                       const SizedBox(height: 12),
                     ],
-                    const _Titulo('Mecánicos'),
-                    if (mecanicos.isEmpty)
+                    const _Titulo('Personal de taller'),
+                    if (personal.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(16),
-                        child: Text('Aún no hay mecánicos. Dalos de alta en "Mecánicos".'),
+                        child: Text('Aún no hay personal. Agrégalo en "Personal de taller".'),
                       ),
                     Wrap(
                       spacing: 12,
                       runSpacing: 12,
                       children: [
-                        for (final m in mecanicos)
+                        for (final m in orden)
                           SizedBox(
                             width: ancho,
                             child: _TarjetaMecanico(
                               m: m,
                               tareas: tareas.where((t) => t['mecanico_id'] == m['id']).toList(),
-                              onTarea: _abrirOt,
-                              onOrdenar: widget.permisos.administra ? _ordenar : null,
+                              ocupado: _ocupado,
+                              onTarea: (t) => _acciones(t, personal),
+                              onEmpezar: (t) => _hacer(() => empezarTarea(context, t)),
+                              onPausar: (t) => _hacer(() => pausarTareaTaller(context, t)),
+                              onTerminar: (t) => _hacer(() => aprobarTarea(context, t)),
+                              onOrdenar: _ordenar,
                             ),
                           ),
                       ],
                     ),
-                    if (libres.isNotEmpty) ...[
+                    if (sinAsignar.isNotEmpty) ...[
                       const SizedBox(height: 16),
-                      _Titulo('Libres sin tomar (${libres.length})'),
-                      for (final t in libres)
+                      _Titulo('Sin asignar (${sinAsignar.length})'),
+                      for (final t in sinAsignar)
                         Card(
                           child: ListTile(
                             leading: const Icon(Icons.pan_tool_alt_outlined),
@@ -524,8 +558,12 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
                               '${t['folio_texto']} · ${unidadTexto(t)} · hace '
                               '${duracion(t['minutos_totales'] as num?)}',
                             ),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => _abrirOt(t),
+                            trailing: TextButton.icon(
+                              onPressed: _ocupado ? null : () => _acciones(t, personal),
+                              icon: const Icon(Icons.person_add_alt),
+                              label: const Text('Asignar'),
+                            ),
+                            onTap: _ocupado ? null : () => _acciones(t, personal),
                           ),
                         ),
                     ],
@@ -543,17 +581,36 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
 class _TarjetaMecanico extends StatelessWidget {
   final Fila m;
   final List<Fila> tareas;
+  final bool ocupado;
   final void Function(Fila) onTarea;
-  final void Function(Fila, List<Fila>)? onOrdenar;
-  const _TarjetaMecanico({required this.m, required this.tareas, required this.onTarea, this.onOrdenar});
+  final void Function(Fila) onEmpezar;
+  final void Function(Fila) onPausar;
+  final void Function(Fila) onTerminar;
+  final void Function(Fila, List<Fila>) onOrdenar;
+  const _TarjetaMecanico({
+    required this.m,
+    required this.tareas,
+    required this.ocupado,
+    required this.onTarea,
+    required this.onEmpezar,
+    required this.onPausar,
+    required this.onTerminar,
+    required this.onOrdenar,
+  });
 
   @override
   Widget build(BuildContext context) {
     final enCurso = tareas.where((t) => t['estado'] == 'en_curso').firstOrNull;
     final cola = tareas.where((t) => t['estado'] == 'asignada' || t['estado'] == 'en_pausa').toList()
       ..sort(compararCola);
+    final siguiente = cola.firstOrNull;
     final tema = Theme.of(context);
+    const naranja = Color(0xFFEF6C00);
     return Card(
+      shape: enCurso == null
+          ? null
+          : RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12), side: const BorderSide(color: naranja, width: 1.5)),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -562,29 +619,36 @@ class _TarjetaMecanico extends StatelessWidget {
             Row(
               children: [
                 CircleAvatar(
-                  backgroundColor: enCurso != null ? const Color(0xFFEF6C00) : Colors.grey,
+                  backgroundColor: enCurso != null ? naranja : Colors.grey,
                   foregroundColor: Colors.white,
-                  child: const Icon(Icons.handyman_outlined),
+                  child: const Icon(Icons.engineering_outlined),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: Text('${m['nombre']}', style: tema.textTheme.titleMedium)),
-                if (onOrdenar != null && cola.length > 1)
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${m['nombre']}', style: tema.textTheme.titleMedium),
+                    Text(enCurso != null ? 'Trabajando' : (cola.isEmpty ? 'Libre, sin tareas' : 'Sin tarea en curso'),
+                        style: tema.textTheme.bodySmall),
+                  ]),
+                ),
+                if (cola.length > 1)
                   IconButton(
                     tooltip: 'Ordenar cola',
                     icon: const Icon(Icons.swap_vert),
-                    onPressed: () => onOrdenar!(m, cola),
+                    onPressed: ocupado ? null : () => onOrdenar(m, cola),
                   ),
               ],
             ),
             const SizedBox(height: 8),
             if (enCurso != null)
               InkWell(
-                onTap: () => onTarea(enCurso),
+                onTap: ocupado ? null : () => onTarea(enCurso),
+                borderRadius: BorderRadius.circular(8),
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEF6C00).withValues(alpha: 0.1),
+                    color: naranja.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Column(
@@ -601,28 +665,61 @@ class _TarjetaMecanico extends StatelessWidget {
                             Text(' / ${duracion(enCurso['minutos_estimados'] as num?)}'),
                         ],
                       ),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: ocupado ? null : () => onPausar(enCurso),
+                            icon: const Icon(Icons.pause),
+                            label: const Text('Pausar'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32)),
+                            onPressed: ocupado ? null : () => onTerminar(enCurso),
+                            icon: const Icon(Icons.check),
+                            label: const Text('Terminada'),
+                          ),
+                        ),
+                      ]),
                     ],
                   ),
                 ),
               )
-            else
-              Text('Sin tarea en curso', style: tema.textTheme.bodySmall),
-            const SizedBox(height: 8),
-            Text('En cola: ${cola.length}', style: tema.textTheme.labelLarge),
-            for (final (i, t) in cola.take(4).indexed)
-              InkWell(
-                onTap: () => onTarea(t),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Text(
-                    '${i + 1}. ${t['descripcion']} (${t['unidad_numero']})'
-                    '${t['estado'] == 'en_pausa' ? ' — en pausa' : ''}',
+            else if (siguiente != null)
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.tonalIcon(
+                  onPressed: ocupado ? null : () => onEmpezar(siguiente),
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text(
+                    '${siguiente['estado'] == 'en_pausa' ? 'Reanudar' : 'Empezar'}: ${siguiente['descripcion']}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),
-            if (cola.length > 4) Text('… y ${cola.length - 4} más', style: tema.textTheme.bodySmall),
+            if (cola.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('En cola: ${cola.length}', style: tema.textTheme.labelLarge),
+              for (final (i, t) in cola.take(5).indexed)
+                InkWell(
+                  onTap: ocupado ? null : () => onTarea(t),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      '${i + 1}. ${t['descripcion']} (${t['unidad_numero']})'
+                      '${t['estado'] == 'en_pausa' ? ' — en pausa: ${t['motivo_pausa'] ?? ''}' : ''}'
+                      '${t['motivo_regreso'] != null && t['estado'] == 'asignada' ? ' — corregir' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              if (cola.length > 5) Text('… y ${cola.length - 5} más', style: tema.textTheme.bodySmall),
+            ],
           ],
         ),
       ),

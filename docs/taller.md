@@ -7,7 +7,6 @@ Diseño completo (Fases 0 y 1): documento "Taller STX: diseño de la Fase 0 y 1"
 | Qué | Dónde | Quién |
 |---|---|---|
 | Roles nuevos: taller (jefe y asistente), director(a) (mismos permisos que admin), mecánico | Usuarios | Admin |
-| Usuarios de mecánicos | Menú → Mecánicos | Taller |
 | Unidades de STX: alta una por una, expediente y documentos con vencimiento | Menú → Unidades de STX | Taller y admin (los demás con el módulo solo consultan) |
 | Operadores de STX: alta, edición, baja y reactivación | Menú → Operadores | Taller y admin |
 | Proveedores | Menú → Proveedores | Taller y admin |
@@ -38,9 +37,9 @@ Reglas:
 | Crear OT (folio OT-000001 en adelante), diagnóstico, costos, taller externo | Taller → Órdenes de trabajo | Jefe de taller, Alexis, admin, directora |
 | Autorizar hasta 8,000 MXN en taller interno | Detalle de la OT → Autorizar | Jefe de taller y Alexis |
 | Autorizar arriba del monto o taller externo | Taller → Por autorizar | Directora (y admin) |
-| Tareas: asignar a un mecánico o dejarlas libres, reasignar, revisar (aprobar o regresar) | Detalle de la OT → Tareas | Jefe de taller y Alexis |
-| Tablero en vivo: quién trabaja en qué, colas, libres y por revisar; ordenar la cola | Taller → Tablero de taller | Jefe de taller y Alexis |
-| Mis tareas: en curso con contador, cola, tareas disponibles | Taller → Mis tareas | Mecánico |
+| Tareas: asignar a alguien del taller o dejarlas sin asignar, reasignar, empezar, pausar, terminada y aprobada | Detalle de la OT → Tareas | Jefe de taller y Alexis |
+| Tablero en vivo: quién trabaja en qué con su contador; botones Empezar, Pausar y Terminada; ordenar la cola | Taller → Tablero de taller | Jefe de taller y Alexis |
+| Personal de taller: mecánicos y ayudantes, sin usuario | Taller → Personal de taller | Jefe de taller y Alexis |
 
 Reglas:
 
@@ -48,14 +47,18 @@ Reglas:
 - Estados de la OT: solicitud → diagnóstico → (por autorizar) → autorizada → en reparación ⇄ espera de refacción → terminada → liberada. También rechazada o cancelada, con motivo.
 - Si el costo sube por encima de lo autorizado y le toca a la directora, la OT vuelve a *Por autorizar*.
 - Mientras la OT espera a la directora no se pueden iniciar tareas (la revisión sí puede empezar antes de autorizar).
-- Un mecánico tiene solo una tarea en curso. No rechaza tareas: si hay un problema, habla con taller y ellos la reasignan.
+- **Los mecánicos no usan la app** (versión 1.9.1). Son *personal de taller*: una lista sin usuario ni contraseña. El jefe de taller o Alexis marcan sus tareas desde el tablero: **Empezar**, **Pausar** (con motivo) y **Terminada** (ya revisada; se aprueba en el mismo paso). Cada tramo guarda quién lo marcó.
+- Si algún día hay una terminal o un mecánico quiere usar su teléfono, la pantalla *Mis tareas* sigue lista para un usuario mecánico ligado a su registro.
+- Cada mecánico tiene solo una tarea en curso. No se da de baja a quien tiene tareas pendientes: primero se reasignan.
 - El tiempo se guarda en el servidor por tramos (iniciar/reanudar → pausar/terminar): **trabajado** sin pausas y **total** desde que se asignó.
 - La OT pasa a *Terminada* sola cuando todas sus tareas están aprobadas (o canceladas). Liberarla avisa al despachador.
-- Avisos push: tarea asignada (al mecánico), tarea libre (a todos los mecánicos), tarea por revisar y OT autorizada o rechazada (a taller), OT por autorizar (a la directora), unidad liberada (a despachador y taller).
+- Avisos push: OT autorizada o rechazada (a taller), OT por autorizar (a la directora), unidad liberada (a despachador y taller).
 
 Pendiente para las siguientes partes de la Fase 1: cotizaciones y facturas (1B), conexión con caseta (1C), app de operadores (1D), avisos y reportes (1E).
 
 ### Instalar la Fase 1A en Supabase
 
 1. **SQL Editor:** ejecuta `supabase/migrations/20261220000025_ordenes_trabajo.sql`.
-2. Genera el APK y la web nuevos (versión 1.9.0).
+2. Ejecuta también `supabase/migrations/20261221000026_personal_taller.sql` (mecánicos sin app). Los usuarios mecánico que ya existían pasan a la lista de personal con sus tareas y tiempos.
+3. Genera el APK y la web nuevos (versión 1.9.1).
+4. En la app, como jefe de taller o Alexis: *Personal de taller* → agrega a los mecánicos y ayudantes.

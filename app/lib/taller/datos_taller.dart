@@ -56,6 +56,20 @@ class DatosTaller {
 
   static Future<void> reactivarOperador(String id) => _db.rpc('reactivar_operador', params: {'p_id': id});
 
+  // Personal de taller (mecánicos sin usuario)
+  static Future<List<Fila>> personal() async => _lista(await _db
+      .from('personal_taller')
+      .select('id, nombre, numero_empleado, especialidad, telefono, perfil_id, activo, baja_motivo')
+      .order('nombre'));
+
+  static Future<String> guardarPersonal(Fila p) async =>
+      await _db.rpc('guardar_personal_taller', params: {'p': p}) as String;
+
+  static Future<void> bajaPersonal(String id, String motivo) =>
+      _db.rpc('baja_personal_taller', params: {'p_id': id, 'p_motivo': motivo});
+
+  static Future<void> reactivarPersonal(String id) => _db.rpc('reactivar_personal_taller', params: {'p_id': id});
+
   // Proveedores
   static Future<List<Fila>> proveedores() async => _lista(await _db.from('proveedores').select().order('nombre'));
 

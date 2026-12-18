@@ -413,92 +413,13 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
     if (ok == true) _recargar();
   }
 
-  Future<String?> _elegirMecanico({String? actual}) async {
-    const libre = '__libre__';
-    final r = await showDialog<String>(
-      context: context,
-      builder: (d) => SimpleDialog(
-        title: const Text('¿Quién la hace?'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(d, libre),
-            child: const ListTile(
-              leading: Icon(Icons.pan_tool_alt_outlined),
-              title: Text('Dejarla libre'),
-              subtitle: Text('Cualquier mecánico la puede tomar'),
-            ),
-          ),
-          for (final m in _mecanicos)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(d, '${m['id']}'),
-              child: ListTile(
-                leading: const Icon(Icons.handyman_outlined),
-                title: Text('${m['nombre']}'),
-                trailing: m['id'] == actual ? const Icon(Icons.check) : null,
-              ),
-            ),
-        ],
-      ),
-    );
-    return r == null ? null : (r == libre ? '' : r);
-  }
-
   Future<void> _accionesTarea(Fila t) async {
-    final estado = t['estado'] as String?;
-    final abierta = !const {'aprobada', 'cancelada'}.contains(estado);
-    final accion = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (d) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text('${t['descripcion']}', style: const TextStyle(fontWeight: FontWeight.bold))),
-          if (estado == 'por_revisar') ...[
-            ListTile(
-                leading: const Icon(Icons.check_circle, color: Color(0xFF2E7D32)),
-                title: const Text('Aprobar'),
-                onTap: () => Navigator.pop(d, 'aprobar')),
-            ListTile(
-                leading: const Icon(Icons.undo, color: Color(0xFFC62828)),
-                title: const Text('Regresar para corregir'),
-                onTap: () => Navigator.pop(d, 'regresar')),
-          ],
-          if (abierta && estado != 'por_revisar')
-            ListTile(
-                leading: const Icon(Icons.person_add_alt),
-                title: Text(t['mecanico_id'] == null ? 'Asignar a un mecánico' : 'Reasignar'),
-                onTap: () => Navigator.pop(d, 'asignar')),
-          if (abierta)
-            ListTile(leading: const Icon(Icons.edit), title: const Text('Editar'), onTap: () => Navigator.pop(d, 'editar')),
-          if (abierta)
-            ListTile(
-                leading: const Icon(Icons.delete_outline),
-                title: const Text('Cancelar tarea'),
-                onTap: () => Navigator.pop(d, 'cancelar')),
-        ]),
-      ),
-    );
-    if (!mounted || accion == null) return;
-    final id = '${t['id']}';
-    switch (accion) {
-      case 'aprobar':
-        await _hacer(() => DatosTaller.revisarTarea(id, true), 'Tarea aprobada');
-      case 'regresar':
-        final m = await pedirTexto(context, 'Regresar tarea', etiqueta: '¿Qué hay que corregir?', obligatorio: true,
-            boton: 'Regresar');
-        if (m != null && mounted) await _hacer(() => DatosTaller.revisarTarea(id, false, m), 'Tarea regresada');
-      case 'asignar':
-        final m = await _elegirMecanico(actual: t['mecanico_id'] as String?);
-        if (m != null && mounted) {
-          await _hacer(() => DatosTaller.asignarTarea(id, m.isEmpty ? null : m),
-              m.isEmpty ? 'La tarea quedó libre' : 'Tarea asignada');
-        }
-      case 'editar':
-        final ok = await showDialog<bool>(
-            context: context, builder: (_) => _DialogoTarea(otId: widget.id, mecanicos: _mecanicos, tarea: t));
-        if (ok == true) _recargar();
-      case 'cancelar':
-        await _hacer(() => DatosTaller.cancelarTarea(id), 'Tarea cancelada');
-    }
+    final cambio = await accionesTareaTaller(context, t, personal: _mecanicos, editar: () async {
+      final ok = await showDialog<bool>(
+          context: context, builder: (_) => _DialogoTarea(otId: widget.id, mecanicos: _mecanicos, tarea: t));
+      return ok == true;
+    });
+    if (cambio) _recargar();
   }
 
   @override
@@ -679,7 +600,7 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                 if (tareas.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(12),
-                    child: Text('Sin tareas. Agrega las tareas y asígnalas a un mecánico o déjalas libres.'),
+                    child: Text('Sin tareas. Agrega las tareas y asígnalas a alguien del taller.'),
                   ),
                 for (final t in tareas) _FilaTarea(t: t, onTap: adm ? () => _accionesTarea(t) : null),
               ]),
@@ -937,7 +858,8 @@ class _DialogoTareaState extends State<_DialogoTarea> {
   late final _desc = TextEditingController(text: widget.tarea?['descripcion'] as String?);
   late final _min = TextEditingController(
       text: widget.tarea?['minutos_estimados'] == null ? '' : '${widget.tarea!['minutos_estimados']}');
-  String? _mecanico; // null = libre
+  String? _mecanico; // null = sin asignar
+  bool _empezar = false;
   bool _guardando = false;
 
   @override
@@ -958,6 +880,7 @@ class _DialogoTareaState extends State<_DialogoTarea> {
           'descripcion': _desc.text.trim(),
           'mecanico_id': _mecanico,
           'minutos_estimados': min,
+          'iniciar': _mecanico != null && _empezar,
         });
       } else {
         await DatosTaller.editarTarea({'id': widget.tarea!['id'], 'descripcion': _desc.text.trim(), 'minutos_estimados': min});
@@ -1001,15 +924,23 @@ class _DialogoTareaState extends State<_DialogoTarea> {
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: '¿Quién la hace?'),
                 items: [
-                  const DropdownMenuItem<String?>(value: null, child: Text('Libre: la toma cualquier mecánico')),
+                  const DropdownMenuItem<String?>(value: null, child: Text('Sin asignar (se decide después)')),
                   for (final m in widget.mecanicos) DropdownMenuItem<String?>(value: '${m['id']}', child: Text('${m['nombre']}')),
                 ],
                 onChanged: (v) => setState(() => _mecanico = v),
               ),
+              if (_mecanico != null)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Empieza ahora'),
+                  subtitle: const Text('Arranca el contador en este momento'),
+                  value: _empezar,
+                  onChanged: (v) => setState(() => _empezar = v),
+                ),
               if (widget.mecanicos.isEmpty)
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
-                  child: Text('Aún no hay mecánicos. Dalos de alta en "Mecánicos".'),
+                  child: Text('Aún no hay personal. Agrégalo en "Personal de taller".'),
                 ),
             ],
           ]),

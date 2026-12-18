@@ -48,7 +48,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(tester.takeException(), isNull);
       expect(find.text('Unidades de STX'), findsOneWidget);
-      expect(find.text('Mecánicos'), findsOneWidget);
+      expect(find.text('Personal de taller'), findsOneWidget);
       expect(find.text('Entrada de unidad'), findsNothing);
     });
 

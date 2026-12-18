@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'comun.dart';
 import 'datos_taller.dart';
 
 /// Estados de la orden de trabajo: texto, color e ícono.
@@ -22,7 +23,7 @@ const estadosOt = <String, (String, Color, IconData)>{
 
 /// Estados de la tarea.
 const estadosTarea = <String, (String, Color, IconData)>{
-  'libre': ('Libre', Color(0xFF607D8B), Icons.pan_tool_alt_outlined),
+  'libre': ('Sin asignar', Color(0xFF607D8B), Icons.pan_tool_alt_outlined),
   'asignada': ('En cola', Color(0xFF1565C0), Icons.queue_outlined),
   'en_curso': ('En curso', Color(0xFFEF6C00), Icons.play_circle_outline),
   'en_pausa': ('En pausa', Color(0xFFF9A825), Icons.pause_circle_outline),
@@ -38,7 +39,7 @@ const sistemas = [
   'Frenos y aire', 'Eléctrico y luces', 'Motor', 'Tren motriz', 'Dirección y suspensión', 'Llantas', 'Cabina',
   'Carrocería y caja', 'Seguridad', 'Otro',
 ];
-const motivosPausa = ['Esperando refacción', 'Comida', 'Fin de turno', 'Me pidieron otra cosa', 'Otro'];
+const motivosPausa = ['Esperando refacción', 'Comida', 'Fin de turno', 'Se le pidió otra cosa', 'Otro'];
 
 bool otAbierta(String? e) => !const {'liberada', 'rechazada', 'cancelada'}.contains(e);
 
@@ -107,7 +108,7 @@ class _CronometroState extends State<Cronometro> {
 Future<String?> elegirMotivoPausa(BuildContext context) => showDialog<String>(
       context: context,
       builder: (d) => SimpleDialog(
-        title: const Text('¿Por qué pausas?'),
+        title: const Text('¿Por qué se pausa?'),
         children: [
           for (final m in motivosPausa)
             SimpleDialogOption(
@@ -165,4 +166,151 @@ Future<String?> pedirTexto(BuildContext context, String titulo,
   );
   Future.delayed(const Duration(seconds: 1), c.dispose);
   return r;
+}
+
+/// Elegir a quién se le asigna. Regresa '' para dejarla sin asignar.
+Future<String?> elegirPersonal(BuildContext context, List<Fila> personal, {String? actual}) async {
+  const sinAsignar = '__sin__';
+  final r = await showDialog<String>(
+    context: context,
+    builder: (d) => SimpleDialog(
+      title: const Text('¿Quién la hace?'),
+      children: [
+        for (final m in personal)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, '${m['id']}'),
+            child: ListTile(
+              leading: const Icon(Icons.engineering_outlined),
+              title: Text('${m['nombre']}'),
+              subtitle: m['especialidad'] == null ? null : Text('${m['especialidad']}'),
+              trailing: m['id'] == actual ? const Icon(Icons.check) : null,
+            ),
+          ),
+        if (personal.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('Aún no hay personal de taller. Agrégalo en "Personal de taller".'),
+          ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(d, sinAsignar),
+          child: const ListTile(
+            leading: Icon(Icons.pan_tool_alt_outlined),
+            title: Text('Sin asignar'),
+            subtitle: Text('Se decide después'),
+          ),
+        ),
+      ],
+    ),
+  );
+  return r == null ? null : (r == sinAsignar ? '' : r);
+}
+
+/// Lo que taller puede hacer con una tarea, a nombre del mecánico.
+/// Regresa true si algo cambió. [editar] abre el diálogo de edición (opcional).
+Future<bool> accionesTareaTaller(BuildContext context, Fila t,
+    {required List<Fila> personal, Future<bool> Function()? editar, VoidCallback? abrirOt}) async {
+  final estado = t['estado'] as String?;
+  final abierta = !const {'aprobada', 'cancelada'}.contains(estado);
+  final quien = t['mecanico'] as String?;
+  final accion = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    useSafeArea: true,
+    builder: (d) => SingleChildScrollView(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          title: Text('${t['descripcion']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: Text('${t['folio_texto'] ?? ''} · ${quien ?? 'Sin asignar'} · ${estadoTarea(estado).$1}'),
+        ),
+        if (quien != null && (estado == 'asignada' || estado == 'en_pausa'))
+          ListTile(
+              leading: const Icon(Icons.play_arrow, color: Color(0xFFEF6C00)),
+              title: Text(estado == 'en_pausa' ? 'Reanudar' : 'Empezar'),
+              subtitle: Text('$quien empieza a trabajar; corre el contador'),
+              onTap: () => Navigator.pop(d, 'empezar')),
+        if (estado == 'en_curso')
+          ListTile(
+              leading: const Icon(Icons.pause, color: Color(0xFFF9A825)),
+              title: const Text('Pausar'),
+              subtitle: const Text('Se detiene el contador'),
+              onTap: () => Navigator.pop(d, 'pausar')),
+        if (const {'en_curso', 'en_pausa', 'por_revisar'}.contains(estado))
+          ListTile(
+              leading: const Icon(Icons.check_circle, color: Color(0xFF2E7D32)),
+              title: const Text('Terminada y aprobada'),
+              subtitle: const Text('Ya la revisaste; se cierra la tarea'),
+              onTap: () => Navigator.pop(d, 'aprobar')),
+        if (estado == 'por_revisar')
+          ListTile(
+              leading: const Icon(Icons.undo, color: Color(0xFFC62828)),
+              title: const Text('Regresar para corregir'),
+              onTap: () => Navigator.pop(d, 'regresar')),
+        if (abierta && estado != 'por_revisar' && estado != 'en_curso')
+          ListTile(
+              leading: const Icon(Icons.person_add_alt),
+              title: Text(quien == null ? 'Asignar' : 'Reasignar'),
+              onTap: () => Navigator.pop(d, 'asignar')),
+        if (abierta && editar != null)
+          ListTile(leading: const Icon(Icons.edit), title: const Text('Editar'), onTap: () => Navigator.pop(d, 'editar')),
+        if (abierta)
+          ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Cancelar tarea'),
+              onTap: () => Navigator.pop(d, 'cancelar')),
+        if (abierta && abrirOt != null)
+          ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: Text('Abrir la ${t['folio_texto'] ?? 'OT'}'),
+              onTap: () => Navigator.pop(d, 'ot')),
+      ]),
+    ),
+  );
+  if (!context.mounted || accion == null) return false;
+  final id = '${t['id']}';
+  switch (accion) {
+    case 'empezar':
+      return empezarTarea(context, t);
+    case 'pausar':
+      return pausarTareaTaller(context, t);
+    case 'aprobar':
+      return aprobarTarea(context, t);
+    case 'regresar':
+      final m = await pedirTexto(context, 'Regresar tarea',
+          etiqueta: '¿Qué hay que corregir?', obligatorio: true, boton: 'Regresar');
+      if (m == null || !context.mounted) return false;
+      return intentar(context, () => DatosTaller.revisarTarea(id, false, m), exito: 'Tarea regresada');
+    case 'asignar':
+      final m = await elegirPersonal(context, personal, actual: t['mecanico_id'] as String?);
+      if (m == null || !context.mounted) return false;
+      return intentar(context, () => DatosTaller.asignarTarea(id, m.isEmpty ? null : m),
+          exito: m.isEmpty ? 'Tarea sin asignar' : 'Tarea asignada');
+    case 'editar':
+      return editar!();
+    case 'cancelar':
+      return intentar(context, () => DatosTaller.cancelarTarea(id), exito: 'Tarea cancelada');
+    case 'ot':
+      abrirOt!();
+  }
+  return false;
+}
+
+/// Taller arranca (o reanuda) la tarea a nombre del mecánico.
+Future<bool> empezarTarea(BuildContext context, Fila t) =>
+    intentar(context, () => DatosTaller.iniciarTarea('${t['id']}'),
+        exito: t['estado'] == 'en_pausa' ? 'Tarea reanudada' : 'Contador corriendo');
+
+/// Taller pausa la tarea (pide motivo).
+Future<bool> pausarTareaTaller(BuildContext context, Fila t) async {
+  final m = await elegirMotivoPausa(context);
+  if (m == null || !context.mounted) return false;
+  return intentar(context, () => DatosTaller.pausarTarea('${t['id']}', m), exito: 'Tarea en pausa');
+}
+
+/// Taller da la tarea por terminada y aprobada en un solo paso.
+Future<bool> aprobarTarea(BuildContext context, Fila t) async {
+  final n = await pedirTexto(context, 'Terminada y aprobada: ${t['descripcion']}',
+      etiqueta: 'Nota (qué se hizo, opcional)', boton: 'Aprobar');
+  if (n == null || !context.mounted) return false;
+  return intentar(context, () => DatosTaller.revisarTarea('${t['id']}', true, n.isEmpty ? null : n),
+      exito: 'Tarea terminada');
 }
