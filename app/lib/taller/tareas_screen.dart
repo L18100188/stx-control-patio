@@ -316,7 +316,16 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Tablero de taller'),
-        actions: [IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh))],
+        actions: [
+          IconButton(
+            tooltip: 'Actualizar',
+            onPressed: () {
+              _ocupado = false;
+              _recargar();
+            },
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
       body: FutureBuilder<(List<Fila>, List<Fila>)>(
         future: _datos,
@@ -378,34 +387,7 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
                         ),
                       const SizedBox(height: 12),
                     ],
-                    const _Titulo('Personal de taller'),
-                    if (personal.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('Aún no hay personal. Agrégalo en "Personal de taller".'),
-                      ),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        for (final m in orden)
-                          SizedBox(
-                            width: ancho,
-                            child: _TarjetaMecanico(
-                              m: m,
-                              tareas: tareas.where((t) => t['mecanico_id'] == m['id']).toList(),
-                              ocupado: _ocupado,
-                              onTarea: (t) => _acciones(t, personal),
-                              onEmpezar: (t) => _hacer(() => empezarTarea(context, t)),
-                              onPausar: (t) => _hacer(() => pausarTareaTaller(context, t)),
-                              onTerminar: (t) => _hacer(() => aprobarTarea(context, t)),
-                              onOrdenar: _ordenar,
-                            ),
-                          ),
-                      ],
-                    ),
                     if (sinAsignar.isNotEmpty) ...[
-                      const SizedBox(height: 16),
                       _Titulo('Sin asignar (${sinAsignar.length})'),
                       for (final t in sinAsignar)
                         Card(
@@ -424,7 +406,35 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
                             onTap: _ocupado ? null : () => _acciones(t, personal),
                           ),
                         ),
+                      const SizedBox(height: 12),
                     ],
+                    const _Titulo('Personal de taller'),
+                    if (personal.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('Aún no hay personal. Agrégalo en "Personal de taller".'),
+                      ),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        for (final m in orden)
+                          SizedBox(
+                            key: ValueKey('${m['id']}'),
+                            width: ancho,
+                            child: _TarjetaMecanico(
+                              m: m,
+                              tareas: tareas.where((t) => t['mecanico_id'] == m['id']).toList(),
+                              ocupado: _ocupado,
+                              onTarea: (t) => _acciones(t, personal),
+                              onEmpezar: (t) => _hacer(() => empezarTarea(context, t)),
+                              onPausar: (t) => _hacer(() => pausarTareaTaller(context, t)),
+                              onTerminar: (t) => _hacer(() => aprobarTarea(context, t)),
+                              onOrdenar: _ordenar,
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 );
               },
@@ -518,7 +528,10 @@ class _TarjetaMecanico extends StatelessWidget {
                         children: [
                           const Icon(Icons.timer_outlined, size: 16),
                           const SizedBox(width: 4),
-                          Cronometro(minutosBase: (enCurso['minutos_trabajados'] as num?) ?? 0, corriendo: true),
+                          Cronometro(
+                              key: ValueKey('${enCurso['id']}'),
+                              minutosBase: (enCurso['minutos_trabajados'] as num?) ?? 0,
+                              corriendo: true),
                           if (enCurso['minutos_estimados'] != null)
                             Text(' / ${duracion(enCurso['minutos_estimados'] as num?)}'),
                         ],
@@ -546,6 +559,9 @@ class _TarjetaMecanico extends StatelessWidget {
                   ),
                 ),
               )
+            else if (siguiente != null && !puedeTrabajarOt(siguiente['estado_ot'] as String?))
+              Text('Siguiente: ${siguiente['descripcion']} (falta autorizar la ${siguiente['folio_texto']})',
+                  style: tema.textTheme.bodySmall)
             else if (siguiente != null)
               SizedBox(
                 width: double.infinity,

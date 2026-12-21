@@ -410,9 +410,11 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
 
   // ----- Tareas -----
 
-  Future<void> _nuevaTarea() async {
+  Future<void> _nuevaTarea(Fila o) async {
     final ok = await showDialog<bool>(
-        context: context, builder: (_) => _DialogoTarea(otId: widget.id, mecanicos: _mecanicos));
+        context: context,
+        builder: (_) => _DialogoTarea(
+            otId: widget.id, mecanicos: _mecanicos, puedeEmpezar: puedeTrabajarOt(o['estado'] as String?)));
     if (ok == true) _recargar();
   }
 
@@ -464,6 +466,7 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
     final abierta = otAbierta(estado);
     final adm = widget.permisos.administra;
     final pendientes = tareas.where((t) => !const {'aprobada', 'cancelada'}.contains(t['estado'])).length;
+    final aprobadas = tareas.where((t) => t['estado'] == 'aprobada').toList();
 
     final acciones = <Widget>[
       if (adm && (estado == 'solicitud' || estado == 'diagnostico'))
@@ -500,7 +503,7 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
           icon: const Icon(Icons.play_arrow),
           label: const Text('Llegó la refacción'),
         ),
-      if (adm && pendientes == 0 && const {'autorizada', 'en_reparacion', 'espera_refaccion'}.contains(estado))
+      if (adm && pendientes == 0 && aprobadas.isNotEmpty && puedeTrabajarOt(estado))
         OutlinedButton.icon(
           onPressed: () => _hacer(() => DatosTaller.cambiarEstadoOt(widget.id, 'terminada'), 'OT terminada'),
           icon: const Icon(Icons.task_alt),
@@ -563,6 +566,14 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Wrap(spacing: 8, runSpacing: 8, children: acciones),
             ),
+          if (adm && (estado == 'solicitud' || estado == 'diagnostico'))
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.info_outline, color: Color(0xFF1565C0)),
+                title: Text('Falta autorizar la OT'),
+                subtitle: Text('Puedes agregar y asignar tareas, pero ninguna empieza hasta autorizar.'),
+              ),
+            ),
           if (estado == 'por_autorizar' && !widget.permisos.autoriza)
             const Card(
               child: ListTile(
@@ -586,7 +597,6 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                 _Dato('Costo estimado', dinero('costo_estimado')),
                 _Dato('Costo final', dinero('costo_final')),
                 _Dato('Autorizado hasta', dinero('monto_autorizado')),
-                _Dato('Trabajo realizado', o['trabajo_realizado'] as String?),
               ]),
             ),
           ),
@@ -598,7 +608,7 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                   const SizedBox(width: 8),
                   Expanded(child: Text('Tareas', style: tema.textTheme.titleMedium)),
                   if (adm && abierta && estado != 'terminada')
-                    TextButton.icon(onPressed: _nuevaTarea, icon: const Icon(Icons.add), label: const Text('Agregar')),
+                    TextButton.icon(onPressed: () => _nuevaTarea(o), icon: const Icon(Icons.add), label: const Text('Agregar')),
                 ]),
                 if (tareas.isEmpty)
                   const Padding(
@@ -609,6 +619,27 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
               ]),
             ),
           ),
+          if (aprobadas.isNotEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Trabajo realizado', style: tema.textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  for (final t in aprobadas)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Text('• ${t['descripcion']} — ${t['mecanico'] ?? '—'}, '
+                          '${duracion(t['minutos_trabajados'] as num?)}'
+                          '${t['nota_mecanico'] != null ? '. ${t['nota_mecanico']}' : ''}'),
+                    ),
+                  if (o['trabajo_realizado'] != null) ...[
+                    const SizedBox(height: 4),
+                    Text('${o['trabajo_realizado']}'),
+                  ],
+                ]),
+              ),
+            ),
           Card(
             child: ExpansionTile(
               title: const Text('Historial'),
@@ -616,8 +647,12 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                 for (final h in historial)
                   ListTile(
                     dense: true,
-                    leading: Icon(estadoOt(h['estado'] as String?).$3, color: estadoOt(h['estado'] as String?).$2),
-                    title: Text(estadoOt(h['estado'] as String?).$1 + (h['nota'] != null ? ' — ${h['nota']}' : '')),
+                    leading: h['tarea_id'] != null
+                        ? const Icon(Icons.build_circle_outlined, color: Color(0xFF455A64))
+                        : Icon(estadoOt(h['estado'] as String?).$3, color: estadoOt(h['estado'] as String?).$2),
+                    title: Text(h['tarea_id'] != null
+                        ? '${h['nota'] ?? ''}'
+                        : estadoOt(h['estado'] as String?).$1 + (h['nota'] != null ? ' — ${h['nota']}' : '')),
                     subtitle: Text('${fechaHora(h['en'] as String?)} · ${h['usuario'] ?? 'Sistema'}'),
                   ),
               ],
@@ -670,7 +705,8 @@ class _FilaTarea extends StatelessWidget {
         Row(children: [
           const Icon(Icons.timer_outlined, size: 14),
           const SizedBox(width: 4),
-          Cronometro(minutosBase: (t['minutos_trabajados'] as num?) ?? 0, corriendo: corriendo),
+          Cronometro(
+              key: ValueKey('${t['id']}'), minutosBase: (t['minutos_trabajados'] as num?) ?? 0, corriendo: corriendo),
           if (est != null) Text(' de ${duracion(est)} estimados'),
         ]),
         if (t['motivo_pausa'] != null && t['estado'] == 'en_pausa') Text('Pausa: ${t['motivo_pausa']}'),
@@ -694,7 +730,6 @@ class _DialogoDiagnostico extends StatefulWidget {
 
 class _DialogoDiagnosticoState extends State<_DialogoDiagnostico> {
   late final _diag = TextEditingController(text: widget.o['diagnostico'] as String?);
-  late final _trabajo = TextEditingController(text: widget.o['trabajo_realizado'] as String?);
   late final _estimado = TextEditingController(text: _num(widget.o['costo_estimado']));
   late final _final = TextEditingController(text: _num(widget.o['costo_final']));
   late final _falla = TextEditingController(text: widget.o['falla'] as String?);
@@ -709,7 +744,7 @@ class _DialogoDiagnosticoState extends State<_DialogoDiagnostico> {
 
   @override
   void dispose() {
-    for (final c in [_diag, _trabajo, _estimado, _final, _falla]) {
+    for (final c in [_diag, _estimado, _final, _falla]) {
       c.dispose();
     }
     super.dispose();
@@ -728,7 +763,6 @@ class _DialogoDiagnosticoState extends State<_DialogoDiagnostico> {
         'prioridad': _prioridad,
         'sistema': _sistema,
         'diagnostico': _diag.text.trim(),
-        'trabajo_realizado': _trabajo.text.trim(),
         'externo': _externo,
         'proveedor_id': _externo ? _proveedor : null,
         'costo_estimado': _leer(_estimado),
@@ -827,14 +861,6 @@ class _DialogoDiagnosticoState extends State<_DialogoDiagnostico> {
                 ),
               ),
             ]),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _trabajo,
-              minLines: 2,
-              maxLines: 5,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Trabajo realizado'),
-            ),
           ]),
         ),
       ),
@@ -851,7 +877,8 @@ class _DialogoTarea extends StatefulWidget {
   final String otId;
   final List<Fila> mecanicos;
   final Fila? tarea;
-  const _DialogoTarea({required this.otId, required this.mecanicos, this.tarea});
+  final bool puedeEmpezar; // la OT ya está autorizada
+  const _DialogoTarea({required this.otId, required this.mecanicos, this.tarea, this.puedeEmpezar = false});
 
   @override
   State<_DialogoTarea> createState() => _DialogoTareaState();
@@ -883,7 +910,7 @@ class _DialogoTareaState extends State<_DialogoTarea> {
           'descripcion': _desc.text.trim(),
           'mecanico_id': _mecanico,
           'minutos_estimados': min,
-          'iniciar': _mecanico != null && _empezar,
+          'iniciar': widget.puedeEmpezar && _mecanico != null && _empezar,
         });
       } else {
         await DatosTaller.editarTarea({'id': widget.tarea!['id'], 'descripcion': _desc.text.trim(), 'minutos_estimados': min});
@@ -932,7 +959,7 @@ class _DialogoTareaState extends State<_DialogoTarea> {
                 ],
                 onChanged: (v) => setState(() => _mecanico = v),
               ),
-              if (_mecanico != null)
+              if (_mecanico != null && widget.puedeEmpezar)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Empieza ahora'),

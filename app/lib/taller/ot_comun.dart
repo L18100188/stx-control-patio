@@ -41,6 +41,9 @@ const sistemas = [
 ];
 const motivosPausa = ['Esperando refacción', 'Comida', 'Fin de turno', 'Se le pidió otra cosa', 'Otro'];
 
+/// ¿Ya se puede trabajar? (OT autorizada, en reparación o en espera de refacción)
+bool puedeTrabajarOt(String? e) => const {'autorizada', 'en_reparacion', 'espera_refaccion'}.contains(e);
+
 bool otAbierta(String? e) => !const {'liberada', 'rechazada', 'cancelada'}.contains(e);
 
 String unidadTexto(Fila f) =>
@@ -78,13 +81,28 @@ class Cronometro extends StatefulWidget {
 }
 
 class _CronometroState extends State<Cronometro> {
-  final _desde = DateTime.now();
+  DateTime _desde = DateTime.now();
   Timer? _timer;
+
+  void _arrancar() {
+    _timer?.cancel();
+    _timer = widget.corriendo ? Timer.periodic(const Duration(seconds: 1), (_) => setState(() {})) : null;
+  }
 
   @override
   void initState() {
     super.initState();
-    if (widget.corriendo) _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    _arrancar();
+  }
+
+  // Al recargar llega un valor nuevo del servidor: se cuenta desde ese momento
+  @override
+  void didUpdateWidget(Cronometro viejo) {
+    super.didUpdateWidget(viejo);
+    if (viejo.minutosBase != widget.minutosBase || viejo.corriendo != widget.corriendo) {
+      _desde = DateTime.now();
+      _arrancar();
+    }
   }
 
   @override
@@ -212,6 +230,7 @@ Future<bool> accionesTareaTaller(BuildContext context, Fila t,
   final estado = t['estado'] as String?;
   final abierta = !const {'aprobada', 'cancelada'}.contains(estado);
   final quien = t['mecanico'] as String?;
+  final autorizada = puedeTrabajarOt(t['estado_ot'] as String?);
   final accion = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -224,9 +243,10 @@ Future<bool> accionesTareaTaller(BuildContext context, Fila t,
         ),
         if (quien != null && (estado == 'asignada' || estado == 'en_pausa'))
           ListTile(
-              leading: const Icon(Icons.play_arrow, color: Color(0xFFEF6C00)),
+              enabled: autorizada,
+              leading: Icon(Icons.play_arrow, color: autorizada ? const Color(0xFFEF6C00) : null),
               title: Text(estado == 'en_pausa' ? 'Reanudar' : 'Empezar'),
-              subtitle: Text('$quien empieza a trabajar; corre el contador'),
+              subtitle: Text(autorizada ? '$quien empieza a trabajar; corre el contador' : 'Primero autoriza la OT'),
               onTap: () => Navigator.pop(d, 'empezar')),
         if (estado == 'en_curso')
           ListTile(

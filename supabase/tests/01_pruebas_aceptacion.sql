@@ -1223,6 +1223,14 @@ select pruebas.ok((select estado = 'liberada' and liberada_en is not null and ce
   'OT-28 Taller libera la unidad y el despachador recibe aviso');
 select pruebas.ok((select count(*) >= 6 from ot_historial where ot_id = (select id from ordenes_trabajo where folio = 1)),
   'OT-29 Cada cambio de estado queda en el historial');
+select pruebas.ok((select count(*) filter (where nota = 'Cambiar balatas — Empezó Juan Mecánico') = 1
+                          and count(*) filter (where nota = 'Cambiar balatas — Reanudó Juan Mecánico') = 1
+                          and count(*) filter (where nota = 'Cambiar balatas — Pausa: Esperando refacción') = 1
+                          and count(*) filter (where nota like 'Revisar fuga de aire — Regresada: Sigue la fuga%') = 1
+                          and count(*) filter (where nota like 'Cambiar balatas — Terminada y aprobada%'
+                                                 and usuario_id = '00000000-0000-0000-0000-0000000000a2') = 1
+                     from ot_historial where ot_id = (select id from ordenes_trabajo where folio = 1)),
+  'OT-29b El historial guarda los avances de cada tarea y quién los marcó');
 set role authenticated;
 
 -- Taller externo: siempre autoriza la directora; puede rechazar
@@ -1251,6 +1259,11 @@ select ordenar_cola((select id from personal_taller where nombre = 'Juan Mecáni
   array[(select id from ot_tareas where descripcion = 'Luz de freno'), (select id from ot_tareas where descripcion = 'Luz trasera')]);
 select pruebas.ok((select posicion = 1 from ot_tareas where descripcion = 'Luz de freno')
                   and (select posicion = 2 from ot_tareas where descripcion = 'Luz trasera'), 'OT-34 Taller ordena la cola');
+select pruebas.falla($q$ select iniciar_tarea((select id from ot_tareas where descripcion = 'Luz de freno')) $q$,
+  'Autoriza la OT antes de empezar', 'OT-34b Sin autorizar la OT no se empieza ninguna tarea');
+select pruebas.falla($q$ select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 3),
+  'descripcion', 'Faro', 'mecanico_id', (select id from personal_taller where nombre = 'Pedro Mecánico'), 'iniciar', true)) $q$,
+  'Autoriza la OT antes de empezar', 'OT-34c Tampoco con "Empieza ahora"');
 select pruebas.falla($q$ select cancelar_ot((select id from ordenes_trabajo where folio = 3), '') $q$,
   'motivo', 'OT-35 Cancelar pide motivo');
 select cancelar_ot((select id from ordenes_trabajo where folio = 3), 'Se duplicó');
@@ -1262,6 +1275,10 @@ select pruebas.ok(not exists (select 1 from v_mecanicos where nombre = 'Juan Mec
                   and (select mecanico = 'Juan Mecánico' from v_tareas where descripcion = 'Cambiar balatas'),
   'OT-37 La baja lo quita de la lista y conserva su historial');
 select crear_ot(jsonb_build_object('unidad_id', (select id from unidades where numero = 'OT-T1'), 'falla', 'Llantas'));
+select editar_ot(jsonb_build_object('id', (select id from ordenes_trabajo where folio = 4), 'costo_estimado', 100));
+select pedir_autorizacion_ot((select id from ordenes_trabajo where folio = 4));
+select pruebas.falla($q$ select cambiar_estado_ot((select id from ordenes_trabajo where folio = 4), 'terminada') $q$,
+  'ninguna tarea terminada', 'OT-37b Una OT sin tareas terminadas no se termina');
 select pruebas.falla($q$ select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
   'descripcion', 'x', 'mecanico_id', (select id from personal_taller where nombre = 'Juan Mecánico'))) $q$,
   'personal de taller activo', 'OT-38 No se asigna a personal dado de baja');
