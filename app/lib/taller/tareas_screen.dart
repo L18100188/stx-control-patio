@@ -8,7 +8,8 @@ import 'ordenes_screen.dart';
 import 'ot_comun.dart';
 
 /// Pantalla del mecánico que usa la app con su usuario (opcional).
-/// Solo consulta: ve lo que le asignó taller. Taller marca los tiempos.
+/// Solo consulta: ve lo que le asignó taller. Los tiempos y costos son
+/// internos de taller: el servidor no se los manda.
 class MisTareasScreen extends StatefulWidget {
   const MisTareasScreen({super.key});
 
@@ -18,13 +19,13 @@ class MisTareasScreen extends StatefulWidget {
 
 class _MisTareasScreenState extends State<MisTareasScreen> {
   late Future<List<Fila>> _tareas = _cargar();
-  String? _yo; // mi registro en personal de taller
+  bool _ligado = true; // ¿su usuario está ligado al personal de taller?
   Timer? _auto;
 
   Future<List<Fila>> _cargar() async {
-    final r = await Future.wait([DatosTaller.tareasAbiertas(), DatosTaller.mecanicos()]);
-    _yo = r[1].where((m) => m['perfil_id'] == DatosTaller.miId).firstOrNull?['id'] as String?;
-    return r[0];
+    final (ligado, tareas) = await DatosTaller.misTareasMecanico();
+    _ligado = ligado;
+    return tareas;
   }
 
   @override
@@ -58,7 +59,7 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
         future: _tareas,
         builder: (context, snap) {
           if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: _recargar);
-          final mias = _yo == null ? const <Fila>[] : snap.data!.where((t) => t['mecanico_id'] == _yo).toList();
+          final mias = snap.data!;
           final enCurso = mias.where((t) => t['estado'] == 'en_curso').firstOrNull;
           final cola = mias.where((t) => t['estado'] == 'asignada' || t['estado'] == 'en_pausa').toList()
             ..sort(compararCola);
@@ -74,17 +75,17 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
                     color: Theme.of(context).colorScheme.surfaceContainerHighest,
                     child: ListTile(
                       leading: const Icon(Icons.info_outline),
-                      title: Text(_yo == null
+                      title: Text(!_ligado
                           ? 'Tu usuario no está ligado al personal de taller'
                           : 'Aquí ves lo que te asignó taller'),
-                      subtitle: Text(_yo == null
+                      subtitle: Text(!_ligado
                           ? 'Pide al jefe de taller o a Alexis que te liguen en "Personal de taller".'
                           : 'El jefe o Alexis marcan cuándo empiezas, pausas y terminas.'),
                     ),
                   ),
                   const SizedBox(height: 8),
                   if (enCurso != null) _TareaEnCurso(t: enCurso),
-                  if (_yo != null && enCurso == null)
+                  if (_ligado && enCurso == null)
                     const Padding(
                       padding: EdgeInsets.all(8),
                       child: Text('Sin tarea en curso.'),
@@ -92,7 +93,7 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
                   const SizedBox(height: 12),
                   if (cola.isNotEmpty) _Titulo('Siguen en tu cola (${cola.length})'),
                   for (final (i, t) in cola.indexed) _TarjetaTarea(t: t, siguiente: i == 0 && enCurso == null),
-                  if (_yo != null && cola.isEmpty)
+                  if (_ligado && cola.isEmpty)
                     const Padding(padding: EdgeInsets.all(8), child: Text('Tu cola está vacía.')),
                   if (revision.isNotEmpty) ...[
                     const SizedBox(height: 12),
@@ -128,7 +129,6 @@ class _TareaEnCurso extends StatelessWidget {
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     const naranja = Color(0xFFEF6C00);
-    final est = (t['minutos_estimados'] as num?)?.toInt();
     return Card(
       elevation: 4,
       shape: RoundedRectangleBorder(
@@ -153,18 +153,6 @@ class _TareaEnCurso extends StatelessWidget {
             const SizedBox(height: 8),
             Text('${t['descripcion']}', style: tema.textTheme.titleLarge),
             Text('${t['folio_texto']} · ${unidadTexto(t)}'),
-            const SizedBox(height: 12),
-            Center(
-              child: Cronometro(
-                minutosBase: (t['minutos_trabajados'] as num?) ?? 0,
-                corriendo: true,
-                estilo: tema.textTheme.displaySmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-            if (est != null) Center(child: Text('Estimado: ${duracion(est)}')),
           ],
         ),
       ),
@@ -180,7 +168,6 @@ class _TarjetaTarea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (texto, color, icono) = estadoTarea(t['estado'] as String?);
-    final est = (t['minutos_estimados'] as num?)?.toInt();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -203,9 +190,6 @@ class _TarjetaTarea extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Etiqueta(siguiente ? 'Siguiente' : texto, siguiente ? const Color(0xFF2E7D32) : color, icono: icono),
-                if (((t['minutos_trabajados'] as num?) ?? 0) > 0)
-                  Etiqueta('Trabajado ${duracion(t['minutos_trabajados'] as num?)}', const Color(0xFF455A64)),
-                if (est != null) Etiqueta('Estimado ${duracion(est)}', const Color(0xFF455A64)),
               ],
             ),
             if (t['estado'] == 'en_pausa' && t['motivo_pausa'] != null) ...[
@@ -596,6 +580,118 @@ class _TarjetaMecanico extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Órdenes abiertas para el mecánico: qué unidades están en taller y qué
+/// se les hace. Sin costos, proveedor ni tiempos.
+class OtAbiertasMecanicoScreen extends StatefulWidget {
+  const OtAbiertasMecanicoScreen({super.key});
+
+  @override
+  State<OtAbiertasMecanicoScreen> createState() => _OtAbiertasMecanicoScreenState();
+}
+
+class _OtAbiertasMecanicoScreenState extends State<OtAbiertasMecanicoScreen> {
+  late Future<List<Fila>> _lista = DatosTaller.otAbiertasMecanico();
+  String _buscar = '';
+
+  void _recargar() => setState(() {
+        _lista = DatosTaller.otAbiertasMecanico();
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Órdenes abiertas'),
+        actions: [IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh))],
+      ),
+      body: FutureBuilder<List<Fila>>(
+        future: _lista,
+        builder: (context, snap) {
+          if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: _recargar);
+          final q = _buscar.trim().toUpperCase();
+          final lista = snap.data!
+              .where((o) =>
+                  q.isEmpty ||
+                  [o['folio_texto'], o['unidad_numero'], o['falla'], o['sistema']]
+                      .any((x) => (x ?? '').toString().toUpperCase().contains(q)))
+              .toList();
+          return RefreshIndicator(
+            onRefresh: () async => _recargar(),
+            child: Angosto(
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+                children: [
+                  TextField(
+                    decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search), hintText: 'Buscar por folio, unidad o falla'),
+                    onChanged: (v) => setState(() => _buscar = v),
+                  ),
+                  const SizedBox(height: 8),
+                  if (lista.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Text('No hay órdenes abiertas.', textAlign: TextAlign.center),
+                    ),
+                  for (final o in lista) _TarjetaOtMecanico(o: o),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TarjetaOtMecanico extends StatelessWidget {
+  final Fila o;
+  const _TarjetaOtMecanico({required this.o});
+
+  @override
+  Widget build(BuildContext context) {
+    final (texto, color, icono) = estadoOt(o['estado'] as String?);
+    final tareas = [for (final t in (o['tareas'] as List? ?? const [])) Map<String, dynamic>.from(t as Map)];
+    final unidad = [unidadTexto(o), o['marca'], o['modelo']].where((x) => x != null).join(' · ');
+    return Card(
+      child: ExpansionTile(
+        shape: const Border(),
+        title: Text('${o['folio_texto']} · $unidad'),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Wrap(spacing: 6, runSpacing: 4, children: [
+            Etiqueta(texto, color, icono: icono),
+            if (o['prioridad'] == 'urgente') const Etiqueta('Urgente', Color(0xFFC62828), icono: Icons.priority_high),
+            if (o['externo'] == true) const Etiqueta('Taller externo', Color(0xFF6D4C41)),
+          ]),
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (o['sistema'] != null) Text('Sistema: ${o['sistema']}'),
+          Text('Falla: ${o['falla'] ?? '—'}'),
+          if (o['diagnostico'] != null) Text('Diagnóstico: ${o['diagnostico']}'),
+          const SizedBox(height: 8),
+          Text('Tareas', style: Theme.of(context).textTheme.titleSmall),
+          if (tareas.isEmpty) const Text('Sin tareas todavía.'),
+          for (final t in tareas)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                Icon(estadoTarea(t['estado'] as String?).$3, size: 18, color: estadoTarea(t['estado'] as String?).$2),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text('${t['descripcion']} — ${t['mecanico'] ?? 'Sin asignar'} '
+                      '(${estadoTarea(t['estado'] as String?).$1})'),
+                ),
+              ]),
+            ),
+        ],
       ),
     );
   }

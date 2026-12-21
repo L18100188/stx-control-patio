@@ -1159,13 +1159,23 @@ select pruebas.ok(exists (select 1 from push_cola where usuario_id = '00000000-0
 set role authenticated;
 
 -- El mecánico con usuario (opcional) solo consulta
+select id as fuga from ot_tareas where descripcion = 'Revisar fuga de aire' \gset
 select pruebas.como('00000000-0000-0000-0000-0000000000a5');
-select pruebas.ok((select count(*) = 1 from v_tareas where mecanico = 'Pedro Mecánico' and estado = 'asignada')
-                  and (select count(*) >= 1 from v_ordenes_trabajo where estado = 'en_reparacion'),
-  'OT-16 El mecánico ve las tareas que le asignaron y las OT abiertas');
-select pruebas.falla($q$ select iniciar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire')) $q$,
+select pruebas.ok((select (r->>'ligado')::boolean and jsonb_array_length(r->'tareas') = 1
+                             and r->'tareas'->0->>'descripcion' = 'Revisar fuga de aire'
+                             and not (r->'tareas'->0 ? 'minutos_trabajados')
+                        from mis_tareas_mecanico() r),
+  'OT-16 El mecánico ve las tareas que le asignaron, sin tiempos');
+select pruebas.ok((select jsonb_array_length(r) >= 1 and not (r->0 ? 'costo_estimado') and not (r->0 ? 'proveedor')
+                        from ot_abiertas_mecanico() r),
+  'OT-16b El mecánico ve las OT abiertas, sin costos');
+select pruebas.ok((select count(*) from ordenes_trabajo) = 0 and (select count(*) from v_ordenes_trabajo) = 0
+                  and (select count(*) from v_tareas) = 0 and (select count(*) from ot_tramos) = 0
+                  and (select count(*) from personal_taller) = 0,
+  'OT-16c El mecánico no lee costos ni tiempos directo de las tablas');
+select pruebas.falla(format('select iniciar_tarea(%L)', :'fuga'),
   'Solo taller marca', 'OT-17 El mecánico no empieza tareas, ni las suyas');
-select pruebas.falla($q$ select tomar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire')) $q$,
+select pruebas.falla(format('select tomar_tarea(%L)', :'fuga'),
   'las asigna taller', 'OT-17b El mecánico no toma tareas');
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
 select iniciar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'));
@@ -1263,6 +1273,8 @@ select pruebas.ok((select count(*) from ordenes_trabajo) = 0 and (select count(*
 select pruebas.ok((select count(*) from personal_taller) = 0 and (select count(*) from v_mecanicos) = 0,
   'OT-39b Caseta no ve al personal de taller');
 select pruebas.falla($q$ select crear_ot('{}') $q$, 'No tienes permiso', 'OT-40 Caseta no crea OT');
+select pruebas.falla($q$ select ot_abiertas_mecanico() $q$, 'Solo para usuarios de mecánico',
+  'OT-40b Caseta no usa las consultas del mecánico');
 select pruebas.falla($q$ select guardar_personal_taller('{"nombre":"X"}') $q$, 'No tienes permiso',
   'OT-41 Caseta no da de alta personal de taller');
 

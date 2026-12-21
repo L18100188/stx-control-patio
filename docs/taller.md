@@ -47,8 +47,9 @@ Reglas:
 - Estados de la OT: solicitud → diagnóstico → (por autorizar) → autorizada → en reparación ⇄ espera de refacción → terminada → liberada. También rechazada o cancelada, con motivo.
 - Si el costo sube por encima de lo autorizado y le toca a la directora, la OT vuelve a *Por autorizar*.
 - Mientras la OT espera a la directora no se pueden iniciar tareas (la revisión sí puede empezar antes de autorizar).
-- **Los mecánicos no usan la app** (versión 1.9.2). Son *personal de taller*: una lista sin usuario ni contraseña. El jefe de taller o Alexis marcan sus tareas desde el tablero: **Empezar**, **Pausar** (con motivo) y **Terminada** (ya revisada; se aprueba en el mismo paso). Cada tramo guarda quién lo marcó.
-- **Usuario de mecánico (opcional)**: si un mecánico quiere, se le crea un usuario con rol *Mecánico* y taller lo liga a su registro en *Personal de taller → Editar → Usuario de la app*. Con él **solo consulta**: *Mis tareas* (lo que le asignaron, su contador y su cola) y *Órdenes abiertas*. No puede empezar, pausar, terminar ni tomar tareas.
+- **Los mecánicos no usan la app** (versión 1.9.3). Son *personal de taller*: una lista sin usuario ni contraseña. El jefe de taller o Alexis marcan sus tareas desde el tablero: **Empezar**, **Pausar** (con motivo) y **Terminada** (ya revisada; se aprueba en el mismo paso). Cada tramo guarda quién lo marcó.
+- **Usuario de mecánico (opcional)**: si un mecánico quiere, se le crea un usuario con rol *Mecánico* y taller lo liga a su registro en *Personal de taller → Editar → Usuario de la app*. Con él **solo consulta**: *Mis tareas* (lo que le asignaron y su cola) y *Órdenes abiertas* (unidad, falla, diagnóstico y tareas). No puede empezar, pausar, terminar ni tomar tareas.
+- **Costos y tiempos son internos de taller.** El mecánico no ve montos, proveedor, contador ni tiempo estimado; el servidor no se los manda aunque consulte la base de datos directamente.
 - Si algún día se pone una terminal o tableta en el taller, se puede usar la misma cuenta.
 - Cada mecánico tiene solo una tarea en curso. No se da de baja a quien tiene tareas pendientes: primero se reasignan.
 - El tiempo se guarda en el servidor por tramos (iniciar/reanudar → pausar/terminar): **trabajado** sin pausas y **total** desde que se asignó.
@@ -60,6 +61,6 @@ Pendiente para las siguientes partes de la Fase 1: cotizaciones y facturas (1B),
 ### Instalar la Fase 1A en Supabase
 
 1. **SQL Editor:** ejecuta `supabase/migrations/20261220000025_ordenes_trabajo.sql`.
-2. Ejecuta también, en orden: `supabase/migrations/20261221000026_personal_taller.sql` (mecánicos sin app) y `20261222000027_mecanico_solo_consulta.sql` (el usuario de mecánico solo consulta). Los usuarios mecánico que ya existían pasan a la lista de personal, ya ligados, con sus tareas y tiempos.
-3. Genera el APK y la web nuevos (versión 1.9.2).
+2. Ejecuta también, en orden: `supabase/migrations/20261221000026_personal_taller.sql` (mecánicos sin app) `20261222000027_mecanico_solo_consulta.sql` (el usuario de mecánico solo consulta) y `20261223000028_mecanico_sin_costos.sql` (sin costos ni tiempos para el mecánico). Los usuarios mecánico que ya existían pasan a la lista de personal, ya ligados, con sus tareas y tiempos.
+3. Genera el APK y la web nuevos (versión 1.9.3).
 4. En la app, como jefe de taller o Alexis: *Personal de taller* → agrega a los mecánicos y ayudantes.

@@ -285,7 +285,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion('Mis tareas', Icons.handyman, 'Lo que me asignó taller', const Color(0xFFEF6C00),
           () => _abrirTaller(() => taller.MisTareasScreen())),
       _Opcion('Órdenes abiertas', Icons.assignment_outlined, 'Unidades en taller', const Color(0xFF1565C0),
-          () => _abrirTaller(() => taller.OrdenesScreen(permisos: _permisosOt, soloAbiertas: true))),
+          () => _abrirTaller(() => taller.OtAbiertasMecanicoScreen())),
     ] else ...[
     if (perfil.tieneTaller)
       _Opcion('Órdenes de trabajo', Icons.assignment_outlined, 'OT, autorización y tareas', const Color(0xFFEF6C00),

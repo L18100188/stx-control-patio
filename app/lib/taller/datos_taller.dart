@@ -138,6 +138,15 @@ class DatosTaller {
   static Future<void> pausarTarea(String id, String motivo) =>
       _db.rpc('pausar_tarea', params: {'p_id': id, 'p_motivo': motivo});
 
+  /// Usuario de mecánico (solo consulta): sus tareas, sin tiempos.
+  static Future<(bool, List<Fila>)> misTareasMecanico() async {
+    final r = Map<String, dynamic>.from(await _db.rpc('mis_tareas_mecanico') as Map);
+    return (r['ligado'] == true, _lista(r['tareas'] as List? ?? const []));
+  }
+
+  /// Usuario de mecánico: órdenes abiertas, sin costos.
+  static Future<List<Fila>> otAbiertasMecanico() async => _lista(await _db.rpc('ot_abiertas_mecanico') as List);
+
   static String get miId => _db.auth.currentUser?.id ?? '';
 
   static Future<List<Fila>> empresas() async =>

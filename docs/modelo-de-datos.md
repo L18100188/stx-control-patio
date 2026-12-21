@@ -28,6 +28,7 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20261220000025_ordenes_trabajo.sql` | Taller Fase 1A: órdenes de trabajo (folio, estados, autorización por monto) y tareas de mecánicos con tiempos |
 | `20261221000026_personal_taller.sql` | Mecánicos sin app: catálogo de personal de taller; taller marca las tareas a su nombre y cada tramo guarda quién lo registró |
 | `20261222000027_mecanico_solo_consulta.sql` | El usuario de mecánico (opcional) solo consulta; taller liga el usuario a su registro de personal |
+| `20261223000028_mecanico_sin_costos.sql` | El mecánico no lee costos ni tiempos: solo recibe sus tareas y las OT abiertas por dos funciones |
 | `20261219000024_avisos_caseta_director.sql` | La directora elige si recibe los avisos de caseta en su teléfono (apagados de inicio) |
 | `20261219000023_director_admin.sql` | Director(a) con los mismos permisos que el admin (`mi_rol()` la cuenta como admin) |
 | `20261218000022_taller_base.sql` | Taller Fase 0: permisos por módulo, unidades propias con documentos, operadores de STX, proveedores y ajustes de taller |
@@ -109,7 +110,7 @@ Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El 
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 293 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 296 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 
