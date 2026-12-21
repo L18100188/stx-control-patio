@@ -280,9 +280,13 @@ class _HomeScreenState extends State<HomeScreen> {
       taller.PermisosOt(administra: perfil.administraTaller, autoriza: perfil.esAdmin);
 
   List<_Opcion> get _opcionesTaller => [
-    if (perfil.rol == Rol.mecanico)
-      _Opcion('Mis tareas', Icons.handyman, 'Mi cola y tareas sin asignar', const Color(0xFFEF6C00),
+    // El mecánico con usuario (opcional) solo consulta
+    if (perfil.rol == Rol.mecanico) ...[
+      _Opcion('Mis tareas', Icons.handyman, 'Lo que me asignó taller', const Color(0xFFEF6C00),
           () => _abrirTaller(() => taller.MisTareasScreen())),
+      _Opcion('Órdenes abiertas', Icons.assignment_outlined, 'Unidades en taller', const Color(0xFF1565C0),
+          () => _abrirTaller(() => taller.OrdenesScreen(permisos: _permisosOt, soloAbiertas: true))),
+    ] else ...[
     if (perfil.tieneTaller)
       _Opcion('Órdenes de trabajo', Icons.assignment_outlined, 'OT, autorización y tareas', const Color(0xFFEF6C00),
           () => _abrirTaller(() => taller.OrdenesScreen(permisos: _permisosOt))),
@@ -303,10 +307,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion('Proveedores', Icons.storefront_outlined, 'Talleres, refacciones y llantas', const Color(0xFF6D4C41),
           () => _abrirTaller(() => taller.ProveedoresScreen(puedeEditar: perfil.administraTaller))),
     ],
-    // Quien solo tiene taller (jefe, mecánico) también consulta el patio
+    // Quien solo tiene taller (jefe) también consulta el patio
     if (!_secciones.contains(Seccion.caseta))
       _Opcion('Patio', Icons.grid_view_rounded, 'Qué unidades están dentro', ColoresStx.azulClaro,
           () => _abrir(PatioScreen(perfil: perfil))),
+    ],
   ];
 
   List<_Opcion> get _opcionesAdmin => [

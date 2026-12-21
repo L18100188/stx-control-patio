@@ -68,6 +68,10 @@ class DatosTaller {
   static Future<void> bajaPersonal(String id, String motivo) =>
       _db.rpc('baja_personal_taller', params: {'p_id': id, 'p_motivo': motivo});
 
+  /// Usuarios de mecánico activos, para ligarlos a su registro (opcional).
+  static Future<List<Fila>> usuariosMecanicos() async => _lista(
+      await _db.from('perfiles').select('id, nombre').eq('rol', 'mecanico').eq('activo', true).order('nombre'));
+
   static Future<void> reactivarPersonal(String id) => _db.rpc('reactivar_personal_taller', params: {'p_id': id});
 
   // Proveedores
@@ -130,12 +134,9 @@ class DatosTaller {
       _db.rpc('revisar_tarea', params: {'p_id': id, 'p_aprobar': aprobar, 'p_motivo': motivo});
   static Future<void> ordenarCola(String mecanico, List<String> tareas) =>
       _db.rpc('ordenar_cola', params: {'p_mecanico': mecanico, 'p_tareas': tareas});
-  static Future<void> tomarTarea(String id) => _db.rpc('tomar_tarea', params: {'p_id': id});
   static Future<void> iniciarTarea(String id) => _db.rpc('iniciar_tarea', params: {'p_id': id});
   static Future<void> pausarTarea(String id, String motivo) =>
       _db.rpc('pausar_tarea', params: {'p_id': id, 'p_motivo': motivo});
-  static Future<void> terminarTarea(String id, String? nota) =>
-      _db.rpc('terminar_tarea', params: {'p_id': id, 'p_nota': nota});
 
   static String get miId => _db.auth.currentUser?.id ?? '';
 

@@ -146,7 +146,7 @@ void main() {
     expect(find.text('Avisos de caseta en mi teléfono'), findsNothing);
   });
 
-  testWidgets('Mecánico: Mis tareas primero en su menú, sin desbordes', (tester) async {
+  testWidgets('Mecánico: solo Mis tareas y Órdenes abiertas, sin desbordes', (tester) async {
     tester.view.physicalSize = const Size(320, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -155,6 +155,9 @@ void main() {
     await tester.pumpWidget(_app(320, 1.25, const HomeScreen(perfil: mec)));
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('Mis tareas'), findsOneWidget);
+    expect(find.text('Órdenes abiertas'), findsOneWidget);
+    expect(find.text('Unidades de STX'), findsNothing);
+    expect(find.text('Patio'), findsNothing);
     expect(find.text('Tablero de taller'), findsNothing);
     expect(find.text('Por autorizar'), findsNothing);
     expect(tester.takeException(), isNull);

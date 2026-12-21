@@ -90,7 +90,7 @@ class _PersonalTallerScreenState extends State<PersonalTallerScreen> {
                   child: ListTile(
                     leading: Icon(Icons.info_outline),
                     title: Text('No necesitan usuario ni teléfono'),
-                    subtitle: Text('Taller marca sus tareas desde el tablero: empezar, pausar y terminada.'),
+                    subtitle: Text('Taller marca sus tareas desde el tablero. Si alguno quiere ver sus tareas en su teléfono, crea su usuario de mecánico y lígalo aquí.'),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -131,7 +131,7 @@ class _PersonalTallerScreenState extends State<PersonalTallerScreen> {
                           Text(p['especialidad'] as String? ?? 'Sin especialidad'),
                           if (p['numero_empleado'] != null) Text('· No. ${p['numero_empleado']}'),
                           if (p['telefono'] != null) Text('· ${p['telefono']}'),
-                          if (p['perfil_id'] != null) const Etiqueta('Usa la app', Colors.indigo, icono: Icons.phone_android),
+                          if (p['perfil_id'] != null) const Etiqueta('Ve sus tareas en la app', Colors.indigo, icono: Icons.phone_android),
                           if (p['activo'] != true) Etiqueta('BAJA: ${p['baja_motivo'] ?? ''}', Colors.grey),
                         ]),
                       ),
@@ -162,6 +162,8 @@ class _DialogoPersonalState extends State<_DialogoPersonal> {
   late final _numero = TextEditingController(text: widget.datos?['numero_empleado'] as String?);
   late final _telefono = TextEditingController(text: widget.datos?['telefono'] as String?);
   late final _especialidad = TextEditingController(text: widget.datos?['especialidad'] as String? ?? 'Mecánico');
+  late String? _usuario = widget.datos?['perfil_id'] as String?;
+  final _usuarios = DatosTaller.usuariosMecanicos();
   bool _enviando = false;
 
   @override
@@ -183,6 +185,7 @@ class _DialogoPersonalState extends State<_DialogoPersonal> {
         'numero_empleado': _numero.text,
         'especialidad': _especialidad.text,
         'telefono': _telefono.text,
+        'perfil_id': _usuario,
       }),
       exito: 'Guardado',
     );
@@ -232,6 +235,31 @@ class _DialogoPersonalState extends State<_DialogoPersonal> {
                 controller: _telefono,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(labelText: 'Teléfono'),
+              ),
+              const SizedBox(height: 12),
+              FutureBuilder<List<Fila>>(
+                future: _usuarios,
+                builder: (context, snap) {
+                  final lista = snap.data ?? const <Fila>[];
+                  // Si su usuario ya no está activo, se muestra igual para poder quitarlo
+                  final ids = {for (final u in lista) u['id']};
+                  return DropdownButtonFormField<String?>(
+                    initialValue: _usuario,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Usuario de la app (opcional)',
+                      helperText: 'Solo si quiere ver sus tareas en su teléfono',
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(value: null, child: Text('Sin usuario')),
+                      for (final u in lista)
+                        DropdownMenuItem<String?>(value: '${u['id']}', child: Text('${u['nombre']}')),
+                      if (_usuario != null && !ids.contains(_usuario))
+                        DropdownMenuItem<String?>(value: _usuario, child: const Text('Usuario inactivo')),
+                    ],
+                    onChanged: (v) => setState(() => _usuario = v),
+                  );
+                },
               ),
             ]),
           ),

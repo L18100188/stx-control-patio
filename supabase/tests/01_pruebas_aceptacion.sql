@@ -1084,10 +1084,19 @@ select pruebas.ok((select numero_empleado = 'M-01' from personal_taller where no
 select pruebas.falla($q$ select guardar_personal_taller('{"nombre":"Otro","numero_empleado":"M-01"}') $q$,
   'número de empleado', 'OT-0b Número de empleado sin repetir');
 reset role;
--- Pedro usa la app con su usuario (opcional, a futuro)
-update personal_taller set perfil_id = '00000000-0000-0000-0000-0000000000a5' where nombre = 'Pedro Mecánico';
 set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+-- Pedro quiere ver sus tareas en su teléfono (opcional): taller liga su usuario
+select pruebas.falla($q$ select guardar_personal_taller(jsonb_build_object('nombre', 'Juan Mecánico', 'id',
+  (select id from personal_taller where nombre = 'Juan Mecánico'), 'perfil_id', '00000000-0000-0000-0000-0000000000a2')) $q$,
+  'no es de mecánico', 'OT-0c Solo se liga un usuario de mecánico');
+select guardar_personal_taller(jsonb_build_object('id', (select id from personal_taller where nombre = 'Pedro Mecánico'),
+  'nombre', 'Pedro Mecánico', 'numero_empleado', 'M-02', 'perfil_id', '00000000-0000-0000-0000-0000000000a5'));
+select pruebas.ok((select perfil_id = '00000000-0000-0000-0000-0000000000a5' from personal_taller where nombre = 'Pedro Mecánico'),
+  'OT-0d Taller liga el usuario del mecánico a su registro');
+select pruebas.falla($q$ select guardar_personal_taller(jsonb_build_object('id', (select id from personal_taller where nombre = 'Juan Mecánico'),
+  'nombre', 'Juan Mecánico', 'perfil_id', '00000000-0000-0000-0000-0000000000a5')) $q$,
+  'ya está ligado', 'OT-0e Un usuario se liga a una sola persona');
 
 select guardar_unidad('{"tipo":"tractocamion","numero":"OT-T1","km_actual":1000}');
 select guardar_proveedor('{"nombre":"Taller Externo Uno","giro":"taller externo"}');
@@ -1149,17 +1158,20 @@ select pruebas.ok(exists (select 1 from push_cola where usuario_id = '00000000-0
                             and titulo = 'Tarea nueva asignada'), 'OT-15 Si el mecánico usa la app, le llega aviso');
 set role authenticated;
 
--- El mecánico con usuario (opcional) marca él mismo y taller revisa
+-- El mecánico con usuario (opcional) solo consulta
 select pruebas.como('00000000-0000-0000-0000-0000000000a5');
-select pruebas.falla($q$ select iniciar_tarea((select id from ot_tareas where descripcion = 'Ajustar frenos')) $q$,
-  'No tienes permiso', 'OT-16 Un mecánico no mueve la tarea de otro');
-select iniciar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'));
-select terminar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'), 'Cambié manguera');
-reset role;
-select pruebas.ok(exists (select 1 from push_cola where 'taller' = any (roles) and titulo = 'Tarea terminada, por revisar'),
-  'OT-17 Cuando el mecánico termina desde su app, taller recibe aviso');
-set role authenticated;
+select pruebas.ok((select count(*) = 1 from v_tareas where mecanico = 'Pedro Mecánico' and estado = 'asignada')
+                  and (select count(*) >= 1 from v_ordenes_trabajo where estado = 'en_reparacion'),
+  'OT-16 El mecánico ve las tareas que le asignaron y las OT abiertas');
+select pruebas.falla($q$ select iniciar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire')) $q$,
+  'Solo taller marca', 'OT-17 El mecánico no empieza tareas, ni las suyas');
+select pruebas.falla($q$ select tomar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire')) $q$,
+  'las asigna taller', 'OT-17b El mecánico no toma tareas');
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select iniciar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'));
+select terminar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'), 'Cambió manguera');
+select pruebas.ok((select estado = 'por_revisar' from ot_tareas where descripcion = 'Revisar fuga de aire'),
+  'OT-17c Taller puede dejar una tarea por revisar');
 select pruebas.falla($q$ select revisar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'), false, '') $q$,
   'qué hay que corregir', 'OT-18 Regresar pide motivo');
 select revisar_tarea((select id from ot_tareas where descripcion = 'Revisar fuga de aire'), false, 'Sigue la fuga');

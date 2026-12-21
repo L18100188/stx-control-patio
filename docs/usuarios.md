@@ -7,7 +7,7 @@
 | **Despachador** | `despachador` | Patio, Pendientes, Tablero, Reportes | Consultar; mandar a taller; retener o liberar unidades; resolver conflictos; autorizar o rechazar anomalías **solo si** `puede_autorizar = true`. No registra entradas ni salidas |
 | **Taller** (jefe de taller y su asistente) | `taller` | Patio, Órdenes de trabajo, Tablero, Personal de taller, Unidades de STX, Operadores, Proveedores | Manejar las OT, marcar las tareas de los mecánicos y dar de alta y de baja unidades, documentos, operadores, proveedores y personal de taller. Jefe y asistente tienen exactamente los mismos permisos |
 | **Director(a)** | `direccion` | Todo, igual que el administrador | Los mismos permisos que el administrador. Además, en la Fase 1 autoriza las OT arriba del monto y todo taller externo |
-| **Mecánico** | `mecanico` | Patio, módulo de taller (consulta) | Opcional, para el futuro: ver y marcar sus propias tareas. Hoy los mecánicos **no** necesitan usuario |
+| **Mecánico** | `mecanico` | Mis tareas, Órdenes abiertas | Opcional, solo consulta: ve las tareas que le asignó taller y las órdenes abiertas. Taller liga el usuario en *Personal de taller* |
 | **Consulta** | `consulta` | Patio, Tablero, Reportes | Solo consulta |
 
 **Módulos.** Además del rol, un usuario puede tener el módulo de **taller** aunque sea guardia, despachador o consulta. El administrador lo activa en *Usuarios → (usuario) → También ve el módulo de taller*. Los roles de taller, director(a) y mecánico ya lo traen.

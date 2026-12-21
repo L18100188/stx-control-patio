@@ -7,9 +7,8 @@ import 'datos_taller.dart';
 import 'ordenes_screen.dart';
 import 'ot_comun.dart';
 
-/// Pantalla del mecánico que usa la app con su usuario (opcional):
-/// su tarea en curso, su cola y las tareas sin asignar.
-/// Lo normal es que taller marque las tareas desde el tablero.
+/// Pantalla del mecánico que usa la app con su usuario (opcional).
+/// Solo consulta: ve lo que le asignó taller. Taller marca los tiempos.
 class MisTareasScreen extends StatefulWidget {
   const MisTareasScreen({super.key});
 
@@ -20,14 +19,13 @@ class MisTareasScreen extends StatefulWidget {
 class _MisTareasScreenState extends State<MisTareasScreen> {
   late Future<List<Fila>> _tareas = _cargar();
   String? _yo; // mi registro en personal de taller
+  Timer? _auto;
 
   Future<List<Fila>> _cargar() async {
     final r = await Future.wait([DatosTaller.tareasAbiertas(), DatosTaller.mecanicos()]);
     _yo = r[1].where((m) => m['perfil_id'] == DatosTaller.miId).firstOrNull?['id'] as String?;
     return r[0];
   }
-  Timer? _auto;
-  bool _ocupado = false;
 
   @override
   void initState() {
@@ -43,162 +41,67 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
   }
 
   void _recargar() {
-    if (!mounted || _ocupado) return;
+    if (!mounted) return;
     setState(() {
       _tareas = _cargar();
     });
   }
 
-  Future<void> _hacer(Future<void> Function() accion, String exito) async {
-    setState(() => _ocupado = true);
-    await intentar(context, accion, exito: exito);
-    if (!mounted) return;
-    _ocupado = false;
-    _recargar();
-  }
-
-  Future<void> _pausar(Fila t) async {
-    final m = await elegirMotivoPausa(context);
-    if (m != null && mounted) await _hacer(() => DatosTaller.pausarTarea('${t['id']}', m), 'Tarea en pausa');
-  }
-
-  Future<void> _terminar(Fila t) async {
-    final nota = await pedirTexto(context, 'Terminar tarea', etiqueta: '¿Qué hiciste? (opcional)', boton: 'Terminar');
-    if (nota != null && mounted) {
-      await _hacer(
-        () => DatosTaller.terminarTarea('${t['id']}', nota.isEmpty ? null : nota),
-        'Terminada. Taller la revisará.',
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: FutureBuilder<List<Fila>>(
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Mis tareas'),
+        actions: [IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh))],
+      ),
+      body: FutureBuilder<List<Fila>>(
         future: _tareas,
         builder: (context, snap) {
-          final todas = snap.data ?? const <Fila>[];
-          final mias = _yo == null ? const <Fila>[] : todas.where((t) => t['mecanico_id'] == _yo).toList();
-          final libres = todas.where((t) => t['estado'] == 'libre').toList()..sort(compararCola);
+          if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: _recargar);
+          final mias = _yo == null ? const <Fila>[] : snap.data!.where((t) => t['mecanico_id'] == _yo).toList();
           final enCurso = mias.where((t) => t['estado'] == 'en_curso').firstOrNull;
           final cola = mias.where((t) => t['estado'] == 'asignada' || t['estado'] == 'en_pausa').toList()
             ..sort(compararCola);
           final revision = mias.where((t) => t['estado'] == 'por_revisar').toList();
-          return Scaffold(
-            appBar: AppBar(
-              title: const Text('Mis tareas'),
-              actions: [IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh))],
-              bottom: TabBar(
-                labelColor: Colors.white,
-                unselectedLabelColor: Colors.white70,
-                indicatorColor: Colors.white,
-                labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                tabs: [
-                  Tab(text: 'Mis tareas (${cola.length + (enCurso == null ? 0 : 1)})'),
-                  Tab(text: 'Sin asignar (${libres.length})'),
+          return RefreshIndicator(
+            onRefresh: () async => _recargar(),
+            child: Angosto(
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+                children: [
+                  Card(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    child: ListTile(
+                      leading: const Icon(Icons.info_outline),
+                      title: Text(_yo == null
+                          ? 'Tu usuario no está ligado al personal de taller'
+                          : 'Aquí ves lo que te asignó taller'),
+                      subtitle: Text(_yo == null
+                          ? 'Pide al jefe de taller o a Alexis que te liguen en "Personal de taller".'
+                          : 'El jefe o Alexis marcan cuándo empiezas, pausas y terminas.'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (enCurso != null) _TareaEnCurso(t: enCurso),
+                  if (_yo != null && enCurso == null)
+                    const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Text('Sin tarea en curso.'),
+                    ),
+                  const SizedBox(height: 12),
+                  if (cola.isNotEmpty) _Titulo('Siguen en tu cola (${cola.length})'),
+                  for (final (i, t) in cola.indexed) _TarjetaTarea(t: t, siguiente: i == 0 && enCurso == null),
+                  if (_yo != null && cola.isEmpty)
+                    const Padding(padding: EdgeInsets.all(8), child: Text('Tu cola está vacía.')),
+                  if (revision.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    _Titulo('Esperando revisión de taller (${revision.length})'),
+                    for (final t in revision) _TarjetaTarea(t: t),
+                  ],
                 ],
               ),
             ),
-            body: !snap.hasData
-                ? EstadoCarga(snap: snap, reintentar: _recargar)
-                : TabBarView(
-                    children: [
-                      RefreshIndicator(
-                        onRefresh: () async => _recargar(),
-                        child: Angosto(
-                          child: ListView(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
-                            children: [
-                              if (_yo == null)
-                                const Card(
-                                  child: ListTile(
-                                    leading: Icon(Icons.info_outline),
-                                    title: Text('Tu usuario no está en el personal de taller'),
-                                    subtitle: Text('Taller marca tus tareas desde el tablero.'),
-                                  ),
-                                )
-                              else if (enCurso != null)
-                                _TareaEnCurso(
-                                  t: enCurso,
-                                  onPausar: _ocupado ? null : () => _pausar(enCurso),
-                                  onTerminar: _ocupado ? null : () => _terminar(enCurso),
-                                )
-                              else
-                                Card(
-                                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                                  child: ListTile(
-                                    leading: const Icon(Icons.coffee_outlined),
-                                    title: const Text('No tienes una tarea en curso'),
-                                    subtitle: Text(
-                                      cola.isNotEmpty
-                                          ? 'Inicia la siguiente de tu cola.'
-                                          : libres.isNotEmpty
-                                          ? 'Tu cola está vacía: toma una en Sin asignar.'
-                                          : 'Tu cola está vacía.',
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(height: 12),
-                              if (cola.isNotEmpty) _Titulo('Mi cola (${cola.length})'),
-                              for (final (i, t) in cola.indexed)
-                                _TarjetaTarea(
-                                  t: t,
-                                  siguiente: i == 0 && enCurso == null,
-                                  boton: FilledButton.icon(
-                                    onPressed: _ocupado || enCurso != null
-                                        ? null
-                                        : () => _hacer(
-                                            () => DatosTaller.iniciarTarea('${t['id']}'),
-                                            t['estado'] == 'en_pausa' ? 'Tarea reanudada' : 'Tarea iniciada',
-                                          ),
-                                    icon: const Icon(Icons.play_arrow),
-                                    label: Text(t['estado'] == 'en_pausa' ? 'Reanudar' : 'Iniciar'),
-                                  ),
-                                ),
-                              if (revision.isNotEmpty) ...[
-                                const SizedBox(height: 12),
-                                _Titulo('Esperando revisión de taller (${revision.length})'),
-                                for (final t in revision) _TarjetaTarea(t: t),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      RefreshIndicator(
-                        onRefresh: () async => _recargar(),
-                        child: Angosto(
-                          child: ListView(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
-                            children: [
-                              if (libres.isEmpty)
-                                const Padding(
-                                  padding: EdgeInsets.all(32),
-                                  child: Text('No hay tareas sin asignar.', textAlign: TextAlign.center),
-                                ),
-                              for (final t in libres)
-                                _TarjetaTarea(
-                                  t: t,
-                                  boton: FilledButton.tonalIcon(
-                                    onPressed: _ocupado || _yo == null
-                                        ? null
-                                        : () => _hacer(
-                                            () => DatosTaller.tomarTarea('${t['id']}'),
-                                            'La tarea quedó en tu cola',
-                                          ),
-                                    icon: const Icon(Icons.pan_tool_alt),
-                                    label: const Text('Tomar'),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
           );
         },
       ),
@@ -219,9 +122,7 @@ class _Titulo extends StatelessWidget {
 
 class _TareaEnCurso extends StatelessWidget {
   final Fila t;
-  final VoidCallback? onPausar;
-  final VoidCallback? onTerminar;
-  const _TareaEnCurso({required this.t, this.onPausar, this.onTerminar});
+  const _TareaEnCurso({required this.t});
 
   @override
   Widget build(BuildContext context) {
@@ -264,31 +165,6 @@ class _TareaEnCurso extends StatelessWidget {
               ),
             ),
             if (est != null) Center(child: Text('Estimado: ${duracion(est)}')),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                    onPressed: onPausar,
-                    icon: const Icon(Icons.pause),
-                    label: const Text('Pausar'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                      backgroundColor: const Color(0xFF2E7D32),
-                    ),
-                    onPressed: onTerminar,
-                    icon: const Icon(Icons.check),
-                    label: const Text('Terminar'),
-                  ),
-                ),
-              ],
-            ),
           ],
         ),
       ),
@@ -298,9 +174,8 @@ class _TareaEnCurso extends StatelessWidget {
 
 class _TarjetaTarea extends StatelessWidget {
   final Fila t;
-  final Widget? boton;
   final bool siguiente;
-  const _TarjetaTarea({required this.t, this.boton, this.siguiente = false});
+  const _TarjetaTarea({required this.t, this.siguiente = false});
 
   @override
   Widget build(BuildContext context) {
@@ -329,7 +204,7 @@ class _TarjetaTarea extends StatelessWidget {
               children: [
                 Etiqueta(siguiente ? 'Siguiente' : texto, siguiente ? const Color(0xFF2E7D32) : color, icono: icono),
                 if (((t['minutos_trabajados'] as num?) ?? 0) > 0)
-                  Etiqueta('Llevas ${duracion(t['minutos_trabajados'] as num?)}', const Color(0xFF455A64)),
+                  Etiqueta('Trabajado ${duracion(t['minutos_trabajados'] as num?)}', const Color(0xFF455A64)),
                 if (est != null) Etiqueta('Estimado ${duracion(est)}', const Color(0xFF455A64)),
               ],
             ),
@@ -344,7 +219,6 @@ class _TarjetaTarea extends StatelessWidget {
                 style: const TextStyle(color: Color(0xFFC62828), fontWeight: FontWeight.w600),
               ),
             ],
-            if (boton != null) ...[const SizedBox(height: 10), Align(alignment: Alignment.centerRight, child: boton!)],
           ],
         ),
       ),

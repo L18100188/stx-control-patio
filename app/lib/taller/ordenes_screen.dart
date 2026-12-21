@@ -15,7 +15,8 @@ class PermisosOt {
 class OrdenesScreen extends StatefulWidget {
   final PermisosOt permisos;
   final bool soloPorAutorizar;
-  const OrdenesScreen({super.key, required this.permisos, this.soloPorAutorizar = false});
+  final bool soloAbiertas; // mecánico: solo consulta las abiertas
+  const OrdenesScreen({super.key, required this.permisos, this.soloPorAutorizar = false, this.soloAbiertas = false});
 
   @override
   State<OrdenesScreen> createState() => _OrdenesScreenState();
@@ -47,7 +48,7 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Órdenes de trabajo'),
+        title: Text(widget.soloAbiertas ? 'Órdenes abiertas' : 'Órdenes de trabajo'),
         actions: [IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh))],
       ),
       floatingActionButton: widget.permisos.administra
@@ -77,6 +78,7 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
                 children: [
+                  if (!widget.soloAbiertas) ...[
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: SegmentedButton<String>(
@@ -98,6 +100,7 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
+                  ],
                   TextField(
                     decoration: const InputDecoration(
                         prefixIcon: Icon(Icons.search), hintText: 'Buscar por folio, unidad, falla o proveedor'),
