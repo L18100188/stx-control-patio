@@ -196,3 +196,11 @@ Dentro de cada OT aparecen tres tarjetas nuevas: **Cotizaciones**, **Facturas** 
 - **Adjuntar en la web:** el botón de elegir archivo (PDF, XML o foto) usa ahora el selector del navegador.
 
 **Instalar:** ejecuta `supabase/migrations/20261231000036_correcciones_1b.sql` y genera el APK y la web 2.5.0. No cambia ninguna función del servidor.
+
+### Versión 2.6.0: varias facturas a la vez y facturas tardías
+
+- **Varias facturas de una vez:** en *Facturas → Agregar → Con XML* se pueden elegir varios XML y sus PDF al mismo tiempo. Cada PDF se junta con el XML del mismo nombre (por ejemplo `A981.xml` y `A981.pdf`). Antes de guardar se ve la lista con proveedor, folio y total de cada una, y el total a registrar. Las repetidas o con error se marcan en rojo y no se guardan. A cada una se le puede adjuntar el PDF a mano.
+- **Solo PDF o ticket** (antes "Ticket sin XML"): proveedor y total a mano, con el PDF o la foto. El XML no es obligatorio. Tampoco el PDF: se puede agregar después con *Editar*.
+- **Facturas después de terminar o liberar la OT:** el costo final se ajusta solo por la diferencia (sube al agregar, baja al quitar), y queda en el historial. Si pasa de lo autorizado, llega un aviso a la directora.
+
+**Instalar:** ejecuta `supabase/migrations/20270101000037_factura_tardia.sql` y genera el APK y la web 2.6.0.

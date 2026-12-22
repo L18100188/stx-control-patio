@@ -1626,6 +1626,24 @@ select editar_documento_ot(jsonb_build_object('id', (select id from ot_documento
 select pruebas.ok((select total = 1160 and concepto = 'Balatas traseras' from ot_documentos where uuid_cfdi is not null),
   'EDIT-2 De una factura con XML no cambia el total, solo concepto, tarea y nota');
 
+-- Facturas que llegan después de terminar (OT folio 4, terminada)
+select pruebas.ok((select costo_final = 12000 + 1160 from ordenes_trabajo where folio = 4),
+  'TARDE-0 Las facturas agregadas a la OT terminada ya ajustaron su costo final (12,000 + 1,160)');
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+    'tipo', 'factura', 'total', 500, 'proveedor_nombre', 'Grúas del Norte', 'folio', 'G-1'));
+select pruebas.ok((select costo_final = 13660 from ordenes_trabajo where folio = 4)
+  and exists (select 1 from v_ot_historial where nota like 'Costo final actualizado por factura agregada: $13,160.00 → $13,660.00'),
+  'TARDE-1 Factura después de terminar: sube el costo final y queda en el historial');
+reset role;
+select pruebas.ok(exists (select 1 from push_cola where titulo = 'Gasto de OT arriba de lo autorizado'),
+  'TARDE-2 Si pasa de lo autorizado, avisa a la directora');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select anular_documento_ot((select id from ot_documentos where folio = 'G-1'), 'No era de esta OT');
+select pruebas.ok((select costo_final = 13160 from ordenes_trabajo where folio = 4),
+  'TARDE-3 Al quitarla, el costo final regresa');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------

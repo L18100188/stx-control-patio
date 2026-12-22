@@ -94,6 +94,15 @@ class _DocumentosOtState extends State<DocumentosOt> {
         _datos = _cargar();
       });
 
+  /// Después de agregar, editar o quitar una factura con la OT terminada, el costo final cambia.
+  void _refrescar(String tipo) {
+    if (tipo == 'factura' && const {'terminada', 'liberada'}.contains(widget.estado)) {
+      widget.alCambiarOt();
+    } else {
+      _recargar();
+    }
+  }
+
   bool get _admiteDocumentos => !const {'rechazada', 'cancelada'}.contains(widget.estado);
   bool get _diagnostico => widget.estado == 'solicitud' || widget.estado == 'diagnostico';
 
@@ -103,7 +112,7 @@ class _DocumentosOtState extends State<DocumentosOt> {
       barrierDismissible: false,
       builder: (_) => DialogoDocumentoOt(otId: widget.otId, tipo: tipo, tareas: widget.tareas),
     );
-    if (ok == true) _recargar();
+    if (ok == true) _refrescar(tipo);
   }
 
   Future<void> _editar(Fila d) async {
@@ -112,7 +121,7 @@ class _DocumentosOtState extends State<DocumentosOt> {
       barrierDismissible: false,
       builder: (_) => DialogoDocumentoOt(otId: widget.otId, tipo: d['tipo'] as String, tareas: widget.tareas, doc: d),
     );
-    if (ok == true) _recargar();
+    if (ok == true) _refrescar(d['tipo'] as String);
   }
 
   Future<void> _agregarFotos() async {
@@ -137,7 +146,7 @@ class _DocumentosOtState extends State<DocumentosOt> {
     final m = motivo;
     if (await intentar(context, () => DatosTaller.anularDocumentoOt(d['id'] as String, m),
         exito: foto ? 'Foto quitada' : 'Documento quitado')) {
-      _recargar();
+      _refrescar(d['tipo'] as String);
     }
   }
 
@@ -508,6 +517,23 @@ class _DetalleFactura extends StatelessWidget {
   }
 }
 
+/// Una factura del lote: su XML leído y, si lo hay, su PDF.
+class _FacturaLote {
+  final String nombre;
+  final String xml;
+  Fila? cfdi;
+  String? error;
+  _Archivo? pdf;
+  bool guardada = false;
+  _FacturaLote(this.nombre, this.xml);
+}
+
+String _base(String nombre) {
+  final n = nombre.toLowerCase();
+  final i = n.lastIndexOf('.');
+  return i < 0 ? n : n.substring(0, i);
+}
+
 /// Agregar una cotización o una factura.
 class DialogoDocumentoOt extends StatefulWidget {
   final String otId;
@@ -522,8 +548,8 @@ class DialogoDocumentoOt extends StatefulWidget {
 
 class _DialogoDocumentoOtState extends State<DialogoDocumentoOt> {
   late bool _conXml = widget.tipo == 'factura';
-  String? _xml;
-  Fila? _cfdi;
+  final List<_FacturaLote> _lote = [];
+  List<String> _pdfSueltos = const [];
   _Archivo? _archivo;
   String? _tarea;
   String? _fecha = fechaIso(DateTime.now());
@@ -572,28 +598,99 @@ class _DialogoDocumentoOtState extends State<DialogoDocumentoOt> {
     super.dispose();
   }
 
+  /// Elige uno o varios XML (y sus PDF). Cada PDF se junta con el XML del mismo nombre.
   Future<void> _elegirXml() async {
-    final f = await elegirArchivo(['xml']);
-    if (f == null) return;
+    final archivos = await elegirArchivos(['xml', 'pdf']);
+    if (archivos.isEmpty) return;
+    final xmls = archivos.where((a) => a.nombre.toLowerCase().endsWith('.xml')).toList();
+    final pdfs = archivos.where((a) => a.nombre.toLowerCase().endsWith('.pdf')).toList();
     setState(() {
       _leyendo = true;
       _error = null;
     });
-    try {
-      final xml = utf8.decode(f.bytes, allowMalformed: true);
-      final cfdi = await DatosTaller.leerCfdi(xml);
+    final nuevos = <_FacturaLote>[];
+    for (final x in xmls) {
+      final l = _FacturaLote(x.nombre, utf8.decode(x.bytes, allowMalformed: true));
+      try {
+        l.cfdi = await DatosTaller.leerCfdi(l.xml);
+        if (l.cfdi!['duplicada_en'] != null) l.error = 'Ya está registrada en ${l.cfdi!['duplicada_en']}';
+        if (_lote.any((o) => o.cfdi?['uuid'] == l.cfdi!['uuid'])) l.error = 'Repetida en esta lista';
+      } catch (e) {
+        l.error = mensajeDeError(e);
+      }
+      nuevos.add(l);
+    }
+    final sueltos = <String>[];
+    for (final p in pdfs) {
+      if (p.bytes.length > _maxBytes) {
+        sueltos.add('${p.nombre} (pesa más de 5 MB)');
+        continue;
+      }
+      final pdf = (nombre: p.nombre, bytes: p.bytes, tipo: 'application/pdf');
+      final par = nuevos.where((l) => _base(l.nombre) == _base(p.nombre)).firstOrNull ??
+          (xmls.length == 1 && pdfs.length == 1 ? nuevos.firstOrNull : null);
+      if (par != null && par.pdf == null) {
+        par.pdf = pdf;
+      } else {
+        sueltos.add(p.nombre);
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _lote.addAll(nuevos);
+      _pdfSueltos = sueltos;
+      _leyendo = false;
+      if (xmls.isEmpty) _error = 'Elige al menos un archivo XML';
+    });
+  }
+
+  Future<void> _pdfDe(_FacturaLote l) async {
+    final f = await elegirArchivo(['pdf', 'jpg', 'jpeg', 'png']);
+    if (f == null) return;
+    if (f.bytes.length > _maxBytes) return setState(() => _error = 'El archivo pesa más de 5 MB');
+    setState(() => l.pdf = (nombre: f.nombre, bytes: f.bytes, tipo: _tipoArchivo(f.nombre)));
+  }
+
+  /// Guarda las facturas del lote que se pudieron leer.
+  Future<void> _guardarLote() async {
+    final validas = _lote.where((l) => l.cfdi != null && l.error == null && !l.guardada).toList();
+    if (validas.isEmpty) return setState(() => _error = 'No hay facturas válidas para guardar');
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    var fallas = 0;
+    for (final l in validas) {
+      try {
+        final id = const Uuid().v4();
+        final a = l.pdf;
+        final ruta = a == null ? null : await DatosTaller.subirArchivoOt(widget.otId, id, a.bytes, a.tipo);
+        await DatosTaller.agregarDocumentoOt({
+          'id': id,
+          'ot_id': widget.otId,
+          'tipo': 'factura',
+          'tarea_id': _tarea,
+          'concepto': _concepto.text.trim(),
+          'nota': _nota.text.trim(),
+          'xml': l.xml,
+          'archivo': ?ruta,
+          if (a != null) 'archivo_tipo': a.tipo,
+        });
+        l.guardada = true;
+      } catch (e) {
+        l.error = mensajeDeError(e);
+        fallas++;
+      }
+      if (mounted) setState(() {});
+    }
+    if (!mounted) return;
+    if (fallas == 0) {
+      Navigator.pop(context, true);
+    } else {
       setState(() {
-        _xml = xml;
-        _cfdi = cfdi;
+        _guardando = false;
+        _error = 'Se guardaron ${validas.length - fallas}; $fallas tuvieron error (están marcadas en rojo)';
       });
-    } catch (e) {
-      setState(() {
-        _xml = null;
-        _cfdi = null;
-        _error = mensajeDeError(e);
-      });
-    } finally {
-      if (mounted) setState(() => _leyendo = false);
     }
   }
 
@@ -623,8 +720,7 @@ class _DialogoDocumentoOtState extends State<DialogoDocumentoOt> {
     if (_xmlFijo) {
       // factura con XML: solo concepto, tarea, nota y archivo
     } else if (_factura && _conXml) {
-      if (_cfdi == null) error = 'Elige el XML de la factura';
-      if (_cfdi?['duplicada_en'] != null) error = 'Esta factura ya está registrada en ${_cfdi!['duplicada_en']}';
+      return _guardarLote();
     } else {
       if (_proveedor.text.trim().isEmpty) error = 'Escribe el proveedor';
       if (total == null || total <= 0) error ??= 'Escribe el total';
@@ -670,14 +766,10 @@ class _DialogoDocumentoOtState extends State<DialogoDocumentoOt> {
         'nota': _nota.text.trim(),
         'archivo': ?ruta,
         if (a != null) 'archivo_tipo': a.tipo,
-        if (_factura && _conXml)
-          'xml': _xml
-        else ...{
-          'proveedor_nombre': _proveedor.text.trim(),
-          'total': total,
-          'folio': _folio.text.trim(),
-          'fecha': _fecha,
-        },
+        'proveedor_nombre': _proveedor.text.trim(),
+        'total': total,
+        'folio': _folio.text.trim(),
+        'fecha': _fecha,
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -694,7 +786,10 @@ class _DialogoDocumentoOtState extends State<DialogoDocumentoOt> {
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     final tareas = widget.tareas.where((t) => t['estado'] != 'cancelada').toList();
-    final c = _cfdi;
+    final lote = _factura && _conXml && !_editando;
+    final totalLote = _lote
+        .where((l) => l.cfdi != null && l.error == null)
+        .fold<num>(0, (s, l) => s + (l.cfdi!['total'] as num) * (l.cfdi!['tipo_cambio'] as num? ?? 1));
     return AlertDialog(
       title: Text('${_editando ? 'Editar' : 'Agregar'} ${_factura ? 'factura' : 'cotización'}'),
       content: SizedBox(
@@ -714,7 +809,7 @@ class _DialogoDocumentoOtState extends State<DialogoDocumentoOt> {
               SegmentedButton<bool>(
                 segments: const [
                   ButtonSegment(value: true, label: Text('Con XML'), icon: Icon(Icons.code)),
-                  ButtonSegment(value: false, label: Text('Ticket sin XML'), icon: Icon(Icons.receipt_outlined)),
+                  ButtonSegment(value: false, label: Text('Solo PDF o ticket'), icon: Icon(Icons.receipt_outlined)),
                 ],
                 selected: {_conXml},
                 onSelectionChanged: (v) => setState(() {
@@ -732,39 +827,28 @@ class _DialogoDocumentoOtState extends State<DialogoDocumentoOt> {
                 icon: _leyendo
                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.upload_file),
-                label: Text(c == null ? 'Elegir el XML de la factura' : 'Cambiar XML'),
+                label: Text(_lote.isEmpty ? 'Elegir XML y PDF (puedes elegir varios)' : 'Agregar más XML'),
               ),
-              if (c != null)
-                Card(
-                  color: tema.colorScheme.surfaceContainerHighest,
-                  margin: const EdgeInsets.only(top: 8),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${c['nombre_emisor'] ?? c['rfc_emisor']}',
-                          style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                      Text('RFC ${c['rfc_emisor']}'
-                          '${c['proveedor_id'] == null ? ' · proveedor nuevo, se dará de alta' : ''}'),
-                      const SizedBox(height: 6),
-                      Text('Folio ${c['folio'] ?? '—'} · ${fechaCorta(c['fecha'] as String?)}'),
-                      Text('Subtotal ${_pesos(c['subtotal'] as num?, '${c['moneda']}')} · '
-                          'IVA ${_pesos(c['iva'] as num?, '${c['moneda']}')}'),
-                      Text('Total ${_pesos(c['total'] as num?, '${c['moneda']}')}',
-                          style: tema.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                      if (c['nombre_receptor'] != null)
-                        Text('A nombre de ${c['nombre_receptor']}', style: tema.textTheme.bodySmall),
-                      for (final k in (c['conceptos'] as List).take(6))
-                        Text('• ${k['descripcion']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                      if ((c['conceptos'] as List).length > 6)
-                        Text('… y ${(c['conceptos'] as List).length - 6} conceptos más'),
-                      if (c['duplicada_en'] != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text('Esta factura ya está registrada en ${c['duplicada_en']}',
-                              style: const TextStyle(color: Color(0xFFC62828), fontWeight: FontWeight.w700)),
-                        ),
-                    ]),
-                  ),
+              const SizedBox(height: 4),
+              Text('Cada PDF se junta con el XML del mismo nombre. El PDF es opcional.',
+                  style: tema.textTheme.bodySmall),
+              for (final l in _lote) _FilaLote(
+                l: l,
+                onPdf: _guardando || l.guardada ? null : () => _pdfDe(l),
+                onQuitar: _guardando || l.guardada ? null : () => setState(() => _lote.remove(l)),
+              ),
+              if (_pdfSueltos.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('PDF sin su XML: ${_pdfSueltos.join(', ')}. Adjúntalo a mano en la factura o '
+                      'agrégalo como "Solo PDF o ticket".',
+                      style: const TextStyle(color: Color(0xFFEF6C00))),
+                ),
+              if (_lote.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('Total a registrar: ${_pesos(totalLote)}',
+                      style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
                 ),
             ] else ...[
               Autocomplete<String>(
@@ -804,6 +888,7 @@ class _DialogoDocumentoOtState extends State<DialogoDocumentoOt> {
               const SizedBox(height: 8),
               CampoFecha(etiqueta: 'Fecha', valor: _fecha, alCambiar: (v) => setState(() => _fecha = v)),
             ],
+            if (!lote) ...[
             const SizedBox(height: 12),
             Text(_factura ? 'Factura en PDF o foto (opcional)' : 'Cotización en PDF o foto (opcional)',
                 style: tema.textTheme.labelLarge),
@@ -827,6 +912,7 @@ class _DialogoDocumentoOtState extends State<DialogoDocumentoOt> {
                   onDeleted: () => setState(() => _archivo = null),
                 ),
             ]),
+            ],
             const SizedBox(height: 12),
             if (tareas.isNotEmpty)
               DropdownButtonFormField<String?>(
@@ -1017,6 +1103,53 @@ class _DialogoFotosState extends State<_DialogoFotos> {
           label: Text(kIsWeb ? 'Elegir fotos' : 'Galería'),
         ),
       ],
+    );
+  }
+}
+
+class _FilaLote extends StatelessWidget {
+  final _FacturaLote l;
+  final VoidCallback? onPdf;
+  final VoidCallback? onQuitar;
+  const _FilaLote({required this.l, this.onPdf, this.onQuitar});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = l.cfdi;
+    final rojo = l.error != null;
+    return Card(
+      margin: const EdgeInsets.only(top: 8),
+      color: rojo ? Colors.red.withValues(alpha: 0.08) : Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        child: Row(children: [
+          Icon(
+              l.guardada
+                  ? Icons.check_circle
+                  : rojo
+                  ? Icons.error_outline
+                  : Icons.verified_outlined,
+              color: l.guardada || !rojo ? const Color(0xFF2E7D32) : const Color(0xFFC62828)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(c == null ? l.nombre : '${c['nombre_emisor'] ?? c['rfc_emisor']}',
+                  style: const TextStyle(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+              if (c != null)
+                Text('Folio ${c['folio'] ?? '—'} · ${fechaCorta(c['fecha'] as String?)} · '
+                    '${_pesos(c['total'] as num?, '${c['moneda']}')}'
+                    '${c['proveedor_id'] == null ? ' · proveedor nuevo' : ''}'),
+              Text(l.pdf == null ? 'Sin PDF' : 'PDF: ${l.pdf!.nombre}',
+                  style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis),
+              if (rojo) Text(l.error!, style: const TextStyle(color: Color(0xFFC62828), fontWeight: FontWeight.w600)),
+            ]),
+          ),
+          if (onPdf != null)
+            IconButton(tooltip: 'Adjuntar PDF', icon: const Icon(Icons.attach_file), onPressed: onPdf),
+          if (onQuitar != null)
+            IconButton(tooltip: 'Quitar de la lista', icon: const Icon(Icons.close), onPressed: onQuitar),
+        ]),
+      ),
     );
   }
 }
