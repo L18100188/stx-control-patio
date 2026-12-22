@@ -110,5 +110,16 @@ Quién:
 2. **Edge Functions → admin-usuarios:** pega el código nuevo de `supabase/functions/admin-usuarios/index.ts` y despliega (permite dar el módulo de diésel).
 3. **Edge Functions → enviar-correo:** pega el código nuevo de `supabase/functions/enviar-correo/index.ts` y despliega (borra las fotos de diésel viejas).
 4. Genera el APK y la web nuevos (versión 2.0.0).
-5. Como administrador o directora: *Admin → Ajustes de taller* → captura el **totalizador de la bomba** antes de la primera carga (el contador de abajo). Se captura una sola vez.
-6. Si un guardia o el encargado de la bomba va a capturar: *Usuarios → (usuario) → Captura cargas de diésel*.
+5. Ejecuta también `supabase/migrations/20261227000032_diesel_tanque.sql` (versión 2.1.0: cambiar el totalizador y nivel del tanque).
+6. Como administrador o directora: *Admin → Ajustes de taller → Totalizador de la bomba → Capturar* (el contador de abajo). Después, en la misma pantalla, la **capacidad del tanque** y el **mínimo** para pedir pipa.
+7. En *Diésel → Tanque y pipas → Registrar medición*, mide una vez lo que hay en el tanque.
+8. Si un guardia o el encargado de la bomba va a capturar: *Usuarios → (usuario) → Captura cargas de diésel*.
+
+### Versión 2.1.0: totalizador y tanque
+
+- **Cambiar el totalizador.** Solo el administrador o la directora, en *Ajustes de taller → Totalizador de la bomba → Cambiar*, con motivo. Sirve si se cambió o se reinició la bomba, o si se capturó mal. Pide confirmar y el botón se habilita después de 3 segundos. La siguiente carga se compara contra la lectura nueva, y el cambio queda en la auditoría.
+- **Km.** La bomba solo mide galones. El km sale del tablero de la unidad: el inicial es el del último relleno de esa unidad y el final es el de hoy, al regresar del viaje.
+- **Nivel del tanque (aproximado)** = última medición + pipas que entraron − cargas que salieron desde entonces. Se dibuja el tanque con su nivel, la línea del mínimo y los datos a un lado.
+  - Necesita: la **capacidad** del tanque, una **medición** inicial y registrar **cada pipa**.
+  - Al bajar del **mínimo** llega un aviso a taller para pedir pipa.
+  - Conviene medir cada semana o con cada pipa. La diferencia entre lo medido y lo calculado muestra diésel que salió sin registrar (o un error al capturar).

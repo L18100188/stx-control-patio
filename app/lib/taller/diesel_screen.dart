@@ -91,6 +91,32 @@ class _ListaElegirState extends State<_ListaElegir> {
   }
 }
 
+/// Encabezado de una sección del formulario.
+class _Seccion extends StatelessWidget {
+  final IconData icono;
+  final String titulo;
+  final String ayuda;
+  const _Seccion(this.icono, this.titulo, this.ayuda);
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icono, color: tema.colorScheme.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(titulo, style: tema.textTheme.titleSmall),
+            Text(ayuda, style: tema.textTheme.bodySmall),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
 // =============================================================================
 // Captura de una carga
 // =============================================================================
@@ -234,7 +260,7 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
                 padding: EdgeInsets.all(24),
                 child: Text(
                   'Antes de la primera carga, el administrador captura la lectura actual del totalizador de la bomba '
-                  '(el contador de abajo) en Admin › Ajustes de taller.',
+                  '(el contador de abajo) en Admin › Ajustes de taller › Totalizador de la bomba.',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -277,30 +303,51 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
                       child: _operador == null ? null : Text('${_operador!['nombre']}'),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _km,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Km del odómetro *',
-                      helperText: info['km_anterior'] != null
-                          ? 'Relleno anterior: ${_dec(info['km_anterior'] as num, 0)} km'
-                          : (_unidad == null ? null : 'Primer relleno registrado de esta unidad'),
+                  const SizedBox(height: 20),
+                  const _Seccion(Icons.local_shipping_outlined, 'Kilometraje de la unidad',
+                      'Del tablero del camión. El inicial es el del último relleno; el final, el de hoy al regresar del viaje.'),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                      child: InputDecorator(
+                        decoration: const InputDecoration(labelText: 'Km inicial (último relleno)', enabled: false),
+                        child: Text(
+                          info['km_anterior'] != null
+                              ? '${_dec(info['km_anterior'] as num, 0)} km'
+                              : (_unidad == null ? '—' : 'Primer relleno'),
+                        ),
+                      ),
                     ),
-                    validator: (v) {
-                      final n = _numero(v ?? '');
-                      if (n == null || n <= 0) return 'Captura el kilometraje';
-                      final ant = info['km_anterior'] as num?;
-                      if (ant != null && n <= ant) return 'Debe ser mayor a ${_dec(ant, 0)}';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _km,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Km actual *', suffixText: 'km'),
+                        validator: (v) {
+                          final n = _numero(v ?? '');
+                          if (n == null || n <= 0) return 'Captura el km del tablero';
+                          final ant = info['km_anterior'] as num?;
+                          if (ant != null && n <= ant) return 'Debe ser mayor a ${_dec(ant, 0)}';
+                          return null;
+                        },
+                      ),
+                    ),
+                  ]),
+                  if (_unidad != null && info['km_anterior'] == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('Es el primer relleno registrado de esta unidad: el rendimiento sale desde el siguiente.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ),
+                  const SizedBox(height: 20),
+                  const _Seccion(Icons.local_gas_station_outlined, 'Bomba de diésel',
+                      'La bomba solo mide galones: la pantalla de arriba (esta carga) y el totalizador de abajo.'),
                   TextFormField(
                     controller: _galones,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(
                       labelText: 'Galones de esta carga *',
+                      suffixText: 'gal',
                       helperText: 'La pantalla de arriba de la bomba (se reinicia en cada carga)',
                     ),
                     validator: (v) => (_numero(v ?? '') ?? 0) <= 0 ? 'Captura los galones' : null,
@@ -311,6 +358,7 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
                       labelText: 'Totalizador después de cargar *',
+                      suffixText: 'gal',
                       helperText: 'El contador de abajo. Antes de esta carga: ${_dec(tIni)} gal',
                     ),
                     validator: (v) {
@@ -916,10 +964,27 @@ class _TanqueDieselScreenState extends State<TanqueDieselScreen> {
     if (ok == true) _recargar();
   }
 
+  Future<void> _medir(Fila t) async {
+    final r = await showDialog<Fila>(context: context, builder: (_) => _DialogoMedicion(capacidad: t['capacidad'] as num?));
+    if (r == null || !mounted) return;
+    final dif = r['diferencia'] as num?;
+    if (dif != null && dif.abs() >= 1) {
+      avisar(context, dif < 0
+          ? 'Medición guardada: faltan ${_dec(-dif, 0)} L contra lo calculado'
+          : 'Medición guardada: hay ${_dec(dif, 0)} L más de lo calculado');
+    } else {
+      avisar(context, 'Medición guardada');
+    }
+    _recargar();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Tanque y pipas')),
+      appBar: AppBar(
+        title: const Text('Tanque y pipas'),
+        actions: [IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar)],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _nuevaPipa,
         icon: const Icon(Icons.add),
@@ -930,77 +995,54 @@ class _TanqueDieselScreenState extends State<TanqueDieselScreen> {
         builder: (context, snap) {
           if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: _recargar);
           final (t, pipas) = snap.data!;
-          final entrados = (t['litros_entrados'] as num?) ?? 0;
-          final cargados = (t['litros_cargados'] as num?) ?? 0;
+          final mediciones = [for (final m in (t['mediciones'] as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
           return Angosto(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Tanque', style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 8),
-                      _filaDato('Entró en pipas', '${_dec(entrados, 0)} L'),
-                      _filaDato('Salió en cargas registradas', '${_dec(cargados, 0)} L'),
-                      _filaDato('Debería quedar', '${_dec(entrados - cargados, 0)} L', negrita: true),
-                      _filaDato('Último totalizador', '${_dec(t['ultimo_totalizador'] as num?)} gal'),
-                      _filaDato('Precio por litro (última pipa)', _pesos(t['precio_litro'] as num?)),
-                      if ((t['por_revisar'] as num? ?? 0) > 0)
-                        _filaDato('Cargas por revisar', '${t['por_revisar']}', color: const Color(0xFFC62828)),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Compara "Debería quedar" con la regla del tanque. Si queda menos, salió diésel que no se registró.',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ]),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text('Pipas', style: Theme.of(context).textTheme.titleMedium),
-                if (pipas.isEmpty)
-                  const Padding(padding: EdgeInsets.all(24), child: Text('Sin pipas registradas', textAlign: TextAlign.center)),
-                for (final p in pipas)
-                  Opacity(
-                    opacity: p['anulada_en'] == null ? 1 : 0.5,
-                    child: Card(
+            ancho: 820,
+            child: RefreshIndicator(
+              onRefresh: () async => _recargar(),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+                children: [
+                  TarjetaTanque(t: t, onMedir: () => _medir(t)),
+                  if ((t['por_revisar'] as num? ?? 0) > 0)
+                    Card(
+                      color: const Color(0xFFC62828).withValues(alpha: 0.1),
                       child: ListTile(
-                        leading: const Icon(Icons.local_shipping_outlined),
-                        title: Text('${_dec(p['litros'] as num?, 0)} L · ${fechaCorta(p['fecha'] as String?)}'),
-                        subtitle: Text([
-                          if (p['proveedor'] != null) '${p['proveedor']}',
-                          if (p['precio_litro'] != null) '${_pesos(p['precio_litro'] as num)}/L',
-                          if (p['importe'] != null) 'Total ${_pesos(p['importe'] as num)}',
-                          if (p['factura'] != null) 'Factura ${p['factura']}',
-                          if (p['anulada_en'] != null) 'ANULADA',
-                        ].join(' · ')),
-                        trailing: p['anulada_en'] != null
-                            ? null
-                            : IconButton(
-                                tooltip: 'Anular',
-                                icon: const Icon(Icons.block),
-                                onPressed: () async {
-                                  final si = await showDialog<bool>(
-                                    context: context,
-                                    builder: (d) => AlertDialog(
-                                      title: const Text('¿Anular esta pipa?'),
-                                      actions: [
-                                        TextButton(onPressed: () => Navigator.pop(d), child: const Text('No')),
-                                        FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Anular')),
-                                      ],
-                                    ),
-                                  );
-                                  if (si == true && context.mounted &&
-                                      await intentar(context, () => DatosTaller.anularPipa(p['id'] as String))) {
-                                    _recargar();
-                                  }
-                                },
-                              ),
+                        leading: const Icon(Icons.warning_amber_rounded, color: Color(0xFFC62828)),
+                        title: Text('${t['por_revisar']} cargas por revisar'),
+                        subtitle: const Text('Revísalas en Diésel › Cargas › Por revisar'),
                       ),
                     ),
-                  ),
-              ],
+                  const SizedBox(height: 8),
+                  Text('Pipas', style: Theme.of(context).textTheme.titleMedium),
+                  if (pipas.isEmpty)
+                    const Padding(padding: EdgeInsets.all(24), child: Text('Sin pipas registradas', textAlign: TextAlign.center)),
+                  for (final p in pipas) _filaPipa(p),
+                  if (mediciones.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text('Mediciones', style: Theme.of(context).textTheme.titleMedium),
+                    for (final m in mediciones)
+                      Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.straighten),
+                          title: Text('${_dec(m['litros'] as num?, 0)} L medidos · ${fechaHora(m['creado_en'] as String?)}'),
+                          subtitle: Text([
+                            if (m['estimado'] != null) 'Calculado ${_dec(m['estimado'] as num, 0)} L',
+                            if (m['diferencia'] != null) 'Diferencia ${_dec(m['diferencia'] as num, 0)} L',
+                            if (m['nota'] != null) '${m['nota']}',
+                            '${m['registrado_por'] ?? ''}',
+                          ].join(' · ')),
+                          trailing: m['diferencia'] == null
+                              ? null
+                              : Icon(
+                                  (m['diferencia'] as num) < -50 ? Icons.trending_down : Icons.check_circle_outline,
+                                  color: (m['diferencia'] as num) < -50 ? const Color(0xFFC62828) : const Color(0xFF2E7D32),
+                                ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
             ),
           );
         },
@@ -1008,13 +1050,313 @@ class _TanqueDieselScreenState extends State<TanqueDieselScreen> {
     );
   }
 
-  Widget _filaDato(String e, String v, {bool negrita = false, Color? color}) => Padding(
+  Widget _filaPipa(Fila p) => Opacity(
+        opacity: p['anulada_en'] == null ? 1 : 0.5,
+        child: Card(
+          child: ListTile(
+            leading: const Icon(Icons.local_shipping_outlined),
+            title: Text('${_dec(p['litros'] as num?, 0)} L · ${fechaCorta(p['fecha'] as String?)}'),
+            subtitle: Text([
+              if (p['proveedor'] != null) '${p['proveedor']}',
+              if (p['precio_litro'] != null) '${_pesos(p['precio_litro'] as num)}/L',
+              if (p['importe'] != null) 'Total ${_pesos(p['importe'] as num)}',
+              if (p['factura'] != null) 'Factura ${p['factura']}',
+              if (p['anulada_en'] != null) 'ANULADA',
+            ].join(' · ')),
+            trailing: p['anulada_en'] != null
+                ? null
+                : IconButton(
+                    tooltip: 'Anular',
+                    icon: const Icon(Icons.block),
+                    onPressed: () async {
+                      final si = await showDialog<bool>(
+                        context: context,
+                        builder: (d) => AlertDialog(
+                          title: const Text('¿Anular esta pipa?'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(d), child: const Text('No')),
+                            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Anular')),
+                          ],
+                        ),
+                      );
+                      if (si == true && mounted && await intentar(context, () => DatosTaller.anularPipa(p['id'] as String))) {
+                        _recargar();
+                      }
+                    },
+                  ),
+          ),
+        ),
+      );
+}
+
+/// El tanque dibujado con su nivel y los datos a un lado (público para las pruebas).
+class TarjetaTanque extends StatelessWidget {
+  final Fila t;
+  final VoidCallback onMedir;
+  const TarjetaTanque({required this.t, required this.onMedir});
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final cap = t['capacidad'] as num?;
+    final minimo = t['minimo'] as num?;
+    final nivel = t['nivel'] as num?;
+    final fraccion = cap == null || nivel == null ? null : (nivel / cap).clamp(0.0, 1.0).toDouble();
+    final bajo = nivel != null && minimo != null && nivel < minimo;
+    final color = bajo ? const Color(0xFFC62828) : const Color(0xFFF9A825);
+
+    final datos = <Widget>[
+      Text(
+        nivel == null ? 'Sin medición' : '≈ ${_dec(nivel, 0)} L',
+        style: tema.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700, color: bajo ? color : null),
+      ),
+      if (nivel != null) Text('${_dec(nivel / _galonALitro, 0)} galones', style: tema.textTheme.titleSmall),
+      if (fraccion != null) Text('${(fraccion * 100).round()}% de ${_dec(cap, 0)} L', style: tema.textTheme.bodyMedium),
+      if (bajo) ...[
+        const SizedBox(height: 6),
+        const Etiqueta('Abajo del mínimo: pedir pipa', Color(0xFFC62828), icono: Icons.warning_amber_rounded),
+      ],
+      const SizedBox(height: 12),
+      if (t['medicion_en'] != null) ...[
+        _dato(context, 'Última medición', '${_dec(t['medicion_litros'] as num?, 0)} L · ${fechaHora(t['medicion_en'] as String?)}'),
+        _dato(context, 'Entró desde entonces', '+${_dec(t['entradas_desde'] as num?, 0)} L (pipas)'),
+        _dato(context, 'Salió desde entonces', '−${_dec(t['salidas_desde'] as num?, 0)} L (${t['cargas_desde']} cargas)'),
+      ] else
+        Text('Mide el tanque una vez (con la regla o el medidor) para empezar a calcular el nivel.',
+            style: tema.textTheme.bodySmall),
+      if (minimo != null) _dato(context, 'Mínimo', '${_dec(minimo, 0)} L'),
+      _dato(context, 'Totalizador de la bomba', '${_dec(t['ultimo_totalizador'] as num?)} gal'),
+      _dato(context, 'Precio por litro', _pesos(t['precio_litro'] as num?)),
+      if (cap == null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('Falta la capacidad del tanque: Admin › Ajustes de taller › Tanque de diésel.',
+              style: tema.textTheme.bodySmall?.copyWith(color: Colors.orange.shade800)),
+        ),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: onMedir, icon: const Icon(Icons.straighten), label: const Text('Registrar medición')),
+    ];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: LayoutBuilder(builder: (context, c) {
+          final tanque = SizedBox(
+            width: 140,
+            height: 220,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: fraccion ?? 0),
+              duration: const Duration(milliseconds: 1200),
+              curve: Curves.easeOutCubic,
+              builder: (_, v, _) => CustomPaint(
+                painter: _PintorTanque(
+                  nivel: v,
+                  minimo: cap == null || minimo == null ? null : (minimo / cap).clamp(0.0, 1.0).toDouble(),
+                  liquido: color,
+                  borde: tema.colorScheme.outline,
+                  fondo: tema.colorScheme.surfaceContainerHighest,
+                  desconocido: fraccion == null,
+                ),
+              ),
+            ),
+          );
+          final info = Column(crossAxisAlignment: CrossAxisAlignment.start, children: datos);
+          if (c.maxWidth < 420) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Center(child: tanque), const SizedBox(height: 16), info]);
+          }
+          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            tanque,
+            const SizedBox(width: 24),
+            Expanded(child: info),
+          ]);
+        }),
+      ),
+    );
+  }
+
+  Widget _dato(BuildContext context, String e, String v) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(children: [
-          Expanded(child: Text(e)),
-          Text(v, style: TextStyle(fontWeight: negrita || color != null ? FontWeight.w700 : null, color: color)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 150, child: Text(e, style: Theme.of(context).textTheme.bodySmall)),
+          Expanded(child: Text(v)),
         ]),
       );
+}
+
+class _PintorTanque extends CustomPainter {
+  final double nivel; // 0 a 1
+  final double? minimo;
+  final Color liquido;
+  final Color borde;
+  final Color fondo;
+  final bool desconocido;
+  _PintorTanque({
+    required this.nivel,
+    required this.minimo,
+    required this.liquido,
+    required this.borde,
+    required this.fondo,
+    required this.desconocido,
+  });
+
+  @override
+  void paint(Canvas c, Size s) {
+    final cuerpo = RRect.fromRectAndRadius(Rect.fromLTWH(8, 14, s.width - 16, s.height - 22), const Radius.circular(22));
+    // Boca de llenado
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(s.width / 2 - 14, 2, 28, 16), const Radius.circular(4)),
+        Paint()..color = borde);
+    c.drawRRect(cuerpo, Paint()..color = fondo);
+    if (!desconocido && nivel > 0) {
+      c.save();
+      c.clipRRect(cuerpo);
+      final alto = cuerpo.height * nivel;
+      final arriba = cuerpo.bottom - alto;
+      final ola = Path()..moveTo(cuerpo.left, arriba);
+      const ondas = 3;
+      final paso = cuerpo.width / ondas;
+      for (var i = 0; i < ondas; i++) {
+        final x = cuerpo.left + paso * i;
+        ola.quadraticBezierTo(x + paso / 4, arriba - 5, x + paso / 2, arriba);
+        ola.quadraticBezierTo(x + paso * 3 / 4, arriba + 5, x + paso, arriba);
+      }
+      ola
+        ..lineTo(cuerpo.right, cuerpo.bottom)
+        ..lineTo(cuerpo.left, cuerpo.bottom)
+        ..close();
+      c.drawPath(
+        ola,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [liquido.withValues(alpha: 0.75), liquido],
+          ).createShader(cuerpo.outerRect),
+      );
+      // Brillo
+      c.drawRect(Rect.fromLTWH(cuerpo.left + 12, arriba + 8, 8, alto - 16 < 0 ? 0 : alto - 16),
+          Paint()..color = Colors.white.withValues(alpha: 0.18));
+      c.restore();
+    }
+    // Marcas cada 25 %
+    final marca = Paint()
+      ..color = borde.withValues(alpha: 0.6)
+      ..strokeWidth = 1;
+    for (final f in [0.25, 0.5, 0.75]) {
+      final y = cuerpo.bottom - cuerpo.height * f;
+      c.drawLine(Offset(cuerpo.right - 16, y), Offset(cuerpo.right - 4, y), marca);
+    }
+    // Línea del mínimo
+    if (minimo != null) {
+      final y = cuerpo.bottom - cuerpo.height * minimo!;
+      final rojo = Paint()
+        ..color = const Color(0xFFC62828)
+        ..strokeWidth = 2;
+      for (var x = cuerpo.left + 4; x < cuerpo.right - 4; x += 10) {
+        c.drawLine(Offset(x, y), Offset(x + 5, y), rojo);
+      }
+    }
+    if (desconocido) {
+      final tp = TextPainter(
+        text: TextSpan(text: '?', style: TextStyle(fontSize: 48, color: borde, fontWeight: FontWeight.w300)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(c, Offset(s.width / 2 - tp.width / 2, s.height / 2 - tp.height / 2));
+    }
+    c.drawRRect(cuerpo, Paint()
+      ..color = borde
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3);
+  }
+
+  @override
+  bool shouldRepaint(_PintorTanque o) =>
+      o.nivel != nivel || o.minimo != minimo || o.liquido != liquido || o.desconocido != desconocido || o.borde != borde;
+}
+
+class _DialogoMedicion extends StatefulWidget {
+  final num? capacidad;
+  const _DialogoMedicion({required this.capacidad});
+
+  @override
+  State<_DialogoMedicion> createState() => _DialogoMedicionState();
+}
+
+class _DialogoMedicionState extends State<_DialogoMedicion> {
+  final _litros = TextEditingController();
+  final _nota = TextEditingController();
+  bool _galones = false;
+  bool _enviando = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _litros.dispose();
+    _nota.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    final n = _numero(_litros.text);
+    if (n == null || n < 0) {
+      setState(() => _error = 'Captura lo que se midió');
+      return;
+    }
+    final litros = _galones ? n * _galonALitro : n;
+    setState(() => _enviando = true);
+    try {
+      final r = await DatosTaller.registrarMedicion(litros, _nota.text.trim());
+      if (mounted) Navigator.pop(context, r);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _enviando = false;
+          _error = mensajeDeError(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Registrar medición'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(
+          'Lo que hay en el tanque ahora, medido con la regla o el medidor del tanque. '
+          'Corrige el cálculo y muestra si falta diésel.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: false, label: Text('Litros')),
+            ButtonSegment(value: true, label: Text('Galones')),
+          ],
+          selected: {_galones},
+          onSelectionChanged: (v) => setState(() => _galones = v.first),
+        ),
+        TextField(
+          controller: _litros,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            labelText: 'Cantidad medida',
+            suffixText: _galones ? 'gal' : 'L',
+            helperText: widget.capacidad == null ? null : 'Capacidad: ${_dec(widget.capacidad, 0)} L',
+          ),
+        ),
+        TextField(controller: _nota, decoration: const InputDecoration(labelText: 'Nota')),
+        if (_error != null) ...[
+          const SizedBox(height: 8),
+          Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ],
+      ]),
+      actions: [
+        TextButton(onPressed: _enviando ? null : () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(onPressed: _enviando ? null : _guardar, child: const Text('Guardar')),
+      ],
+    );
+  }
 }
 
 class _DialogoPipa extends StatefulWidget {

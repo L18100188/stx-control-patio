@@ -203,6 +203,12 @@ class DatosTaller {
 
   static Future<void> anularPipa(String id) => _db.rpc('anular_pipa', params: {'p_id': id});
 
+  static Future<void> cambiarTotalizador(num valor, String motivo) =>
+      _db.rpc('cambiar_totalizador_diesel', params: {'p_valor': valor, 'p_motivo': motivo});
+
+  static Future<Fila> registrarMedicion(num litros, String nota) async => Map<String, dynamic>.from(
+      await _db.rpc('registrar_medicion_tanque', params: {'p_litros': litros, 'p_nota': nota}) as Map);
+
   static Future<Fila> resumenTanque() async =>
       Map<String, dynamic>.from(await _db.rpc('resumen_tanque_diesel') as Map);
 

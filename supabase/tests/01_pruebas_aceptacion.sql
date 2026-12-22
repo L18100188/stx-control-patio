@@ -1326,15 +1326,15 @@ select pruebas.falla($q$ select guardar_personal_taller('{"nombre":"X"}') $q$, '
 -- ---------------------------------------------------------------------
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');  -- Alexis (taller)
 select pruebas.falla($q$ select registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 2000,
-  'galones', 100, 'totalizador_final', 194900)) $q$, 'Falta la lectura inicial del totalizador',
+  'galones', 100, 'totalizador_final', 194900)) $q$, 'Falta la lectura del totalizador',
   'DIESEL-1 Antes de la primera carga se captura la lectura inicial del totalizador');
 select pruebas.como('00000000-0000-0000-0000-00000000000a');
-select guardar_ajustes_taller('{"diesel_totalizador_inicial": 194800.8}');
+select cambiar_totalizador_diesel(194800.8, null);
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
 select pruebas.ok((select (d->>'totalizador_inicial')::numeric = 194800.8 and (d->>'folio')::int = 6035
                      from datos_carga_diesel((select id from unidades where numero = '702')) d), 'DIESEL-2 La captura muestra el totalizador anterior y el folio D-6035');
 select pruebas.falla($q$ select registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 1131000,
-  'galones', 100, 'totalizador_final', 194700)) $q$, 'debe ser mayor al de la carga anterior',
+  'galones', 100, 'totalizador_final', 194700)) $q$, 'debe ser mayor al de antes',
   'DIESEL-3 El totalizador no puede ir para atrás');
 -- Primer relleno de la unidad: sin rendimiento todavía
 select pruebas.ok((select (r->>'folio')::int = 6035 and r->>'rendimiento' is null and jsonb_array_length(r->'alertas') = 0
@@ -1406,8 +1406,42 @@ set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-0000000000a5');  -- mecánico con usuario
 select pruebas.falla($q$ select datos_carga_diesel() $q$, 'No tienes permiso', 'DIESEL-24 El mecánico no carga diésel');
 select pruebas.como('00000000-0000-0000-0000-00000000000a');
-select pruebas.falla($q$ select guardar_ajustes_taller('{"diesel_totalizador_inicial": 1}') $q$,
-  'Ya hay cargas de diésel', 'DIESEL-25 Con cargas registradas ya no se cambia la lectura inicial');
+select pruebas.falla($q$ select cambiar_totalizador_diesel(200000, '') $q$,
+  'por qué se cambia', 'DIESEL-25 Cambiar el totalizador pide motivo');
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.falla($q$ select cambiar_totalizador_diesel(200000, 'x') $q$,
+  'Solo el administrador o la directora', 'DIESEL-26 Taller no cambia el totalizador');
+select pruebas.como('00000000-0000-0000-0000-0000000000a4');  -- directora
+select cambiar_totalizador_diesel(200000, 'Se cambió la bomba');
+select pruebas.ok((select (d->>'totalizador_inicial')::numeric = 200000 from datos_carga_diesel() d),
+  'DIESEL-27 La directora corrige el totalizador y la siguiente carga parte de ahí');
+select pruebas.ok((select (r->>'diferencia_galones')::numeric = 0 from registrar_carga_diesel(jsonb_build_object(
+  'unidad_id', (select id from unidades where numero = '702'), 'km', 1138237, 'galones', 50, 'totalizador_final', 200050)) r),
+  'DIESEL-28 La carga cuadra contra el totalizador corregido');
+select pruebas.ok((select (d->>'totalizador_inicial')::numeric = 200050 from datos_carga_diesel() d),
+  'DIESEL-29 Después sigue de una carga a la siguiente');
+-- Tanque: capacidad, medición y nivel aproximado
+select guardar_ajustes_taller('{"tanque_capacidad_l": 20000, "tanque_minimo_l": 4000}');
+select pruebas.falla($q$ select guardar_ajustes_taller('{"tanque_minimo_l": 30000}') $q$,
+  'menor a su capacidad', 'DIESEL-30 El mínimo debe ser menor a la capacidad');
+select pruebas.ok((select t->>'nivel' is null from resumen_tanque_diesel() t), 'DIESEL-31 Sin medición no hay nivel');
+select pruebas.falla($q$ select registrar_medicion_tanque(25000, null) $q$, 'pasa de la capacidad',
+  'DIESEL-32 La medición no pasa de la capacidad');
+select registrar_medicion_tanque(5000, 'Medición con regla');
+select registrar_pipa('{"litros": 3000, "precio_litro": 25}');
+select registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 1139237, 'galones', 100,
+  'totalizador_final', 200150));
+select pruebas.ok((select (t->>'nivel')::numeric = round(5000 + 3000 - 378.5) and (t->>'capacidad')::numeric = 20000
+                     from resumen_tanque_diesel() t), 'DIESEL-33 Nivel = medición + pipas − cargas desde la medición');
+select registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 1140237, 'galones', 1000,
+  'totalizador_final', 201150));
+reset role;
+select pruebas.ok(exists (select 1 from push_cola where titulo = '⛽ Tanque de diésel bajo'),
+  'DIESEL-34 Al bajar del mínimo avisa para pedir pipa');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok((select (r->>'diferencia')::numeric = 3800 - 3836.5 from registrar_medicion_tanque(3800, null) r),
+  'DIESEL-35 La medición muestra la diferencia contra lo calculado');
 
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
