@@ -34,6 +34,7 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20261226000031_diesel.sql` | Fase 2: cargas de diésel (totalizador contra pantalla, rendimiento, alertas, folio D-), pipas, módulo de diésel, reporte por unidad |
 | `20261227000032_diesel_tanque.sql` | El administrador o la directora corrigen el totalizador de la bomba; mediciones y nivel aproximado del tanque, aviso de tanque bajo |
 | `20261228000033_diesel_captura_minima.sql` | Relleno con solo km y galones (totalizador opcional, km inicial del primer relleno), correo de diésel y destinatarios por tipo (caseta / diésel) |
+| `20261229000034_retencion_diesel.sql` | Rendimiento bajo retiene la unidad: caseta no registra su salida hasta que taller, la directora o el admin la liberen |
 | `20261219000024_avisos_caseta_director.sql` | La directora elige si recibe los avisos de caseta en su teléfono (apagados de inicio) |
 | `20261219000023_director_admin.sql` | Director(a) con los mismos permisos que el admin (`mi_rol()` la cuenta como admin) |
 | `20261218000022_taller_base.sql` | Taller Fase 0: permisos por módulo, unidades propias con documentos, operadores de STX, proveedores y ajustes de taller |
@@ -115,7 +116,7 @@ Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El 
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 348 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 357 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 

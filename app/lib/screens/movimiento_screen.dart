@@ -925,6 +925,20 @@ class _UnidadesDentro extends StatefulWidget {
 
 class _UnidadesDentroState extends State<_UnidadesDentro> {
   late final Future<List<UnidadDentro>> _unidades = Repositorio().unidadesDentro();
+  // Si no hay señal ni copia local, se sigue sin este dato (el servidor igual bloquea la salida)
+  late final Future<Map<String, String>> _retenidas =
+      Repositorio().retencionesTaller().catchError((_) => <String, String>{});
+
+  Future<void> _avisarRetenida(UnidadDentro u, String motivo) => showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          icon: const Icon(Icons.lock, color: Colors.red, size: 44),
+          title: Text('${u.numero} está retenida por taller'),
+          content: Text('$motivo.\n\nNo puede salir hasta que el jefe de taller, Alexis, la directora o el '
+              'administrador la liberen.'),
+          actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('Entendido'))],
+        ),
+      );
   final _busqueda = TextEditingController();
 
   @override
@@ -954,15 +968,16 @@ class _UnidadesDentroState extends State<_UnidadesDentro> {
               ),
             ),
             Expanded(
-              child: FutureBuilder<List<UnidadDentro>>(
-                future: _unidades,
+              child: FutureBuilder<(List<UnidadDentro>, Map<String, String>)>(
+                future: _unidades.then((u) async => (u, await _retenidas)),
                 builder: (context, snap) {
                   if (snap.connectionState != ConnectionState.done) {
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (snap.hasError) return Center(child: Text(mensajeDeError(snap.error!)));
                   final q = _busqueda.text.trim().toLowerCase();
-                  final lista = snap.data!
+                  final (todas, retenidas) = snap.data!;
+                  final lista = todas
                       .where((u) => u.tipo == widget.tipo && u.numero.toLowerCase().contains(q))
                       .toList();
                   if (lista.isEmpty) {
@@ -972,17 +987,21 @@ class _UnidadesDentroState extends State<_UnidadesDentro> {
                     children: [
                       for (final u in lista)
                         ListTile(
+                          leading: retenidas.containsKey(u.id) ? const Icon(Icons.lock, color: Colors.red) : null,
                           title: Text('${u.numero}${u.empresa != null ? '  ·  ${u.empresa}' : ''}',
                               style: const TextStyle(fontWeight: FontWeight.bold)),
                           subtitle: Text(
                             [
+                              if (retenidas.containsKey(u.id)) 'RETENIDA POR TALLER (diésel)',
                               if (u.situacion == 'retenida') 'RETENIDA',
                               if (u.ubicacion == 'taller') 'En taller',
                               if (u.condicion != null) _textoCondicion(u.condicion!),
                               if (u.cliente != null) u.cliente!,
                             ].join(' · '),
                           ),
-                          onTap: () => Navigator.pop(context, u),
+                          onTap: () => retenidas.containsKey(u.id)
+                              ? _avisarRetenida(u, retenidas[u.id]!)
+                              : Navigator.pop(context, u),
                         ),
                     ],
                   );

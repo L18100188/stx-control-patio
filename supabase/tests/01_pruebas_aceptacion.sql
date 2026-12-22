@@ -1465,6 +1465,41 @@ select pruebas.ok((select count(*) from correos_avisos where tipo = 'diesel') >=
   'DIESEL-40 El rendimiento bajo o el diésel sin registrar manda correo');
 set role authenticated;
 
+-- Rendimiento bajo: se acepta el relleno pero la unidad queda retenida
+select pruebas.ok((select count(*) = 1 from retenciones_taller r join unidades u on u.id = r.unidad_id
+                    where u.numero = '702' and r.liberada_en is null and r.motivo like 'Rendimiento de diésel bajo%'),
+  'RET-1 Con rendimiento bajo la unidad queda retenida (una sola retención activa)');
+select pruebas.ok(exists (select 1 from retenciones_taller where nota_liberacion like 'Se anuló el relleno D-6037'),
+  'RET-2 Al anular el relleno que la retuvo, la retención se libera sola');
+reset role;
+select pruebas.ok(exists (select 1 from push_cola where titulo = '🔒 Unidad 702 retenida' and 'caseta' = any (roles)),
+  'RET-3 Caseta y taller reciben el aviso de unidad retenida');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');  -- guardia
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', '702', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))));
+select pruebas.ok(jsonb_array_length(retenciones_taller_lista()) >= 1, 'RET-4 Caseta ve las unidades retenidas');
+select pruebas.falla($q$ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', '702', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion')))) $q$,
+  'RETENIDA por taller', 'RET-5 Caseta no puede registrar la salida de la unidad retenida');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');  -- despachador que autoriza
+select pruebas.falla(format('select liberar_retencion_taller(%L, %L)',
+  (retenciones_taller_lista()->0->>'id'), 'ok'), 'Solo taller', 'RET-6 El despachador no libera la retención');
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');  -- Alexis
+select pruebas.falla(format('select liberar_retencion_taller(%L, %L)',
+  (retenciones_taller_lista()->0->>'id'), ''), 'por qué se libera', 'RET-7 Liberar pide nota');
+select liberar_retencion_taller((retenciones_taller_lista()->0->>'id')::uuid, 'Se habló con el operador, venía con carga pesada');
+select pruebas.ok(jsonb_array_length(retenciones_taller_lista()) = 0
+                  and (retenciones_taller_lista(false)->0->>'liberada_por') = 'Asistente de taller',
+  'RET-8 Taller libera la unidad y queda quién y por qué');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', '702', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
+  'RET-9 Ya liberada, caseta registra la salida');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------

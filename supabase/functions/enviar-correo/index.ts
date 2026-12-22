@@ -1020,6 +1020,7 @@ export function correoDiesel(c: CargaDiesel): { asunto: string; html: string } {
     ${c.costo != null ? fila('Costo aproximado', `$${numMx(c.costo, 2)}`) : ''}
     ${fila('Registró', esc(c.registrado_por ?? '—'))}
   </table>
+  ${bajo ? '<p style="background:#fdecea;border:1px solid #c62828;padding:10px;color:#c62828;font-weight:bold">🔒 La unidad quedó RETENIDA: caseta no puede registrar su salida hasta que taller, la directora o el administrador la liberen (Diésel › Unidades retenidas).</p>' : ''}
   <p style="color:#555;font-size:13px">Revísala en la app: Diésel › Cargas › Por revisar.</p>
 </div>`,
   };

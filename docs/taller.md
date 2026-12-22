@@ -147,3 +147,14 @@ Primer relleno de una unidad en el sistema: se puede teclear el km inicial (el k
 - Cada correo se marca para *Caseta*, *Diésel* o ambos.
 
 **Instalar:** ejecuta `supabase/migrations/20261228000033_diesel_captura_minima.sql`, vuelve a desplegar `enviar-correo` y genera el APK y la web 2.2.0.
+
+### Versión 2.3.0: retención por rendimiento bajo
+
+- El relleno **siempre se acepta**. Si el rendimiento sale **abajo del mínimo (2.8 km/L)**, la unidad queda **RETENIDA**.
+- **Caseta:** en la salida, la unidad aparece con candado (*RETENIDA POR TALLER (diésel)*) y no se puede elegir. Aunque se teclee el número, el servidor rechaza la salida.
+- **Liberar:** solo el jefe de taller, Alexis, la directora o el administrador, en *Diésel → Unidades retenidas → Liberar unidad*, con una nota (por qué se libera). El despachador no la libera.
+- **Avisos:** al retener llega un aviso al teléfono de taller, la directora, el admin y caseta. El correo de diésel dice que quedó retenida. Al liberar, caseta y taller reciben un aviso de que ya puede salir.
+- Si se anula el relleno que la retuvo, la retención se libera sola.
+- En *Liberadas* queda el historial: quién liberó, cuándo y por qué.
+
+**Instalar:** ejecuta `supabase/migrations/20261229000034_retencion_diesel.sql`, vuelve a desplegar `enviar-correo` y genera el APK y la web 2.3.0.

@@ -127,6 +127,8 @@ class _HomeScreenState extends State<HomeScreen> {
     } else if ((pantalla == 'pendientes' || pantalla == 'incidencias') && perfil.puedeSupervisar) {
       if (_secciones.contains(Seccion.caseta)) _cambiarSeccion(Seccion.caseta);
       _abrir(PendientesScreen(perfil: perfil, pestana: pantalla == 'incidencias' ? 1 : 0));
+    } else if (pantalla == 'retenciones' && perfil.administraTaller) {
+      _abrirTaller(() => taller.RetencionesScreen());
     } else if (pantalla == 'pase' && mov != null && !_paseAbierto) {
       _abrir(PaseScreen(movimientoId: mov));
     }
@@ -322,6 +324,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _Opcion('Cargas', Icons.receipt_long_outlined, 'Notas de diésel y alertas', const Color(0xFF1565C0),
         () => _abrirTaller(() => taller.CargasDieselScreen(administra: perfil.administraTaller))),
     if (perfil.administraTaller) ...[
+      _Opcion('Unidades retenidas', Icons.lock_outline, 'Rendimiento bajo: liberar salida', const Color(0xFFC62828),
+          () => _abrirTaller(() => taller.RetencionesScreen())),
       _Opcion('Rendimiento', Icons.speed, 'Km por litro de cada unidad', const Color(0xFFEF6C00),
           () => _abrirTaller(() => taller.RendimientoDieselScreen())),
       _Opcion('Tanque y pipas', Icons.propane_tank_outlined, 'Entradas contra cargas', const Color(0xFF6D4C41),

@@ -215,6 +215,25 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
             const SizedBox(height: 8),
             const Text('Se avisó a taller y se mandó correo para revisarla.'),
           ],
+          if (alertas.any((a) => a.startsWith('Rendimiento bajo'))) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.red.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.red),
+              ),
+              child: const Row(children: [
+                Icon(Icons.lock, color: Colors.red),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text('La unidad quedó RETENIDA: no puede salir hasta que taller, la directora o el admin la liberen.',
+                      style: TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
+                ),
+              ]),
+            ),
+          ],
         ]),
         actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('Aceptar'))],
       ),
@@ -1484,6 +1503,141 @@ class _DialogoPipaState extends State<_DialogoPipa> {
         TextButton(onPressed: _enviando ? null : () => Navigator.pop(context), child: const Text('Cancelar')),
         FilledButton(onPressed: _enviando ? null : _guardar, child: const Text('Guardar')),
       ],
+    );
+  }
+}
+
+// =============================================================================
+// Unidades retenidas por rendimiento bajo
+// =============================================================================
+class RetencionesScreen extends StatefulWidget {
+  const RetencionesScreen({super.key});
+
+  @override
+  State<RetencionesScreen> createState() => _RetencionesScreenState();
+}
+
+class _RetencionesScreenState extends State<RetencionesScreen> {
+  bool _activas = true;
+  late Future<List<Fila>> _datos = DatosTaller.retenciones(activas: true);
+
+  void _recargar() => setState(() { _datos = DatosTaller.retenciones(activas: _activas); });
+
+  Future<void> _liberar(Fila r) async {
+    final nota = await pedirMotivo(context, 'Liberar unidad ${r['unidad_numero']}',
+        ayuda: 'Por qué se libera (qué dijo el operador, qué se revisó)');
+    if (nota == null || !mounted) return;
+    if (await intentar(context, () => DatosTaller.liberarRetencion(r['id'] as String, nota),
+        exito: 'Unidad liberada: caseta ya puede registrar su salida')) {
+      _recargar();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Unidades retenidas'),
+        actions: [IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar)],
+      ),
+      body: Angosto(
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: true, label: Text('Retenidas'), icon: Icon(Icons.lock_outline)),
+                ButtonSegment(value: false, label: Text('Liberadas'), icon: Icon(Icons.lock_open)),
+              ],
+              selected: {_activas},
+              onSelectionChanged: (v) {
+                _activas = v.first;
+                _recargar();
+              },
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<List<Fila>>(
+              future: _datos,
+              builder: (context, snap) {
+                if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: _recargar);
+                final lista = snap.data!;
+                if (lista.isEmpty) {
+                  return Center(
+                    child: Text(_activas ? 'No hay unidades retenidas' : 'Sin liberaciones todavía',
+                        style: tema.textTheme.titleMedium),
+                  );
+                }
+                return RefreshIndicator(
+                  onRefresh: () async => _recargar(),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
+                    children: [
+                      if (_activas)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Caseta no puede registrar la salida de estas unidades hasta que se liberen. '
+                            'El relleno ya quedó guardado.',
+                            style: tema.textTheme.bodySmall,
+                          ),
+                        ),
+                      for (final r in lista)
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Row(children: [
+                                Icon(_activas ? Icons.lock : Icons.lock_open,
+                                    color: _activas ? const Color(0xFFC62828) : const Color(0xFF2E7D32)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text('Unidad ${r['unidad_numero']}',
+                                      style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                                ),
+                                if (r['rendimiento'] != null)
+                                  Etiqueta('${_dec(r['rendimiento'] as num, 2)} km/L', const Color(0xFFC62828),
+                                      icono: Icons.speed),
+                              ]),
+                              const SizedBox(height: 6),
+                              Text('${r['motivo']}'),
+                              Text(
+                                [
+                                  'Desde ${fechaHora(r['creado_en'] as String?)}',
+                                  if (r['operador'] != null) 'Operador: ${r['operador']}',
+                                  if (r['km_recorridos'] != null) '${_dec(r['km_recorridos'] as num, 0)} km',
+                                  if (r['litros'] != null) '${_dec(r['litros'] as num, 1)} L',
+                                ].join(' · '),
+                                style: tema.textTheme.bodySmall,
+                              ),
+                              if (!_activas) ...[
+                                const SizedBox(height: 6),
+                                Text('Liberada ${fechaHora(r['liberada_en'] as String?)} por ${r['liberada_por'] ?? '—'}: '
+                                    '${r['nota_liberacion'] ?? ''}'),
+                              ],
+                              if (_activas) ...[
+                                const SizedBox(height: 10),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: FilledButton.icon(
+                                    onPressed: () => _liberar(r),
+                                    icon: const Icon(Icons.lock_open),
+                                    label: const Text('Liberar unidad'),
+                                  ),
+                                ),
+                              ],
+                            ]),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }
