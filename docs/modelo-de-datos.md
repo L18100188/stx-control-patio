@@ -38,6 +38,7 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20261230000035_documentos_ot.sql` | Cotizaciones, facturas (lectura del XML del CFDI) y fotos de las OT; almacenamiento `taller` y reporte de gastos |
 | `20261231000036_correcciones_1b.sql` | Diésel retenido sin revisar ni anular hasta liberar; OT de otras líneas con cobro; editar cotizaciones y facturas |
 | `20270101000037_factura_tardia.sql` | Facturas agregadas o quitadas con la OT terminada ajustan el costo final |
+| `20270102000038_caseta_taller_reportes.sql` | Solicitud de OT desde caseta, bloqueo de salida con OT abierta, aviso de 30 días, reportes y expediente de taller |
 | `20261219000024_avisos_caseta_director.sql` | La directora elige si recibe los avisos de caseta en su teléfono (apagados de inicio) |
 | `20261219000023_director_admin.sql` | Director(a) con los mismos permisos que el admin (`mi_rol()` la cuenta como admin) |
 | `20261218000022_taller_base.sql` | Taller Fase 0: permisos por módulo, unidades propias con documentos, operadores de STX, proveedores y ajustes de taller |
@@ -119,7 +120,7 @@ Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El 
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 393 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 412 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 

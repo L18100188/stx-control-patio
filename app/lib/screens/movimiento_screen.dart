@@ -933,9 +933,9 @@ class _UnidadesDentroState extends State<_UnidadesDentro> {
         context: context,
         builder: (d) => AlertDialog(
           icon: const Icon(Icons.lock, color: Colors.red, size: 44),
-          title: Text('${u.numero} está retenida por taller'),
-          content: Text('$motivo.\n\nNo puede salir hasta que el jefe de taller, Alexis, la directora o el '
-              'administrador la liberen.'),
+          title: Text('${u.numero} no puede salir'),
+          content: Text('$motivo.\n\nNo puede salir hasta que taller la libere (jefe de taller, Alexis, la '
+              'directora o el administrador).'),
           actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('Entendido'))],
         ),
       );
@@ -992,7 +992,7 @@ class _UnidadesDentroState extends State<_UnidadesDentro> {
                               style: const TextStyle(fontWeight: FontWeight.bold)),
                           subtitle: Text(
                             [
-                              if (retenidas.containsKey(u.id)) 'RETENIDA POR TALLER (diésel)',
+                              if (retenidas.containsKey(u.id)) retenidas[u.id]!.toUpperCase(),
                               if (u.situacion == 'retenida') 'RETENIDA',
                               if (u.ubicacion == 'taller') 'En taller',
                               if (u.condicion != null) _textoCondicion(u.condicion!),

@@ -204,3 +204,23 @@ Dentro de cada OT aparecen tres tarjetas nuevas: **Cotizaciones**, **Facturas** 
 - **Facturas después de terminar o liberar la OT:** el costo final se ajusta solo por la diferencia (sube al agregar, baja al quitar), y queda en el historial. Si pasa de lo autorizado, llega un aviso a la directora.
 
 **Instalar:** ejecuta `supabase/migrations/20270101000037_factura_tardia.sql` y genera el APK y la web 2.6.0.
+
+### Versión 2.7.0: Fase 1C (conexión con caseta) y 1E (avisos y reportes)
+
+**Caseta y taller**
+- Si al **entrar** una unidad de STX el guardia marca anomalías en la inspección, o daños en el intercambio, se abre sola una **solicitud de OT** (origen *caseta*) y taller recibe el aviso. Si la unidad ya tenía una OT abierta, la falla se anota en el historial de esa OT.
+- Una unidad de STX con **OT abierta no puede salir** por caseta. Al guardia le aparece con candado: *"EN TALLER con la OT-… abierta"*.
+- Si la unidad puede rodar mientras se repara (por ejemplo, espera una refacción), taller toca **Dejar salir** en la OT y escribe por qué. Caseta recibe el aviso.
+- Al **liberar** la OT de una unidad que está dentro, caseta recibe el aviso *"🔓 Unidad … liberada"*.
+- Las unidades de otras líneas no se bloquean.
+
+**Avisos y reportes**
+- Una OT con más de 30 días abierta (se cambia en *Ajustes de taller*) avisa una vez a taller, la directora y el admin.
+- **Reportes de taller** (menú de taller), con rango de fechas y Excel en la web:
+  - *Unidades*: OT, abiertas, gasto, facturado y días en taller. Toca una para ver su expediente.
+  - *Mecánicos*: tareas terminadas, horas trabajadas, estimado contra real, pausas y la pausa más frecuente, veces regresada.
+  - *Diésel por operador*: cargas, litros, km/L, rellenos bajos y retenciones.
+- **Expediente de taller** de cada unidad (también desde *Unidades de STX*, icono de historial): todas sus OT con trabajos, costo, facturas y fotos, y su diésel.
+- Capacidad del tanque de diésel: 25,000 L.
+
+**Instalar:** ejecuta `supabase/migrations/20270102000038_caseta_taller_reportes.sql` y genera el APK y la web 2.7.0. No hay funciones que desplegar.

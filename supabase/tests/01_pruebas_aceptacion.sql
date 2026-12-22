@@ -1644,6 +1644,93 @@ select anular_documento_ot((select id from ot_documentos where folio = 'G-1'), '
 select pruebas.ok((select costo_final = 13160 from ordenes_trabajo where folio = 4),
   'TARDE-3 Al quitarla, el costo final regresa');
 
+-- =====================================================================
+-- Fase 1C: conexión con caseta
+-- =====================================================================
+select pruebas.como('00000000-0000-0000-0000-00000000000c');  -- guardia
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', 'a0000000-0000-0000-0000-0000000c0001', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', '702', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion', 3))));
+reset role;
+select set_config('pruebas.ot702', (select o.id::text from ordenes_trabajo o join unidades u on u.id = o.unidad_id
+  where u.numero = '702' and o.origen = 'caseta'), false);
+select pruebas.ok((select count(*) = 1 from ordenes_trabajo o join unidades u on u.id = o.unidad_id
+                    where u.numero = '702' and o.origen = 'caseta' and o.estado = 'solicitud'
+                      and o.falla like 'Reportado en caseta al entrar:%'
+                      and o.movimiento_origen_id = 'a0000000-0000-0000-0000-0000000c0001'),
+  'CAS-1 Falla anotada al entrar una unidad de STX abre sola la solicitud de OT');
+select pruebas.ok(exists (select 1 from push_cola where titulo = '🔧 Solicitud de OT desde caseta: unidad 702'
+                            and 'taller' = any (roles)), 'CAS-2 Taller recibe el aviso');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select autorizar_movimiento('a0000000-0000-0000-0000-0000000c0001', 'Entra directo a taller');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok(exists (select 1 from jsonb_array_elements(bloqueos_salida()) b
+                           where b->>'motivo' like 'EN TALLER con la OT-%'), 'CAS-3 Caseta ve que la unidad está en taller');
+select pruebas.falla($q$ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', '702', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion')))) $q$,
+  'EN TALLER con la OT-', 'CAS-4 Con OT abierta, caseta no puede sacar la unidad');
+select pruebas.falla(format('select permitir_salida_ot(%L, true, %L)', current_setting('pruebas.ot702'), 'x'),
+  'No tienes permiso', 'CAS-5 El guardia no puede permitir la salida');
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');  -- taller
+select pruebas.falla(format('select permitir_salida_ot(%L, true, %L)', current_setting('pruebas.ot702'), ''),
+  'Escribe por qué', 'CAS-6 Permitir la salida pide el motivo');
+select permitir_salida_ot(current_setting('pruebas.ot702')::uuid, true, 'Espera refacción, puede rodar');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', '702', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
+  'CAS-7 Con permiso de taller, la unidad sale aunque la OT siga abierta');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', 'a0000000-0000-0000-0000-0000000c0002', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
+  'tractocamion_numero', '702', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion', 4))));
+reset role;
+select pruebas.ok((select count(*) = 1 from ordenes_trabajo o join unidades u on u.id = o.unidad_id
+                    where u.numero = '702' and o.estado not in ('cancelada', 'rechazada'))
+  and exists (select 1 from ot_historial where ot_id = current_setting('pruebas.ot702')::uuid
+                and nota like 'Caseta reportó al entrar:%'),
+  'CAS-8 Si ya tiene OT abierta, la nueva falla se anota en esa OT');
+select pruebas.ok((select count(*) = 0 from ordenes_trabajo o join unidades u on u.id = o.unidad_id
+                    where u.numero = 'OT-T1' and o.origen = 'caseta'),
+  'CAS-9 Sin fallas en la entrada no se abre OT');
+
+-- Aviso de OT con muchos días abierta (una sola vez)
+update ordenes_trabajo set creado_en = now() - interval '40 days' where id = current_setting('pruebas.ot702')::uuid;
+select pruebas.ok(_aviso_ot_vencidas() >= 1, 'AVISO-1 OT con más de 30 días genera el aviso');
+select pruebas.ok(exists (select 1 from push_cola where titulo = '⏰ OT con más de 30 días' and 'direccion' = any (roles)),
+  'AVISO-1b El aviso llega a taller y a la directora');
+select pruebas.ok(_aviso_ot_vencidas() = 0, 'AVISO-2 El aviso no se repite');
+
+-- Al liberar la OT de una unidad que está dentro, caseta recibe aviso
+update ordenes_trabajo set estado = 'liberada', liberada_en = now(), cerrada_en = now()
+ where id = current_setting('pruebas.ot702')::uuid;
+select pruebas.ok(exists (select 1 from push_cola where titulo = '🔓 Unidad 702 liberada' and 'caseta' = any (roles)),
+  'CAS-10 Al liberar la OT, caseta recibe el aviso');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok(not exists (select 1 from jsonb_array_elements(bloqueos_salida()) b
+                               where b->>'unidad_id' = (select id::text from unidades where numero = '702')),
+  'CAS-11 Liberada la OT, la unidad ya no está bloqueada');
+
+-- =====================================================================
+-- Fase 1E: reportes
+-- =====================================================================
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok(jsonb_array_length(reporte_taller_mecanicos(current_date - 60, current_date)) >= 1,
+  'REP-1 Reporte por mecánico');
+select pruebas.ok(exists (select 1 from jsonb_array_elements(reporte_taller_unidades(current_date - 60, current_date)) x
+                           where x->>'unidad' = 'OT-T1' and (x->>'ots')::int >= 1), 'REP-2 Reporte por unidad');
+select pruebas.ok(exists (select 1 from jsonb_array_elements(reporte_diesel_operadores(current_date - 60, current_date)) x
+                           where (x->>'cargas')::int >= 1 and (x->>'rellenos_bajos')::int >= 1),
+  'REP-3 Diésel por operador, con rellenos bajos');
+select pruebas.ok((select jsonb_array_length(e->'ots') >= 1 and (e->'diesel'->>'cargas')::int >= 1
+                     from expediente_taller_unidad((select id from unidades where numero = '702')) e),
+  'REP-4 Expediente de la unidad con sus OT y su diésel');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.falla($q$ select reporte_taller_unidades(current_date - 60, current_date) $q$,
+  'No tienes permiso', 'REP-5 Caseta no ve los reportes de taller');
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------

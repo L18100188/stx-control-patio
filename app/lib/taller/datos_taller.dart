@@ -279,6 +279,24 @@ class DatosTaller {
 
   static Future<List<Fila>> empresas() async =>
       _lista(await _db.from('empresas').select('id, nombre').eq('activo', true).order('nombre'));
+
+  // ----- Caseta y reportes (Fase 1C y 1E) -----
+
+  static Future<void> permitirSalidaOt(String id, bool permite, String? nota) =>
+      _db.rpc('permitir_salida_ot', params: {'p_id': id, 'p_permite': permite, 'p_nota': nota});
+
+  static Future<List<Fila>> _rpcLista(String fn, Map<String, dynamic> p) async =>
+      [for (final m in (await _db.rpc(fn, params: p) as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
+
+  static Future<List<Fila>> reporteMecanicos(DateTime d, DateTime h) =>
+      _rpcLista('reporte_taller_mecanicos', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});
+  static Future<List<Fila>> reporteUnidades(DateTime d, DateTime h) =>
+      _rpcLista('reporte_taller_unidades', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});
+  static Future<List<Fila>> reporteDieselOperadores(DateTime d, DateTime h) =>
+      _rpcLista('reporte_diesel_operadores', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});
+  static Future<Fila> expedienteTaller(String unidadId) async =>
+      Map<String, dynamic>.from(await _db.rpc('expediente_taller_unidad', params: {'p_unidad': unidadId}) as Map);
+
 }
 
 const tiposDocumento = {

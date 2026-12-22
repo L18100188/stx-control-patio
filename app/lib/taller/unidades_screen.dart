@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 
 import 'comun.dart';
 import 'datos_taller.dart';
+import 'ordenes_screen.dart';
+import 'reportes_screen.dart';
 
 /// Catálogo de unidades propias (tractos y cajas de STX) y su expediente.
 class UnidadesTallerScreen extends StatefulWidget {
   final bool puedeEditar;
-  const UnidadesTallerScreen({super.key, required this.puedeEditar});
+  final bool autoriza;
+  const UnidadesTallerScreen({super.key, required this.puedeEditar, this.autoriza = false});
 
   @override
   State<UnidadesTallerScreen> createState() => _UnidadesTallerScreenState();
@@ -101,7 +104,7 @@ class _UnidadesTallerScreenState extends State<UnidadesTallerScreen> {
                 for (final u in lista)
                   _TarjetaUnidad(
                     u: u,
-                    onTap: () => _abrir(ExpedienteScreen(id: u['id'] as String, puedeEditar: widget.puedeEditar)),
+                    onTap: () => _abrir(ExpedienteScreen(id: u['id'] as String, puedeEditar: widget.puedeEditar, autoriza: widget.autoriza)),
                   ),
               ],
             ),
@@ -167,7 +170,8 @@ class _TarjetaUnidad extends StatelessWidget {
 class ExpedienteScreen extends StatefulWidget {
   final String id;
   final bool puedeEditar;
-  const ExpedienteScreen({super.key, required this.id, required this.puedeEditar});
+  final bool autoriza; // admin y directora (para abrir las OT con sus permisos)
+  const ExpedienteScreen({super.key, required this.id, required this.puedeEditar, this.autoriza = false});
 
   @override
   State<ExpedienteScreen> createState() => _ExpedienteScreenState();
@@ -220,6 +224,19 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
           appBar: AppBar(
             title: Text(u == null ? 'Expediente' : '${u['tipo'] == 'caja' ? 'Caja' : 'Tracto'} ${u['numero']}'),
             actions: [
+              if (u != null && widget.puedeEditar)
+                IconButton(
+                  tooltip: 'Historial de taller',
+                  icon: const Icon(Icons.history),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => ExpedienteTallerScreen(
+                          unidadId: widget.id,
+                          permisos: PermisosOt(administra: widget.puedeEditar, autoriza: widget.autoriza)),
+                    ),
+                  ),
+                ),
               if (u != null && widget.puedeEditar) ...[
                 IconButton(tooltip: 'Editar datos', onPressed: _editar, icon: const Icon(Icons.edit_outlined)),
                 PopupMenuButton<String>(

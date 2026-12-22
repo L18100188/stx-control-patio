@@ -304,11 +304,14 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion('Facturas y gastos', Icons.receipt_long_outlined, 'Facturas y cotizaciones de las OT', const Color(0xFF2E7D32),
           () => _abrirTaller(() => taller.GastosTallerScreen(permisos: _permisosOt))),
     if (perfil.administraTaller)
+      _Opcion('Reportes de taller', Icons.insights_outlined, 'Por unidad, mecánico y diésel por operador',
+          const Color(0xFF283593), () => _abrirTaller(() => taller.ReportesTallerScreen(permisos: _permisosOt))),
+    if (perfil.administraTaller)
       _Opcion('Personal de taller', Icons.engineering_outlined, 'Mecánicos y ayudantes', const Color(0xFF5D4037),
           () => _abrirTaller(() => taller.PersonalTallerScreen())),
     if (perfil.tieneTaller) ...[
       _Opcion('Unidades de STX', Icons.local_shipping_outlined, 'Expediente y documentos', const Color(0xFF1565C0),
-          () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller))),
+          () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller, autoriza: perfil.esAdmin))),
       _Opcion('Operadores', Icons.groups_outlined, 'Altas y bajas de operadores', const Color(0xFF00838F),
           () => _abrirTaller(() => taller.OperadoresScreen(puedeEditar: perfil.administraTaller))),
       _Opcion('Proveedores', Icons.storefront_outlined, 'Talleres, refacciones y llantas', const Color(0xFF6D4C41),
@@ -469,7 +472,7 @@ class _HomeScreenState extends State<HomeScreen> {
             offset: const Offset(0, -28),
             child: ResumenTaller(
               key: ValueKey('taller$_version'),
-              onAbrir: () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller)),
+              onAbrir: () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller, autoriza: perfil.esAdmin)),
             ),
           )
         else

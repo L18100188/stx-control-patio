@@ -257,10 +257,10 @@ class Repositorio {
     return filas.map(UnidadDentro.desdeMapa).toList();
   }
 
-  /// Tractos retenidos por taller (rendimiento de diésel bajo): unidad_id → motivo.
+  /// Unidades que taller no deja salir (retenidas por diésel o con OT abierta): unidad_id → motivo.
   Future<Map<String, String>> retencionesTaller() async {
-    final filas = await _filas('retenciones_taller', () async => [
-          for (final m in (await _db.rpc('retenciones_taller_lista') as List)) Map<String, dynamic>.from(m as Map)
+    final filas = await _filas('bloqueos_salida', () async => [
+          for (final m in (await _db.rpc('bloqueos_salida') as List)) Map<String, dynamic>.from(m as Map)
         ]);
     return {for (final f in filas) '${f['unidad_id']}': '${f['motivo']}'};
   }

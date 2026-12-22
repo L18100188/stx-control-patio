@@ -499,6 +499,18 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
         r.$2 ? 'Marcada como cobrada' : 'Monto a cobrar guardado');
   }
 
+  /// Taller deja (o ya no) que la unidad salga por caseta con la OT abierta.
+  Future<void> _permitirSalida(bool permite) async {
+    String? nota;
+    if (permite) {
+      nota = await pedirTexto(context, 'Dejar salir la unidad',
+          etiqueta: 'Por qué puede salir (ej. espera refacción y puede rodar)', obligatorio: true, boton: 'Puede salir');
+      if (nota == null || !mounted) return;
+    }
+    await _hacer(() => DatosTaller.permitirSalidaOt(widget.id, permite, nota),
+        permite ? 'Caseta ya puede dejarla salir' : 'Caseta ya no la dejará salir');
+  }
+
   Future<void> _cancelar() async {
     final motivo = await pedirMotivo(context, 'Cancelar la OT (no se borra; queda en el historial)',
         ayuda: 'Motivo de la cancelación');
@@ -648,6 +660,10 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                   const SizedBox(height: 6),
                   Etiqueta('Servicio a ${o['cliente']} (se cobra)', const Color(0xFF6A1B9A), icono: Icons.handshake_outlined),
                 ],
+                if (o['origen'] == 'caseta') ...[
+                  const SizedBox(height: 6),
+                  const Etiqueta('Reportada en caseta al entrar', Color(0xFF455A64), icono: Icons.security),
+                ],
                 if (o['puede_rodar'] == false) ...[
                   const SizedBox(height: 6),
                   const Etiqueta('No puede rodar', Color(0xFFC62828), icono: Icons.warning_amber),
@@ -717,6 +733,24 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                 ].join(' · ')),
                 trailing: adm && !const {'rechazada', 'cancelada'}.contains(estado)
                     ? TextButton(onPressed: () => _cobro(o), child: const Text('Editar'))
+                    : null,
+              ),
+            ),
+          if (abierta && o['unidad_propia'] == true)
+            Card(
+              color: o['permite_salida'] == true ? null : const Color(0xFFFFEBEE),
+              child: ListTile(
+                leading: Icon(o['permite_salida'] == true ? Icons.lock_open : Icons.lock,
+                    color: o['permite_salida'] == true ? const Color(0xFF2E7D32) : const Color(0xFFC62828)),
+                title: Text(o['permite_salida'] == true
+                    ? 'Caseta: puede salir mientras se repara'
+                    : 'Caseta: no puede salir hasta liberar la OT'),
+                subtitle: const Text('Las unidades de STX con OT abierta no salen, salvo que taller lo permita.'),
+                trailing: adm
+                    ? TextButton(
+                        onPressed: () => _permitirSalida(o['permite_salida'] != true),
+                        child: Text(o['permite_salida'] == true ? 'Ya no' : 'Dejar salir'),
+                      )
                     : null,
               ),
             ),
