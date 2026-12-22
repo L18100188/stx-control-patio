@@ -41,6 +41,8 @@ class Perfil {
   /// Da de alta unidades, operadores, proveedores y mecánicos: admin,
   /// jefe de taller y su asistente (mismos permisos).
   bool get administraTaller => (esAdmin || rol == Rol.taller) && tieneTaller;
+  /// Captura cargas de diésel: taller, admin, o quien tenga el módulo (no el mecánico).
+  bool get cargaDiesel => administraTaller || (tieneModulo('diesel') && rol != Rol.mecanico);
   bool get autorizaAnomalias => esAdmin || (rol == Rol.despachador && puedeAutorizar);
 
   String get rolTexto => switch (rol) {

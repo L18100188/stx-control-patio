@@ -31,6 +31,10 @@ class Usuario {
         modulos = [for (final x in (m['modulos'] as List?) ?? const []) x.toString()];
 
   bool get conTaller => modulos.contains('taller');
+  bool get conDiesel => modulos.contains('diesel');
+
+  /// Módulos con uno cambiado.
+  List<String> modulosCon(String m, bool si) => [...modulos.where((x) => x != m), if (si) m];
 
   String get rolTexto => switch (rol) {
         'admin' => 'Administrador',
@@ -38,7 +42,9 @@ class Usuario {
         'direccion' => 'Director(a)',
         'gerencia' => 'Gerencia',
         _ => rolesUsuario[rol] ?? 'Sin rol',
-      } + (conTaller && !rolesConTaller.contains(rol) ? ' + Taller' : '');
+      } +
+      (conTaller && !rolesConTaller.contains(rol) ? ' + Taller' : '') +
+      (conDiesel && !rolesConDiesel.contains(rol) ? ' + Diésel' : '');
 }
 
 /// Roles que el administrador asigna desde la app.
@@ -53,6 +59,9 @@ const rolesUsuario = {
 
 /// Roles que ya traen el módulo de taller.
 const rolesConTaller = {'taller', 'direccion', 'gerencia', 'mecanico'};
+
+/// Roles que ya traen diésel (o que no pueden tenerlo, como el mecánico).
+const rolesConDiesel = {'admin', 'taller', 'direccion', 'mecanico'};
 
 IconData iconoRol(String rol) => switch (rol) {
       'admin' => Icons.admin_panel_settings,
@@ -210,6 +219,7 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
   late String _rol = widget.soloMecanicos ? 'mecanico' : 'caseta';
   bool _autoriza = false;
   bool _conTaller = false;
+  bool _conDiesel = false;
   bool _enviando = false;
   String? _error;
 
@@ -235,7 +245,7 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
         'contrasena': _contrasena.text,
         'rol': _rol,
         'puede_autorizar': _rol == 'despachador' && _autoriza,
-        if (!widget.soloMecanicos && !rolesConTaller.contains(_rol)) 'modulos': [if (_conTaller) 'taller'],
+        if (!widget.soloMecanicos && !rolesConTaller.contains(_rol)) 'modulos': [if (_conTaller) 'taller', if (_conDiesel) 'diesel'],
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -314,6 +324,13 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
                     title: const Text('También ve el módulo de taller'),
                     value: _conTaller,
                     onChanged: (v) => setState(() => _conTaller = v),
+                  ),
+                if (!widget.soloMecanicos && !rolesConDiesel.contains(_rol))
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Captura cargas de diésel'),
+                    value: _conDiesel,
+                    onChanged: (v) => setState(() => _conDiesel = v),
                   ),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
@@ -452,8 +469,19 @@ class _OpcionesUsuarioState extends State<_OpcionesUsuario> {
               value: u.conTaller,
               onChanged: _enviando
                   ? null
-                  : (v) => _ejecutar({'accion': 'editar', 'id': u.id, 'modulos': [if (v) 'taller']},
+                  : (v) => _ejecutar({'accion': 'editar', 'id': u.id, 'modulos': u.modulosCon('taller', v)},
                       v ? 'Ahora ve el módulo de taller' : 'Ya no ve el módulo de taller'),
+            ),
+          if (widget.esAdmin && !rolesConDiesel.contains(u.rol))
+            SwitchListTile(
+              secondary: const Icon(Icons.local_gas_station_outlined),
+              title: const Text('Captura cargas de diésel'),
+              subtitle: const Text('Por ejemplo, el guardia o el encargado de la bomba'),
+              value: u.conDiesel,
+              onChanged: _enviando
+                  ? null
+                  : (v) => _ejecutar({'accion': 'editar', 'id': u.id, 'modulos': u.modulosCon('diesel', v)},
+                      v ? 'Ahora captura diésel' : 'Ya no captura diésel'),
             ),
           ListTile(
             leading: Icon(u.activo ? Icons.block : Icons.check_circle_outline, color: u.activo ? Colors.red : Colors.green),

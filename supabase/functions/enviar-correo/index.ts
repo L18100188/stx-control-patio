@@ -1367,7 +1367,17 @@ async function limpiarImagenes(db: SupabaseClient): Promise<Json> {
     const { error: e6 } = await db.rpc('marcar_firmas_turno_borradas', { p_ids: lt.map((t) => t.id) });
     if (e6) throw new Error(e6.message);
   }
-  return { firmas_borradas, fotos_borradas: lista.length, firmas_turno_borradas: lt.length };
+  // Diésel: fotos del medidor y odómetro, y firma del operador, después de N días
+  const { data: diesel, error: e7 } = await db.rpc('diesel_imagenes_por_borrar');
+  if (e7) throw new Error(e7.message);
+  const ld = (diesel ?? []) as { id: string; rutas: string[] }[];
+  if (ld.length) {
+    const { error: e8 } = await db.storage.from('evidencias').remove(ld.flatMap((d) => d.rutas));
+    if (e8) throw new Error(e8.message);
+    const { error: e9 } = await db.rpc('marcar_diesel_imagenes_borradas', { p_ids: ld.map((d) => d.id) });
+    if (e9) throw new Error(e9.message);
+  }
+  return { firmas_borradas, fotos_borradas: lista.length, firmas_turno_borradas: lt.length, diesel_imagenes_borradas: ld.length };
 }
 
 // -----------------------------------------------------------------------------

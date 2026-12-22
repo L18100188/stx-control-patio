@@ -16,6 +16,8 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
   final _form = GlobalKey<FormState>();
   final _c = <String, TextEditingController>{};
   String? _empresa;
+  final _totalizador = TextEditingController();
+  bool _hayTotalizador = false;
   bool _cargado = false;
   bool _enviando = false;
 
@@ -24,7 +26,11 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
         'Arriba de este costo estimado, la OT la autoriza dirección.'),
     ('dias_aviso_gerencia', 'Días de OT abierta para avisar a dirección y taller', null),
     ('dias_aviso_documentos', 'Días de anticipación para documentos y licencias por vencer', null),
-    ('rendimiento_minimo', 'Rendimiento mínimo aceptable de diésel (km/L)', 'Se usará en la Fase 2.'),
+    ('rendimiento_minimo', 'Rendimiento mínimo aceptable de diésel (km/L)', 'Abajo de esto, la carga se marca para revisar.'),
+    ('rendimiento_maximo', 'Rendimiento máximo creíble de diésel (km/L)', 'Arriba de esto, quizá no se llenó el tanque o el km está mal.'),
+    ('diesel_tolerancia_galones', 'Diferencia aceptada entre la pantalla y el totalizador (galones)', null),
+    ('diesel_folio_inicial', 'Primer folio de las notas de diésel', 'Las de papel llegaron a D-6034.'),
+    ('diesel_dias_imagenes', 'Días que se guardan las fotos y la firma de diésel', 'Después se borran para ahorrar espacio.'),
     ('folio_ot_inicial', 'Primer folio de órdenes de trabajo', 'OT-000001 si es 1.'),
   ];
 
@@ -35,6 +41,7 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
     for (final c in _c.values) {
       c.dispose();
     }
+    _totalizador.dispose();
     super.dispose();
   }
 
@@ -44,6 +51,8 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
     final p = <String, dynamic>{
       for (final (k, _, _) in _campos) k: num.parse(_c[k]!.text.replaceAll(',', '').trim()),
       'empresa_propia_id': _empresa,
+      if (!_hayTotalizador && _totalizador.text.trim().isNotEmpty)
+        'diesel_totalizador_inicial': num.parse(_totalizador.text.replaceAll(',', '').trim()),
     };
     final ok = await intentar(context, () => DatosTaller.guardarAjustes(p), exito: 'Ajustes guardados');
     if (!mounted) return;
@@ -68,6 +77,8 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
               _c[k] = TextEditingController(text: '${ajustes[k] ?? ''}');
             }
             _empresa = ajustes['empresa_propia_id'] as String?;
+            _hayTotalizador = ajustes['diesel_totalizador_inicial'] != null;
+            _totalizador.text = '${ajustes['diesel_totalizador_inicial'] ?? ''}';
           }
           return Form(
             key: _form,
@@ -102,6 +113,24 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
                         DropdownMenuItem<String?>(value: e['id'] as String, child: Text('${e['nombre']}')),
                     ],
                     onChanged: (v) => setState(() => _empresa = v),
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: _totalizador,
+                    enabled: !_hayTotalizador,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: 'Totalizador de la bomba antes de la primera carga (galones)',
+                      helperText: _hayTotalizador
+                          ? 'Ya capturado. Después sigue solo de una carga a la siguiente.'
+                          : 'El contador de abajo de la Fill-Rite, que nunca se reinicia. Se captura una sola vez.',
+                      helperMaxLines: 2,
+                    ),
+                    validator: (v) {
+                      if (_hayTotalizador || (v ?? '').trim().isEmpty) return null;
+                      final n = num.tryParse(v!.replaceAll(',', '').trim());
+                      return n == null || n < 0 ? 'Debe ser un número' : null;
+                    },
                   ),
                   const SizedBox(height: 24),
                   FilledButton.icon(

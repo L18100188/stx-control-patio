@@ -60,7 +60,7 @@ Reglas:
 - Si algún día se pone una terminal o tableta en el taller, se puede usar la misma cuenta.
 - Cada mecánico tiene solo una tarea en curso. No se da de baja a quien tiene tareas pendientes: primero se reasignan.
 - El tiempo se guarda en el servidor por tramos (iniciar/reanudar → pausar/terminar): **trabajado** sin pausas y **total** desde que se asignó.
-- La OT pasa a *Terminada* sola cuando todas sus tareas están aprobadas (o canceladas). Liberarla avisa al despachador.
+- La OT **no** se termina sola: cuando todas sus tareas están aprobadas llega un aviso y taller la termina con *Terminar OT*, capturando el costo final. Liberarla avisa al despachador.
 - Avisos push: OT autorizada o rechazada (a taller), OT por autorizar (a la directora), unidad liberada (a despachador y taller).
 
 Pendiente para las siguientes partes de la Fase 1: cotizaciones y facturas (1B), conexión con caseta (1C), app de operadores (1D), avisos y reportes (1E).
@@ -71,3 +71,44 @@ Pendiente para las siguientes partes de la Fase 1: cotizaciones y facturas (1B),
 2. Ejecuta también, en orden: `supabase/migrations/20261221000026_personal_taller.sql` (mecánicos sin app) `20261222000027_mecanico_solo_consulta.sql` (el usuario de mecánico solo consulta) `20261223000028_mecanico_sin_costos.sql` (sin costos ni tiempos para el mecánico) `20261224000029_correcciones_ot.sql` (autorización antes de trabajar, historial de tareas) y `20261225000030_terminar_ot.sql` (taller termina la OT con el costo final). Los usuarios mecánico que ya existían pasan a la lista de personal, ya ligados, con sus tareas y tiempos.
 3. Genera el APK y la web nuevos (versión 1.9.5).
 4. En la app, como jefe de taller o Alexis: *Personal de taller* → agrega a los mecánicos y ayudantes.
+
+## Fase 2: diésel (versión 2.0.0)
+
+La bomba Fill-Rite tiene dos contadores:
+
+- **Pantalla de arriba:** los galones de *esta* carga. Se reinicia en cada carga.
+- **Totalizador de abajo:** nunca se reinicia.
+
+En cada carga se captura:
+
+- la unidad (tractocamión) y el operador;
+- el km del odómetro;
+- los galones de la pantalla;
+- el totalizador después de cargar;
+- foto de la bomba, foto del odómetro y la firma del operador.
+
+El sistema calcula solo:
+
+- **Litros** = galones × 3.785.
+- **Totalizador contra pantalla.** El totalizador de antes de la carga es el de después de la carga anterior. Si el totalizador avanzó más que los galones de la pantalla, **salió diésel sin registrar** entre una carga y otra. Se acepta una diferencia de 0.5 gal (configurable).
+- **Rendimiento** = km recorridos desde el relleno anterior de esa unidad ÷ litros de hoy. El tanque se llena siempre completo. El primer relleno de cada unidad no tiene rendimiento.
+- **Alertas:** rendimiento menor a 2.8 km/L o mayor a 4 km/L (configurables), o diésel sin registrar. La carga queda *por revisar* y llega un aviso a taller. Taller la marca como revisada con una nota.
+- El folio sigue a las notas de papel: **D-6035** en adelante (configurable).
+- El km de la unidad queda al día en su expediente.
+
+Quién:
+
+- **Captura:** jefe de taller, Alexis, la directora y el administrador. También cualquier guardia o usuario al que el administrador le active *Usuarios → (usuario) → Captura cargas de diésel*. El mecánico no captura.
+- **Solo taller y administración** ven el rendimiento por unidad, el tanque y las pipas, marcan cargas como revisadas y anulan. Solo se anula la última carga, porque las siguientes dependen de su totalizador.
+- **Pipas:** al registrar lo que entra al tanque (litros, precio, proveedor, factura), el tanque muestra cuánto *debería quedar*, y cada carga toma el precio de la última pipa para calcular su costo.
+- Las fotos y la firma se borran después de 90 días (configurable) para cuidar el espacio del plan gratis. Los datos se quedan.
+- La lista de cargas y el rendimiento se descargan en Excel desde la PC.
+
+### Instalar la Fase 2 en Supabase
+
+1. **SQL Editor:** ejecuta `supabase/migrations/20261226000031_diesel.sql`.
+2. **Edge Functions → admin-usuarios:** pega el código nuevo de `supabase/functions/admin-usuarios/index.ts` y despliega (permite dar el módulo de diésel).
+3. **Edge Functions → enviar-correo:** pega el código nuevo de `supabase/functions/enviar-correo/index.ts` y despliega (borra las fotos de diésel viejas).
+4. Genera el APK y la web nuevos (versión 2.0.0).
+5. Como administrador o directora: *Admin → Ajustes de taller* → captura el **totalizador de la bomba** antes de la primera carga (el contador de abajo). Se captura una sola vez.
+6. Si un guardia o el encargado de la bomba va a capturar: *Usuarios → (usuario) → Captura cargas de diésel*.

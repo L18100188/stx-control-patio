@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 typedef Fila = Map<String, dynamic>;
@@ -148,6 +150,64 @@ class DatosTaller {
 
   /// Usuario de mecánico: órdenes abiertas, sin costos.
   static Future<List<Fila>> otAbiertasMecanico() async => _lista(await _db.rpc('ot_abiertas_mecanico') as List);
+
+  // Diésel (Fase 2)
+  static Future<List<Fila>> tractos() async => _lista(await _db
+      .from('v_unidades_propias')
+      .select('id, numero, km_actual')
+      .eq('tipo', 'tractocamion')
+      .eq('activa', true)
+      .order('numero'));
+
+  static Future<List<Fila>> operadoresActivos() async =>
+      _lista(await _db.from('v_operadores_propios').select('id, nombre').eq('activo', true).order('nombre'));
+
+  static Future<Fila> datosCargaDiesel(String? unidadId) async =>
+      Map<String, dynamic>.from(await _db.rpc('datos_carga_diesel', params: {'p_unidad': unidadId}) as Map);
+
+  static Future<Fila> registrarCargaDiesel(Fila p) async =>
+      Map<String, dynamic>.from(await _db.rpc('registrar_carga_diesel', params: {'p': p}) as Map);
+
+  /// Sube fotos y firma de una carga a la carpeta diesel/ID/ de Storage.
+  static Future<List<String>> subirImagenesDiesel(String id, List<(String, Uint8List, String)> archivos) async {
+    final st = _db.storage.from('evidencias');
+    final rutas = <String>[];
+    for (final (nombre, bytes, tipo) in archivos) {
+      final ruta = 'diesel/$id/$nombre.${tipo == 'image/png' ? 'png' : 'jpg'}';
+      await st.uploadBinary(ruta, bytes, fileOptions: FileOptions(contentType: tipo));
+      rutas.add(ruta);
+    }
+    return rutas;
+  }
+
+  static Future<String> urlImagen(String ruta) => _db.storage.from('evidencias').createSignedUrl(ruta, 600);
+
+  static Future<List<Fila>> cargasDiesel({DateTime? desde, DateTime? hasta, bool soloPorRevisar = false}) async {
+    var q = _db.from('v_diesel_cargas').select();
+    if (desde != null) q = q.gte('creado_en', desde.toUtc().toIso8601String());
+    if (hasta != null) q = q.lt('creado_en', hasta.toUtc().toIso8601String());
+    if (soloPorRevisar) q = q.eq('por_revisar', true).isFilter('anulada_en', null);
+    return _lista(await q.order('folio', ascending: false).limit(500));
+  }
+
+  static Future<void> revisarCargaDiesel(String id, String nota) =>
+      _db.rpc('revisar_carga_diesel', params: {'p_id': id, 'p_nota': nota});
+
+  static Future<void> anularCargaDiesel(String id, String motivo) =>
+      _db.rpc('anular_carga_diesel', params: {'p_id': id, 'p_motivo': motivo});
+
+  static Future<List<Fila>> pipas() async =>
+      _lista(await _db.from('v_diesel_pipas').select().order('fecha', ascending: false).limit(200));
+
+  static Future<void> registrarPipa(Fila p) => _db.rpc('registrar_pipa', params: {'p': p});
+
+  static Future<void> anularPipa(String id) => _db.rpc('anular_pipa', params: {'p_id': id});
+
+  static Future<Fila> resumenTanque() async =>
+      Map<String, dynamic>.from(await _db.rpc('resumen_tanque_diesel') as Map);
+
+  static Future<List<Fila>> reporteDiesel(DateTime desde, DateTime hasta) async => _lista(await _db
+      .rpc('reporte_diesel_unidades', params: {'p_desde': fechaIso(desde), 'p_hasta': fechaIso(hasta)}) as List);
 
   static String get miId => _db.auth.currentUser?.id ?? '';
 

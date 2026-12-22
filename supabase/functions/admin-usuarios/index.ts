@@ -29,7 +29,7 @@ export const ROLES_SUPER = ['admin', 'direccion'];
 /** Roles que el personal de taller asigna (solo mecánicos). */
 export const ROLES_TALLER = ['mecanico'];
 /** Módulos que se pueden dar además de los del rol. */
-export const MODULOS = ['taller'];
+export const MODULOS = ['taller', 'diesel'];
 
 export function validarModulos(m: unknown): string[] {
   if (!Array.isArray(m)) throw new ErrorUsuario('Módulos no válidos');

@@ -931,7 +931,7 @@ set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
 select pruebas.ok(tengo_modulo('taller') and administro_taller() and not puedo_operar(),
   'TALLER-1 Asistente de taller tiene el módulo de taller y no opera caseta');
-select pruebas.ok((select modulos from perfiles where id = auth.uid()) = array['taller'],
+select pruebas.ok((select modulos from perfiles where id = auth.uid()) = array['taller', 'diesel'],
   'TALLER-2 Al poner el rol se asignan sus módulos');
 select pruebas.ok((ajustes_taller()->>'monto_autorizacion')::numeric = 8000, 'TALLER-3 Monto de autorización inicial 8,000');
 select pruebas.falla($q$ select guardar_ajustes_taller('{"monto_autorizacion": 9000}') $q$,
@@ -1320,6 +1320,94 @@ select pruebas.falla($q$ select ot_abiertas_mecanico() $q$, 'Solo para usuarios 
   'OT-40b Caseta no usa las consultas del mecánico');
 select pruebas.falla($q$ select guardar_personal_taller('{"nombre":"X"}') $q$, 'No tienes permiso',
   'OT-41 Caseta no da de alta personal de taller');
+
+-- ---------------------------------------------------------------------
+-- Fase 2 — Diésel
+-- ---------------------------------------------------------------------
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');  -- Alexis (taller)
+select pruebas.falla($q$ select registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 2000,
+  'galones', 100, 'totalizador_final', 194900)) $q$, 'Falta la lectura inicial del totalizador',
+  'DIESEL-1 Antes de la primera carga se captura la lectura inicial del totalizador');
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select guardar_ajustes_taller('{"diesel_totalizador_inicial": 194800.8}');
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok((select (d->>'totalizador_inicial')::numeric = 194800.8 and (d->>'folio')::int = 6035
+                     from datos_carga_diesel((select id from unidades where numero = '702')) d), 'DIESEL-2 La captura muestra el totalizador anterior y el folio D-6035');
+select pruebas.falla($q$ select registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 1131000,
+  'galones', 100, 'totalizador_final', 194700)) $q$, 'debe ser mayor al de la carga anterior',
+  'DIESEL-3 El totalizador no puede ir para atrás');
+-- Primer relleno de la unidad: sin rendimiento todavía
+select pruebas.ok((select (r->>'folio')::int = 6035 and r->>'rendimiento' is null and jsonb_array_length(r->'alertas') = 0
+                     from registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'operador_id', (select id from operadores where nombre = 'Operador Uno'),
+                       'km', 1133184, 'galones', 100, 'totalizador_final', 194900.8)) r),
+  'DIESEL-4 Primera carga: folio D-6035, sin rendimiento');
+select pruebas.ok((select km_actual = 1133184 from unidades where numero = '702'), 'DIESEL-5 El km del camión queda al día');
+select pruebas.ok((select litros = 378.5 and diferencia_galones = 0 from diesel_cargas where folio = 6035),
+  'DIESEL-6 Litros = galones × 3.785');
+-- Ejemplo de la nota D-6034: 144 gal, 1,553 km → 2.85 km/L
+select pruebas.ok((select (r->>'rendimiento')::numeric = 2.85 and (r->>'km_recorridos')::numeric = 1553
+                          and jsonb_array_length(r->'alertas') = 0
+                     from registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'operador_id', (select id from operadores where nombre = 'Operador Uno'),
+                       'km', 1134737, 'galones', 144, 'totalizador_final', 195044.8)) r),
+  'DIESEL-7 Rendimiento = km recorridos ÷ litros (2.85 km/L), sin alertas');
+select pruebas.falla($q$ select registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 1134000,
+  'galones', 50, 'totalizador_final', 195100)) $q$, 'debe ser mayor al del relleno anterior',
+  'DIESEL-8 El km no puede ir para atrás');
+-- Salieron 20 gal sin registrar entre cargas y el rendimiento es bajo
+select registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 1135237, 'galones', 50,
+  'totalizador_final', 195114.8));
+select pruebas.ok((select diferencia_galones = 20 and alertas[1] like 'Salieron 20.0 gal sin registrar%'
+                          and alertas[2] like 'Rendimiento bajo%' from diesel_cargas where folio = 6037),
+  'DIESEL-9 Avisa diésel sin registrar y rendimiento bajo');
+reset role;
+select pruebas.ok(exists (select 1 from push_cola where 'taller' = any (roles) and titulo like '⛽ Revisar carga de diésel D-6037'),
+  'DIESEL-10 Taller recibe aviso de la carga por revisar');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.falla($q$ select revisar_carga_diesel((select id from diesel_cargas where folio = 6037), '') $q$,
+  'qué se revisó', 'DIESEL-11 Revisar pide nota');
+select revisar_carga_diesel((select id from diesel_cargas where folio = 6037), 'Se habló con el encargado');
+select pruebas.ok((select not por_revisar from v_diesel_cargas where folio = 6037), 'DIESEL-12 La carga queda revisada');
+select pruebas.falla($q$ select anular_carga_diesel((select id from diesel_cargas where folio = 6036), 'Error') $q$,
+  'Solo se puede anular la última', 'DIESEL-13 Solo se anula la última carga');
+select anular_carga_diesel((select id from diesel_cargas where folio = 6037), 'Galones mal capturados');
+select pruebas.ok((select (d->>'totalizador_inicial')::numeric = 195044.8 from datos_carga_diesel() d),
+  'DIESEL-14 Al anular, el totalizador vuelve al de la carga anterior');
+-- Pipas y tanque
+select registrar_pipa(jsonb_build_object('litros', 10000, 'precio_litro', 24.5, 'factura', 'F-100'));
+select registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 1136237, 'galones', 100,
+  'totalizador_final', 195144.8));
+select pruebas.ok((select precio_litro = 24.5 and costo = round(378.5 * 24.5, 2) from v_diesel_cargas where folio = 6038),
+  'DIESEL-15 La carga toma el precio de la última pipa');
+select pruebas.ok((select (t->>'litros_entrados')::numeric = 10000 and (t->>'litros_cargados')::numeric = 378.5 + 545.0 + 378.5
+                     from resumen_tanque_diesel() t), 'DIESEL-16 Tanque: entradas contra cargas');
+select pruebas.ok((select cargas = 3 and rendimiento is not null
+                     from reporte_diesel_unidades(current_date - 1, current_date + 1) where unidad_numero = '702'),
+  'DIESEL-17 Reporte de rendimiento por unidad');
+-- Quién puede
+select pruebas.como('00000000-0000-0000-0000-00000000000c');  -- guardia sin módulo
+select pruebas.falla($q$ select datos_carga_diesel() $q$, 'No tienes permiso', 'DIESEL-18 Un guardia sin el módulo no carga diésel');
+select pruebas.ok((select count(*) from diesel_cargas) = 0, 'DIESEL-19 Ni ve las cargas');
+reset role;
+update perfiles set modulos = array['diesel'] where id = '00000000-0000-0000-0000-00000000000c';
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((select (r->>'folio')::int = 6039 from registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'),
+  'km', 1137237, 'galones', 100, 'totalizador_final', 195244.8)) r),
+  'DIESEL-20 Con el módulo diésel, el guardia captura cargas');
+select pruebas.falla($q$ select registrar_pipa('{"litros": 100}') $q$, 'Solo taller', 'DIESEL-21 Pero no registra pipas');
+select pruebas.falla($q$ select anular_carga_diesel((select id from diesel_cargas where folio = 6039), 'x') $q$,
+  'Solo taller', 'DIESEL-22 Ni anula cargas');
+select pruebas.falla($q$ select reporte_diesel_unidades(current_date, current_date) $q$, 'Solo taller',
+  'DIESEL-23 Ni ve los reportes');
+reset role;
+update perfiles set modulos = '{}' where id = '00000000-0000-0000-0000-00000000000c';
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a5');  -- mecánico con usuario
+select pruebas.falla($q$ select datos_carga_diesel() $q$, 'No tienes permiso', 'DIESEL-24 El mecánico no carga diésel');
+select pruebas.como('00000000-0000-0000-0000-00000000000a');
+select pruebas.falla($q$ select guardar_ajustes_taller('{"diesel_totalizador_inicial": 1}') $q$,
+  'Ya hay cargas de diésel', 'DIESEL-25 Con cargas registradas ya no se cambia la lectura inicial');
 
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve

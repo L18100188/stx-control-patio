@@ -35,6 +35,13 @@ void main() {
     expect(() => Perfil.desdeMapa({'id': 'x', 'nombre': 'X', 'rol': 'rol_futuro'}),
         throwsA(isA<RolDesconocido>()));
     expect(Perfil.desdeMapa({'id': 'x', 'nombre': 'X', 'rol': 'mecanico'}).rol, Rol.mecanico);
+    // Diésel: taller y admin cargan; el guardia solo con el módulo; el mecánico nunca
+    expect(p(Rol.taller, ['taller', 'diesel']).cargaDiesel, isTrue);
+    expect(p(Rol.admin).cargaDiesel, isTrue);
+    expect(p(Rol.caseta).cargaDiesel, isFalse);
+    expect(p(Rol.caseta, ['diesel']).cargaDiesel, isTrue);
+    expect(p(Rol.caseta, ['diesel']).administraTaller, isFalse);
+    expect(p(Rol.mecanico, ['taller', 'diesel']).cargaDiesel, isFalse);
   });
 
   for (final (ancho, escala) in [(320.0, 1.25), (412.0, 1.0)]) {

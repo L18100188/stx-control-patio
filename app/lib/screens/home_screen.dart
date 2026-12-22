@@ -66,6 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
             .contains(perfil.rol))
           Seccion.caseta,
         if (perfil.tieneTaller) Seccion.taller,
+        if (perfil.cargaDiesel) Seccion.diesel,
         if (perfil.esAdmin) Seccion.admin,
       ];
 
@@ -186,6 +187,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<_Opcion> _opcionesDe(Seccion s) => switch (s) {
         Seccion.caseta => _opcionesCaseta,
         Seccion.taller => _opcionesTaller,
+        Seccion.diesel => _opcionesDiesel,
         Seccion.admin => _opcionesAdmin,
       };
 
@@ -311,6 +313,19 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_secciones.contains(Seccion.caseta))
       _Opcion('Patio', Icons.grid_view_rounded, 'Qué unidades están dentro', ColoresStx.azulClaro,
           () => _abrir(PatioScreen(perfil: perfil))),
+    ],
+  ];
+
+  List<_Opcion> get _opcionesDiesel => [
+    _Opcion('Cargar diésel', Icons.local_gas_station, 'Bomba, km, fotos y firma', const Color(0xFF2E7D32),
+        () => _abrirTaller(() => taller.CargaDieselScreen())),
+    _Opcion('Cargas', Icons.receipt_long_outlined, 'Notas de diésel y alertas', const Color(0xFF1565C0),
+        () => _abrirTaller(() => taller.CargasDieselScreen(administra: perfil.administraTaller))),
+    if (perfil.administraTaller) ...[
+      _Opcion('Rendimiento', Icons.speed, 'Km por litro de cada unidad', const Color(0xFFEF6C00),
+          () => _abrirTaller(() => taller.RendimientoDieselScreen())),
+      _Opcion('Tanque y pipas', Icons.propane_tank_outlined, 'Entradas contra cargas', const Color(0xFF6D4C41),
+          () => _abrirTaller(() => taller.TanqueDieselScreen())),
     ],
   ];
 
@@ -689,6 +704,8 @@ class _TarjetaOpcion extends StatelessWidget {
 enum Seccion {
   caseta('Caseta', 'Caseta y patio', Icons.security_outlined, Icons.security, Color(0xFF1E88E5)),
   taller('Taller', 'Taller y flota', Icons.build_outlined, Icons.build, Color(0xFFEF6C00)),
+  diesel('Diésel', 'Cargas y rendimiento', Icons.local_gas_station_outlined, Icons.local_gas_station,
+      Color(0xFF2E7D32)),
   admin('Admin', 'Administración', Icons.settings_outlined, Icons.settings, Color(0xFF8E24AA));
 
   final String titulo;
