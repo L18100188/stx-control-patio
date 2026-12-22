@@ -1364,10 +1364,14 @@ select pruebas.ok(exists (select 1 from push_cola where 'taller' = any (roles) a
   'DIESEL-10 Taller recibe aviso de la carga por revisar');
 set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
-select pruebas.falla($q$ select revisar_carga_diesel((select id from diesel_cargas where folio = 6037), '') $q$,
-  'qué se revisó', 'DIESEL-11 Revisar pide nota');
-select revisar_carga_diesel((select id from diesel_cargas where folio = 6037), 'Se habló con el encargado');
-select pruebas.ok((select not por_revisar from v_diesel_cargas where folio = 6037), 'DIESEL-12 La carga queda revisada');
+select pruebas.falla($q$ select revisar_carga_diesel((select id from diesel_cargas where folio = 6037), 'ok') $q$,
+  'está retenida', 'DIESEL-11 Con la unidad retenida, la carga no se marca como revisada');
+select pruebas.falla($q$ select anular_carga_diesel((select id from diesel_cargas where folio = 6037), 'x') $q$,
+  'no se anula', 'DIESEL-11b Ni se anula');
+select liberar_retencion_taller((select id from retenciones_taller where carga_id = (select id from diesel_cargas where folio = 6037)),
+  'RH habló con el operador');
+select pruebas.ok((select not por_revisar and nota_revision = 'Unidad liberada: RH habló con el operador'
+                     from v_diesel_cargas where folio = 6037), 'DIESEL-12 Al liberar la unidad, la carga queda revisada');
 select pruebas.falla($q$ select anular_carga_diesel((select id from diesel_cargas where folio = 6036), 'Error') $q$,
   'Solo se puede anular la última', 'DIESEL-13 Solo se anula la última carga');
 select anular_carga_diesel((select id from diesel_cargas where folio = 6037), 'Galones mal capturados');
@@ -1469,8 +1473,8 @@ set role authenticated;
 select pruebas.ok((select count(*) = 1 from retenciones_taller r join unidades u on u.id = r.unidad_id
                     where u.numero = '702' and r.liberada_en is null and r.motivo like 'Rendimiento de diésel bajo%'),
   'RET-1 Con rendimiento bajo la unidad queda retenida (una sola retención activa)');
-select pruebas.ok(exists (select 1 from retenciones_taller where nota_liberacion like 'Se anuló el relleno D-6037'),
-  'RET-2 Al anular el relleno que la retuvo, la retención se libera sola');
+select pruebas.ok(exists (select 1 from retenciones_taller where nota_liberacion = 'RH habló con el operador'),
+  'RET-2 La liberación queda con su nota');
 reset role;
 select pruebas.ok(exists (select 1 from push_cola where titulo = '🔒 Unidad 702 retenida' and 'caseta' = any (roles)),
   'RET-3 Caseta y taller reciben el aviso de unidad retenida');
@@ -1585,6 +1589,42 @@ update ordenes_trabajo set cerrada_en = now() - interval '200 days' where folio 
 select pruebas.ok((select count(*) from taller_fotos_por_borrar()) = 1,
   'DOC-21 Las fotos se borran 180 días después de cerrar la OT');
 set role authenticated;
+
+-- Correcciones 2.4: OT de otras líneas, cobro y editar cotizaciones
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');  -- Alexis
+select pruebas.falla($q$ select crear_ot(jsonb_build_object('linea_externa_id', '10000000-0000-0000-0000-000000000001',
+  'tipo_unidad', 'tractocamion', 'numero_unidad', 'X1', 'falla', 'Frenos')) $q$, 'línea de STX', 'EXT-1 La línea de STX no es externa');
+select set_config('pruebas.otx', crear_ot(jsonb_build_object('linea_externa_id', '10000000-0000-0000-0000-000000000002',
+  'tipo_unidad', 'tractocamion', 'numero_unidad', 'pu-77', 'falla', 'Cambio de balatas', 'km', 50000))::text, false);
+select pruebas.ok((select cliente = 'PURE' and unidad_numero = 'PU-77' from v_ordenes_trabajo
+                    where id = current_setting('pruebas.otx')::uuid)
+  and (select not propia and km_actual is null from unidades where numero = 'PU-77'),
+  'EXT-2 OT de otra línea: solo línea y número, sin expediente ni km');
+select pruebas.falla(format('select registrar_cobro_ot(%L, 1500, true)', current_setting('pruebas.otx')),
+  'cuando la OT ya está terminada', 'EXT-3 No se marca cobrada antes de terminar');
+select registrar_cobro_ot(current_setting('pruebas.otx')::uuid, 1500, false, 'Precio acordado');
+select pruebas.ok((select (x->>'cobro_monto')::numeric = 1500 and x->>'cobrada_en' is null
+                     from jsonb_array_elements(servicios_externos(current_date - 30, current_date)) x
+                    where x->>'ot_id' = current_setting('pruebas.otx')),
+  'EXT-4 Queda por cobrar con su monto');
+select pruebas.falla(format('select registrar_cobro_ot(%L, 10, false)', (select id from ordenes_trabajo where folio = 4)),
+  'no es de otra línea', 'EXT-5 Una OT de STX no lleva cobro');
+select pruebas.falla(format('select crear_ot(%L)', jsonb_build_object('linea_externa_id', '10000000-0000-0000-0000-000000000002',
+  'tipo_unidad', 'tractocamion', 'numero_unidad', 'PU-77', 'falla', 'Otra')), 'ya tiene abierta', 'EXT-6 Una OT abierta por unidad');
+select cancelar_ot(current_setting('pruebas.otx')::uuid, 'La línea ya no la trajo');
+select pruebas.ok((select estado = 'cancelada' from ordenes_trabajo where id = current_setting('pruebas.otx')::uuid),
+  'EXT-7 La OT se cancela (no se borra)');
+
+select editar_documento_ot(jsonb_build_object('id', (select id from ot_documentos where tipo = 'cotizacion' and total = 4000),
+  'total', 3800, 'concepto', 'Balatas con instalación'));
+select pruebas.ok((select total = 3800 and concepto = 'Balatas con instalación' from ot_documentos
+                    where tipo = 'cotizacion' and proveedor_id = (select id from proveedores where nombre = 'Refaccionaria El Tornillo'))
+  and exists (select 1 from v_ot_historial where nota = 'Cotización corregida: $4,000.00 → $3,800.00'),
+  'EDIT-1 Se corrige una cotización y queda en el historial');
+select editar_documento_ot(jsonb_build_object('id', (select id from ot_documentos where uuid_cfdi is not null), 'total', 1,
+  'concepto', 'Balatas traseras'));
+select pruebas.ok((select total = 1160 and concepto = 'Balatas traseras' from ot_documentos where uuid_cfdi is not null),
+  'EDIT-2 De una factura con XML no cambia el total, solo concepto, tarea y nota');
 
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve

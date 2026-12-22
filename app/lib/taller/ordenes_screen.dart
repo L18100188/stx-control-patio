@@ -184,7 +184,12 @@ class NuevaOtScreen extends StatefulWidget {
 
 class _NuevaOtScreenState extends State<NuevaOtScreen> {
   final _unidades = DatosTaller.unidades();
+  final _lineas = DatosTaller.lineas().catchError((_) => <Fila>[]);
   final _km = TextEditingController();
+  final _numero = TextEditingController();
+  bool _externa = false; // unidad de otra línea
+  String? _linea;
+  String _tipoUnidad = 'tractocamion';
   final _falla = TextEditingController();
   Fila? _unidad;
   String _prioridad = 'normal';
@@ -197,16 +202,27 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
   void dispose() {
     _km.dispose();
     _falla.dispose();
+    _numero.dispose();
     super.dispose();
   }
 
   Future<void> _guardar() async {
-    if (_unidad == null) return avisar(context, 'Elige la unidad');
+    if (_externa) {
+      if (_linea == null) return avisar(context, 'Elige la línea');
+      if (_numero.text.trim().isEmpty) return avisar(context, 'Escribe el número de la unidad');
+    } else if (_unidad == null) {
+      return avisar(context, 'Elige la unidad');
+    }
     if (_falla.text.trim().isEmpty) return avisar(context, 'Describe la falla o el trabajo');
     setState(() => _guardando = true);
     try {
       final id = await DatosTaller.crearOt({
-        'unidad_id': _unidad!['id'],
+        if (_externa) ...{
+          'linea_externa_id': _linea,
+          'tipo_unidad': _tipoUnidad,
+          'numero_unidad': _numero.text.trim(),
+        } else
+          'unidad_id': _unidad!['id'],
         'km': num.tryParse(_km.text.replaceAll(',', '').trim()),
         'prioridad': _prioridad,
         'tipo': _tipo,
@@ -236,6 +252,51 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Unidad de STX'), icon: Icon(Icons.local_shipping)),
+                    ButtonSegment(value: true, label: Text('Otra línea'), icon: Icon(Icons.handshake_outlined)),
+                  ],
+                  selected: {_externa},
+                  onSelectionChanged: (v) => setState(() => _externa = v.first),
+                ),
+                const SizedBox(height: 12),
+                if (_externa) ...[
+                  const Text('Servicio a otra línea: solo se guarda la línea y el número de la unidad, para cobrarle.'),
+                  const SizedBox(height: 8),
+                  FutureBuilder<List<Fila>>(
+                    future: _lineas,
+                    builder: (context, s) => DropdownButtonFormField<String>(
+                      initialValue: _linea,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Línea a la que se cobra *'),
+                      items: [
+                        for (final l in s.data ?? const <Fila>[])
+                          DropdownMenuItem(value: l['id'] as String, child: Text('${l['nombre']}')),
+                      ],
+                      onChanged: (v) => setState(() => _linea = v),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'tractocamion', label: Text('Tracto')),
+                        ButtonSegment(value: 'caja', label: Text('Caja')),
+                      ],
+                      selected: {_tipoUnidad},
+                      onSelectionChanged: (v) => setState(() => _tipoUnidad = v.first),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _numero,
+                        textCapitalization: TextCapitalization.characters,
+                        decoration: const InputDecoration(labelText: 'Número *'),
+                      ),
+                    ),
+                  ]),
+                ] else ...[
                 Autocomplete<Fila>(
                   displayStringForOption: unidadTexto2,
                   optionsBuilder: (v) {
@@ -264,6 +325,7 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Kilometraje', suffixText: 'km'),
                 ),
+                ],
                 const SizedBox(height: 16),
                 const Text('Prioridad'),
                 const SizedBox(height: 6),
@@ -424,8 +486,22 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
     _recargar();
   }
 
+  Future<void> _cobro(Fila o) async {
+    num? facturado;
+    try {
+      facturado = (await DatosTaller.documentosOt(widget.id))['facturado'] as num?;
+    } catch (_) {}
+    if (!mounted) return;
+    final r = await showDialog<(num, bool, String)>(
+        context: context, builder: (_) => _DialogoCobro(o: o, facturado: facturado ?? 0));
+    if (r == null || !mounted) return;
+    await _hacer(() => DatosTaller.registrarCobroOt(widget.id, r.$1, r.$2, r.$3.isEmpty ? null : r.$3),
+        r.$2 ? 'Marcada como cobrada' : 'Monto a cobrar guardado');
+  }
+
   Future<void> _cancelar() async {
-    final motivo = await pedirMotivo(context, 'Cancelar la OT', ayuda: 'Motivo de la cancelación');
+    final motivo = await pedirMotivo(context, 'Cancelar la OT (no se borra; queda en el historial)',
+        ayuda: 'Motivo de la cancelación');
     if (motivo == null || !mounted) return;
     await _hacer(() => DatosTaller.cancelarOt(widget.id, motivo), 'OT cancelada');
   }
@@ -525,6 +601,13 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
           icon: const Icon(Icons.task_alt),
           label: const Text('Terminar OT'),
         ),
+      if (adm && abierta)
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFC62828)),
+          onPressed: _cancelar,
+          icon: const Icon(Icons.cancel_outlined),
+          label: const Text('Cancelar OT'),
+        ),
       if (adm && estado == 'terminada')
         FilledButton.icon(
           style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32)),
@@ -561,6 +644,10 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                 const Divider(height: 20),
                 Text('Falla', style: tema.textTheme.labelLarge),
                 Text('${o['falla']}'),
+                if (o['cliente'] != null) ...[
+                  const SizedBox(height: 6),
+                  Etiqueta('Servicio a ${o['cliente']} (se cobra)', const Color(0xFF6A1B9A), icono: Icons.handshake_outlined),
+                ],
                 if (o['puede_rodar'] == false) ...[
                   const SizedBox(height: 6),
                   const Etiqueta('No puede rodar', Color(0xFFC62828), icono: Icons.warning_amber),
@@ -616,6 +703,23 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
               ]),
             ),
           ),
+          if (o['cliente'] != null)
+            Card(
+              child: ListTile(
+                leading: Icon(o['cobrada_en'] != null ? Icons.paid : Icons.request_quote_outlined,
+                    color: o['cobrada_en'] != null ? const Color(0xFF2E7D32) : const Color(0xFF6A1B9A)),
+                title: Text(o['cobro_monto'] == null
+                    ? 'Cobro a ${o['cliente']}: sin monto'
+                    : 'Cobro a ${o['cliente']}: \$${miles(o['cobro_monto'] as num?)}'),
+                subtitle: Text([
+                  o['cobrada_en'] != null ? 'Cobrada el ${fechaCorta(o['cobrada_en'] as String?)}' : 'Por cobrar',
+                  if (o['cobro_nota'] != null) '${o['cobro_nota']}',
+                ].join(' · ')),
+                trailing: adm && !const {'rechazada', 'cancelada'}.contains(estado)
+                    ? TextButton(onPressed: () => _cobro(o), child: const Text('Editar'))
+                    : null,
+              ),
+            ),
           DocumentosOt(
             key: ValueKey('docs-${o['actualizado_en']}'),
             otId: widget.id,
@@ -1091,6 +1195,83 @@ class _DialogoTerminarState extends State<_DialogoTerminar> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
         FilledButton(onPressed: _aceptar, child: const Text('Terminar')),
+      ],
+    );
+  }
+}
+
+/// Monto a cobrar a la otra línea y si ya se cobró.
+class _DialogoCobro extends StatefulWidget {
+  final Fila o;
+  final num facturado;
+  const _DialogoCobro({required this.o, required this.facturado});
+
+  @override
+  State<_DialogoCobro> createState() => _DialogoCobroState();
+}
+
+class _DialogoCobroState extends State<_DialogoCobro> {
+  late final _monto = TextEditingController(
+      text: '${widget.o['cobro_monto'] ?? widget.o['costo_final'] ?? (widget.facturado > 0 ? widget.facturado : '')}');
+  final _nota = TextEditingController();
+  late bool _cobrada = widget.o['cobrada_en'] != null;
+  String? _error;
+
+  bool get _puedeCobrar => const {'terminada', 'liberada'}.contains(widget.o['estado']);
+
+  @override
+  void dispose() {
+    _monto.dispose();
+    _nota.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Cobro a ${widget.o['cliente']}'),
+      content: SizedBox(
+        width: 400,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: _monto,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Monto a cobrar *',
+              prefixText: r'$ ',
+              suffixText: 'MXN',
+              helperText: [
+                if (widget.o['costo_final'] != null) 'Costo final: \$${miles(widget.o['costo_final'] as num?)}',
+                if (widget.facturado > 0) 'Facturado: \$${miles(widget.facturado.round())}',
+              ].join(' · '),
+              errorText: _error,
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _nota,
+            decoration: const InputDecoration(labelText: 'Nota (factura de cobro, acuerdo…)'),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Ya se cobró'),
+            subtitle: _puedeCobrar ? null : const Text('Se marca cuando la OT esté terminada'),
+            value: _cobrada,
+            onChanged: _puedeCobrar ? (v) => setState(() => _cobrada = v) : null,
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(
+          onPressed: () {
+            final m = num.tryParse(_monto.text.replaceAll(',', '').replaceAll(r'$', '').trim());
+            if (m == null || m < 0) return setState(() => _error = 'Escribe el monto');
+            Navigator.pop(context, (m, _cobrada, _nota.text.trim()));
+          },
+          child: const Text('Guardar'),
+        ),
       ],
     );
   }

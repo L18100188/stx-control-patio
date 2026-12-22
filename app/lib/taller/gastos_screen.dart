@@ -27,7 +27,21 @@ class _GastosTallerScreenState extends State<GastosTallerScreen> {
   String _buscar = '';
   late Future<List<Fila>> _datos = _cargar();
 
-  Future<List<Fila>> _cargar() => DatosTaller.gastosTaller(fechaIso(_rango.start), fechaIso(_rango.end), _tipo);
+  Future<List<Fila>> _cargar() async {
+    if (_tipo != 'cobro') return DatosTaller.gastosTaller(fechaIso(_rango.start), fechaIso(_rango.end), _tipo);
+    // Servicios a otras líneas, con las mismas claves que las facturas
+    return [
+      for (final x in await DatosTaller.serviciosExternos(fechaIso(_rango.start), fechaIso(_rango.end)))
+        {
+          ...x,
+          'proveedor': x['linea'],
+          'total_mxn': x['cobro_monto'],
+          'fecha': '${x['creado_en']}'.split('T').first,
+          'concepto': x['falla'],
+          'cobrada': x['cobrada_en'] != null,
+        },
+    ];
+  }
 
   void _recargar() => setState(() {
         _datos = _cargar();
@@ -56,7 +70,11 @@ class _GastosTallerScreenState extends State<GastosTallerScreen> {
 
   void _excel(List<Fila> filas) {
     final libro = xls.Excel.createExcel();
-    final nombre = _tipo == 'factura' ? 'Facturas' : 'Cotizaciones';
+    final nombre = switch (_tipo) {
+      'factura' => 'Facturas',
+      'cobro' => 'Servicios a otras lineas',
+      _ => 'Cotizaciones',
+    };
     final hoja = libro[nombre];
     libro.setDefaultSheet(nombre);
     for (final n in libro.tables.keys.toList()) {
@@ -64,7 +82,11 @@ class _GastosTallerScreenState extends State<GastosTallerScreen> {
     }
     final columnas = [
       'Fecha', 'OT', 'Unidad', 'Proveedor', 'RFC', 'Folio', 'Concepto', 'Tarea', 'Subtotal', 'IVA', 'Total', 'Moneda',
-      'Total MXN', if (_tipo == 'factura') 'Folio fiscal (UUID)' else 'Elegida',
+      'Total MXN', switch (_tipo) {
+        'factura' => 'Folio fiscal (UUID)',
+        'cobro' => 'Cobrada',
+        _ => 'Elegida',
+      },
     ];
     hoja.appendRow([for (final c in columnas) xls.TextCellValue(c)]);
     xls.CellValue v(Object? x) =>
@@ -73,7 +95,11 @@ class _GastosTallerScreenState extends State<GastosTallerScreen> {
       hoja.appendRow([
         v(f['fecha']), v(f['ot']), v(f['unidad']), v(f['proveedor']), v(f['rfc']), v(f['folio']), v(f['concepto']),
         v(f['tarea']), v(f['subtotal']), v(f['iva']), v(f['total']), v(f['moneda']), v(f['total_mxn']),
-        if (_tipo == 'factura') v(f['uuid_cfdi']) else v(f['elegida'] == true ? 'Sí' : ''),
+        switch (_tipo) {
+          'factura' => v(f['uuid_cfdi']),
+          'cobro' => v(f['cobrada'] == true ? 'Sí' : 'No'),
+          _ => v(f['elegida'] == true ? 'Sí' : ''),
+        },
       ]);
     }
     final bytes = libro.encode();
@@ -113,9 +139,11 @@ class _GastosTallerScreenState extends State<GastosTallerScreen> {
             return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 32), children: [
               Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 SegmentedButton<String>(
+                  showSelectedIcon: false,
                   segments: const [
-                    ButtonSegment(value: 'factura', label: Text('Facturas'), icon: Icon(Icons.receipt_long_outlined)),
-                    ButtonSegment(value: 'cotizacion', label: Text('Cotizaciones'), icon: Icon(Icons.request_quote_outlined)),
+                    ButtonSegment(value: 'factura', label: Text('Facturas')),
+                    ButtonSegment(value: 'cotizacion', label: Text('Cotizaciones')),
+                    ButtonSegment(value: 'cobro', label: Text('Por cobrar')),
                   ],
                   selected: {_tipo},
                   onSelectionChanged: (v) {
@@ -146,7 +174,11 @@ class _GastosTallerScreenState extends State<GastosTallerScreen> {
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${filas.length} ${_tipo == 'factura' ? 'facturas' : 'cotizaciones'}',
+                      Text(
+                          _tipo == 'cobro'
+                              ? '${filas.where((f) => f['cobrada'] != true).length} servicios por cobrar · '
+                                  '\$${miles(filas.where((f) => f['cobrada'] != true).fold<num>(0, (s, f) => s + (f['total_mxn'] as num? ?? 0)).round())}'
+                              : '${filas.length} ${_tipo == 'factura' ? 'facturas' : 'cotizaciones'}',
                           style: tema.textTheme.bodySmall),
                       Text('\$${miles(total.round())} MXN',
                           style: tema.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
@@ -175,6 +207,8 @@ class _GastosTallerScreenState extends State<GastosTallerScreen> {
                         if (f['folio'] != null) 'Folio ${f['folio']}',
                         if (f['concepto'] != null) '${f['concepto']}',
                         if (f['elegida'] == true) 'Elegida',
+                        if (_tipo == 'cobro') f['cobrada'] == true ? 'Cobrada' : 'POR COBRAR',
+                        if (_tipo == 'cobro' && f['total_mxn'] == null) 'sin monto',
                       ].join(' · ')),
                       trailing: f['archivo'] != null
                           ? IconButton(

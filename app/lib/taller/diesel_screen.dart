@@ -813,7 +813,22 @@ class _DetalleCarga extends StatelessWidget {
           else if (imagenes.isNotEmpty)
             Wrap(spacing: 8, runSpacing: 8, children: [for (final r in imagenes) _Imagen(ruta: r)]),
           const SizedBox(height: 16),
-          if (administra && !anulada) ...[
+          if (administra && !anulada)
+            FutureBuilder<List<Fila>>(
+              future: DatosTaller.retenciones(activas: true),
+              builder: (context, snap) {
+                if (!snap.hasData && !snap.hasError) return const LinearProgressIndicator();
+                final retenida = (snap.data ?? const []).any((r) => r['carga_id'] == f['id']);
+                if (retenida) return _AvisoRetenida(unidad: '${f['unidad_numero']}');
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _acciones(context));
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _acciones(BuildContext context) => [
             if (f['por_revisar'] == true)
               FilledButton.icon(
                 onPressed: () => _revisar(context),
@@ -826,10 +841,48 @@ class _DetalleCarga extends StatelessWidget {
               icon: const Icon(Icons.block),
               label: const Text('Anular carga'),
             ),
-          ],
-        ],
+          ];
+}
+
+/// La carga retuvo la unidad: no se revisa ni se anula; RH revisa con el operador y taller la libera.
+class _AvisoRetenida extends StatelessWidget {
+  final String unidad;
+  const _AvisoRetenida({required this.unidad});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.red.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.red),
+        ),
+        child: Row(children: [
+          const Icon(Icons.lock, color: Colors.red),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'La unidad $unidad está RETENIDA por este rendimiento. RH revisa con el operador; '
+              'cuando RH lo indique, libérala en Unidades retenidas. Al liberarla, esta carga queda revisada.',
+              style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ]),
       ),
-    );
+      const SizedBox(height: 10),
+      FilledButton.icon(
+        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC62828)),
+        onPressed: () {
+          final nav = Navigator.of(context);
+          nav.pop();
+          nav.push(MaterialPageRoute<void>(builder: (_) => const RetencionesScreen()));
+        },
+        icon: const Icon(Icons.lock_open),
+        label: const Text('Ir a unidades retenidas'),
+      ),
+    ]);
   }
 }
 

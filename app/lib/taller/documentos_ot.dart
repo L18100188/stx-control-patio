@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -7,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/descarga.dart';
+import '../data/elegir_archivo.dart';
 import '../data/repositorio.dart';
 import 'comun.dart';
 import 'datos_taller.dart';
@@ -101,7 +101,16 @@ class _DocumentosOtState extends State<DocumentosOt> {
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _DialogoDocumento(otId: widget.otId, tipo: tipo, tareas: widget.tareas),
+      builder: (_) => DialogoDocumentoOt(otId: widget.otId, tipo: tipo, tareas: widget.tareas),
+    );
+    if (ok == true) _recargar();
+  }
+
+  Future<void> _editar(Fila d) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => DialogoDocumentoOt(otId: widget.otId, tipo: d['tipo'] as String, tareas: widget.tareas, doc: d),
     );
     if (ok == true) _recargar();
   }
@@ -150,6 +159,12 @@ class _DocumentosOtState extends State<DocumentosOt> {
       useSafeArea: true,
       builder: (_) => _DetalleFactura(
         d: d,
+        onEditar: widget.administra && _admiteDocumentos
+            ? () {
+                Navigator.pop(context);
+                _editar(d);
+              }
+            : null,
         onQuitar: widget.administra && _admiteDocumentos
             ? () {
                 Navigator.pop(context);
@@ -267,6 +282,8 @@ class _DocumentosOtState extends State<DocumentosOt> {
                                 : Icons.image_outlined),
                             onPressed: () => _abrirArchivo(context, c['archivo'] as String),
                           ),
+                        if (puede)
+                          IconButton(tooltip: 'Editar', icon: const Icon(Icons.edit_outlined), onPressed: () => _editar(c)),
                         if (puede)
                           IconButton(
                               tooltip: 'Quitar', icon: const Icon(Icons.delete_outline), onPressed: () => _quitar(c)),
@@ -401,7 +418,8 @@ class _Miniatura extends StatelessWidget {
 class _DetalleFactura extends StatelessWidget {
   final Fila d;
   final VoidCallback? onQuitar;
-  const _DetalleFactura({required this.d, this.onQuitar});
+  final VoidCallback? onEditar;
+  const _DetalleFactura({required this.d, this.onQuitar, this.onEditar});
 
   Future<void> _descargarXml(BuildContext context) async {
     try {
@@ -475,6 +493,8 @@ class _DetalleFactura extends StatelessWidget {
               icon: const Icon(Icons.download),
               label: const Text('Descargar XML'),
             ),
+          if (onEditar != null)
+            OutlinedButton.icon(onPressed: onEditar, icon: const Icon(Icons.edit_outlined), label: const Text('Editar')),
           if (onQuitar != null)
             TextButton.icon(
               style: TextButton.styleFrom(foregroundColor: const Color(0xFFC62828)),
@@ -489,17 +509,18 @@ class _DetalleFactura extends StatelessWidget {
 }
 
 /// Agregar una cotización o una factura.
-class _DialogoDocumento extends StatefulWidget {
+class DialogoDocumentoOt extends StatefulWidget {
   final String otId;
   final String tipo; // cotizacion | factura
   final List<Fila> tareas;
-  const _DialogoDocumento({required this.otId, required this.tipo, required this.tareas});
+  final Fila? doc; // para editar
+  const DialogoDocumentoOt({super.key, required this.otId, required this.tipo, required this.tareas, this.doc});
 
   @override
-  State<_DialogoDocumento> createState() => _DialogoDocumentoState();
+  State<DialogoDocumentoOt> createState() => _DialogoDocumentoOtState();
 }
 
-class _DialogoDocumentoState extends State<_DialogoDocumento> {
+class _DialogoDocumentoOtState extends State<DialogoDocumentoOt> {
   late bool _conXml = widget.tipo == 'factura';
   String? _xml;
   Fila? _cfdi;
@@ -517,10 +538,23 @@ class _DialogoDocumentoState extends State<_DialogoDocumento> {
   String? _error;
 
   bool get _factura => widget.tipo == 'factura';
+  bool get _editando => widget.doc != null;
+  bool get _xmlFijo => widget.doc?['con_xml'] == true;
 
   @override
   void initState() {
     super.initState();
+    final d = widget.doc;
+    if (d != null) {
+      _conXml = _xmlFijo;
+      _proveedor.text = '${d['proveedor'] ?? ''}';
+      _total.text = d['total'] == null ? '' : '${d['total']}';
+      _folio.text = '${d['folio'] ?? ''}';
+      _concepto.text = '${d['concepto'] ?? ''}';
+      _nota.text = '${d['nota'] ?? ''}';
+      _tarea = d['tarea_id'] as String?;
+      _fecha = d['fecha'] as String? ?? _fecha;
+    }
     DatosTaller.proveedores().then((l) {
       if (mounted) {
         setState(() {
@@ -539,15 +573,14 @@ class _DialogoDocumentoState extends State<_DialogoDocumento> {
   }
 
   Future<void> _elegirXml() async {
-    final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xml'], withData: true);
-    final f = r?.files.firstOrNull;
-    if (f?.bytes == null) return;
+    final f = await elegirArchivo(['xml']);
+    if (f == null) return;
     setState(() {
       _leyendo = true;
       _error = null;
     });
     try {
-      final xml = utf8.decode(f!.bytes!, allowMalformed: true);
+      final xml = utf8.decode(f.bytes, allowMalformed: true);
       final cfdi = await DatosTaller.leerCfdi(xml);
       setState(() {
         _xml = xml;
@@ -565,16 +598,14 @@ class _DialogoDocumentoState extends State<_DialogoDocumento> {
   }
 
   Future<void> _elegirArchivo() async {
-    final r = await FilePicker.platform
-        .pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'], withData: true);
-    final f = r?.files.firstOrNull;
-    if (f?.bytes == null) return;
-    if (f!.bytes!.length > _maxBytes) {
+    final f = await elegirArchivo(['pdf', 'jpg', 'jpeg', 'png']);
+    if (f == null) return;
+    if (f.bytes.length > _maxBytes) {
       setState(() => _error = 'El archivo pesa más de 5 MB');
       return;
     }
     setState(() {
-      _archivo = (nombre: f.name, bytes: f.bytes!, tipo: _tipoArchivo(f.name));
+      _archivo = (nombre: f.nombre, bytes: f.bytes, tipo: _tipoArchivo(f.nombre));
       _error = null;
     });
   }
@@ -589,13 +620,15 @@ class _DialogoDocumentoState extends State<_DialogoDocumento> {
   Future<void> _guardar() async {
     final total = num.tryParse(_total.text.replaceAll(',', '').replaceAll(r'$', '').trim());
     String? error;
-    if (_factura && _conXml) {
+    if (_xmlFijo) {
+      // factura con XML: solo concepto, tarea, nota y archivo
+    } else if (_factura && _conXml) {
       if (_cfdi == null) error = 'Elige el XML de la factura';
       if (_cfdi?['duplicada_en'] != null) error = 'Esta factura ya está registrada en ${_cfdi!['duplicada_en']}';
     } else {
       if (_proveedor.text.trim().isEmpty) error = 'Escribe el proveedor';
       if (total == null || total <= 0) error ??= 'Escribe el total';
-      if (_factura && _archivo == null && _folio.text.trim().isEmpty) {
+      if (_factura && _archivo == null && widget.doc?['archivo'] == null && _folio.text.trim().isEmpty) {
         error ??= 'Captura el folio o adjunta la factura (PDF o foto)';
       }
     }
@@ -610,6 +643,24 @@ class _DialogoDocumentoState extends State<_DialogoDocumento> {
       String? ruta;
       final a = _archivo;
       if (a != null) ruta = await DatosTaller.subirArchivoOt(widget.otId, id, a.bytes, a.tipo);
+      if (_editando) {
+        await DatosTaller.editarDocumentoOt({
+          'id': widget.doc!['id'],
+          'tarea_id': _tarea,
+          'concepto': _concepto.text.trim(),
+          'nota': _nota.text.trim(),
+          'archivo': ?ruta,
+          if (a != null) 'archivo_tipo': a.tipo,
+          if (!_xmlFijo) ...{
+            'proveedor_nombre': _proveedor.text.trim(),
+            'total': total,
+            'folio': _folio.text.trim(),
+            'fecha': _fecha,
+          },
+        });
+        if (mounted) Navigator.pop(context, true);
+        return;
+      }
       await DatosTaller.agregarDocumentoOt({
         'id': id,
         'ot_id': widget.otId,
@@ -645,12 +696,21 @@ class _DialogoDocumentoState extends State<_DialogoDocumento> {
     final tareas = widget.tareas.where((t) => t['estado'] != 'cancelada').toList();
     final c = _cfdi;
     return AlertDialog(
-      title: Text(_factura ? 'Agregar factura' : 'Agregar cotización'),
+      title: Text('${_editando ? 'Editar' : 'Agregar'} ${_factura ? 'factura' : 'cotización'}'),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (_factura) ...[
+            if (_xmlFijo)
+              Card(
+                color: tema.colorScheme.surfaceContainerHighest,
+                child: ListTile(
+                  leading: const Icon(Icons.verified_outlined, color: Color(0xFF2E7D32)),
+                  title: Text('${widget.doc!['proveedor'] ?? ''} · ${_pesos(widget.doc!['total'] as num?, '${widget.doc!['moneda']}')}'),
+                  subtitle: const Text('Los datos del XML no se cambian. Si están mal, quita la factura y vuelve a subirla.'),
+                ),
+              ),
+            if (_factura && !_editando) ...[
               SegmentedButton<bool>(
                 segments: const [
                   ButtonSegment(value: true, label: Text('Con XML'), icon: Icon(Icons.code)),
@@ -664,7 +724,9 @@ class _DialogoDocumentoState extends State<_DialogoDocumento> {
               ),
               const SizedBox(height: 12),
             ],
-            if (_factura && _conXml) ...[
+            if (_xmlFijo)
+              const SizedBox.shrink()
+            else if (_factura && _conXml) ...[
               OutlinedButton.icon(
                 onPressed: _leyendo || _guardando ? null : _elegirXml,
                 icon: _leyendo
@@ -706,6 +768,7 @@ class _DialogoDocumentoState extends State<_DialogoDocumento> {
                 ),
             ] else ...[
               Autocomplete<String>(
+                initialValue: TextEditingValue(text: _proveedor.text),
                 optionsBuilder: (v) {
                   final q = v.text.trim().toLowerCase();
                   if (q.isEmpty) return const Iterable<String>.empty();

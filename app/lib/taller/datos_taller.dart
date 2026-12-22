@@ -240,6 +240,18 @@ class DatosTaller {
     return {for (final u in r) if (u is SignedUrlSuccess) u.path: u.signedUrl};
   }
 
+  /// Líneas (empresas transportistas) activas, para OT de otras líneas.
+  static Future<List<Fila>> lineas() async =>
+      _lista(await _db.from('empresas').select('id, nombre').eq('activo', true).order('nombre'));
+
+  static Future<void> editarDocumentoOt(Fila p) => _db.rpc('editar_documento_ot', params: {'p': p});
+
+  static Future<void> registrarCobroOt(String id, num monto, bool cobrada, String? nota) => _db.rpc('registrar_cobro_ot',
+      params: {'p_id': id, 'p_monto': monto, 'p_cobrada': cobrada, 'p_nota': nota});
+
+  static Future<List<Fila>> serviciosExternos(String desde, String hasta) async =>
+      _lista(await _db.rpc('servicios_externos', params: {'p_desde': desde, 'p_hasta': hasta}) as List);
+
   static Future<num> elegirCotizacion(String id, bool elegida) async =>
       await _db.rpc('elegir_cotizacion', params: {'p_id': id, 'p_elegida': elegida}) as num;
 

@@ -46,8 +46,8 @@ bool puedeTrabajarOt(String? e) => const {'autorizada', 'en_reparacion', 'espera
 
 bool otAbierta(String? e) => !const {'liberada', 'rechazada', 'cancelada'}.contains(e);
 
-String unidadTexto(Fila f) =>
-    '${f['unidad_tipo'] == 'caja' ? 'Caja' : 'Tracto'} ${f['unidad_numero'] ?? ''}';
+String unidadTexto(Fila f) => '${f['unidad_tipo'] == 'caja' ? 'Caja' : 'Tracto'} ${f['unidad_numero'] ?? ''}'
+    '${f['cliente'] != null ? ' (${f['cliente']})' : ''}';
 
 /// "1 h 25 min", "12 min", "0 min"
 String duracion(num? minutos) {

@@ -186,3 +186,13 @@ Dentro de cada OT aparecen tres tarjetas nuevas: **Cotizaciones**, **Facturas** 
 1. Ejecuta `supabase/migrations/20261230000035_documentos_ot.sql`. Crea el almacenamiento privado `taller` (PDF e imágenes de hasta 5 MB).
 2. Vuelve a desplegar `enviar-correo` (borra las fotos viejas de las OT).
 3. Genera el APK y la web 2.4.0.
+
+### Versión 2.5.0: correcciones de la prueba de la 2.4
+
+- **Diésel con rendimiento bajo:** mientras la unidad esté retenida, la carga no se marca como revisada ni se anula. El detalle de la carga muestra el aviso y el botón *Ir a unidades retenidas*. RH revisa con el operador y, cuando lo indique, taller libera la unidad con una nota. Al liberarla, la carga queda revisada con esa nota.
+- **Cancelar OT:** botón rojo *Cancelar OT* visible en la OT abierta. No se borra: queda cancelada con su motivo y su historial.
+- **OT de otras líneas:** en *Nueva OT → Otra línea* se elige la línea, tracto o caja, y el número. No se crea expediente ni se guarda km. La OT muestra *Servicio a [línea]* y una tarjeta de **Cobro** con el monto a cobrar y *Ya se cobró*, que se marca cuando la OT está terminada. En *Facturas y gastos → Por cobrar* salen todos los servicios pendientes de cobro y los cobrados del periodo, con Excel.
+- **Editar cotizaciones y facturas:** lápiz en cada cotización y botón *Editar* en el detalle de la factura. De una factura con XML solo se cambian el concepto, la tarea, la nota y el archivo, porque los datos fiscales vienen del XML. Si el total de una cotización cambia, queda en el historial.
+- **Adjuntar en la web:** el botón de elegir archivo (PDF, XML o foto) usa ahora el selector del navegador.
+
+**Instalar:** ejecuta `supabase/migrations/20261231000036_correcciones_1b.sql` y genera el APK y la web 2.5.0. No cambia ninguna función del servidor.
