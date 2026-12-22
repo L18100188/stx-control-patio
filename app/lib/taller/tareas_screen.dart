@@ -254,7 +254,8 @@ class _TableroTallerScreenState extends State<TableroTallerScreen> {
     setState(() => _ocupado = true);
     final cambio = await accion();
     if (!mounted) return;
-    _ocupado = false;
+    // setState: si se cerró la ventana sin elegir nada, los botones se vuelven a activar
+    setState(() => _ocupado = false);
     if (cambio) _recargar();
   }
 

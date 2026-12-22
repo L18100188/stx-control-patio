@@ -44,13 +44,17 @@ Reglas:
 Reglas:
 
 - Una sola OT abierta por unidad; lo nuevo se agrega como tarea.
-- Estados de la OT: solicitud → diagnóstico → (por autorizar) → autorizada → en reparación ⇄ espera de refacción → terminada → liberada. También rechazada o cancelada, con motivo.
+- Estados de la OT: solicitud → diagnóstico → (por autorizar) → autorizada → en reparación → terminada → liberada. También rechazada o cancelada, con motivo.
 - Si el costo sube por encima de lo autorizado y le toca a la directora, la OT vuelve a *Por autorizar*.
 - Las tareas se pueden agregar y asignar antes de autorizar, pero **ninguna empieza hasta que la OT está autorizada** (por taller o por la directora).
-- Una OT solo se termina con al menos una tarea terminada y aprobada.
+- **La OT la termina taller**, no se termina sola: cuando todas las tareas están terminadas, taller recibe un aviso, revisa la unidad y pulsa *Terminar OT*. Si salió algo más, agrega otra tarea.
+- Para terminarla se captura el **costo final** (lo que se gastó). Si pasa de lo autorizado y le toca a la directora, primero va a *Por autorizar*; ya autorizada, taller la termina.
+- El costo final solo se captura con la OT autorizada.
+- Una OT solo se termina con al menos una tarea terminada.
+- La espera de refacción es **por tarea** (pausa con motivo *Esperando refacción*); las demás tareas de la OT siguen.
 - El historial de la OT guarda los cambios de estado y los avances de cada tarea (agregada, asignada, empezó, pausa, terminada, regresada, cancelada) con quién los marcó.
 - *Trabajo realizado* se arma solo con las tareas terminadas: qué se hizo, quién y cuánto tiempo.
-- **Los mecánicos no usan la app** (versión 1.9.4). Son *personal de taller*: una lista sin usuario ni contraseña. El jefe de taller o Alexis marcan sus tareas desde el tablero: **Empezar**, **Pausar** (con motivo) y **Terminada** (ya revisada; se aprueba en el mismo paso). Cada tramo guarda quién lo marcó.
+- **Los mecánicos no usan la app** (versión 1.9.5). Son *personal de taller*: una lista sin usuario ni contraseña. El jefe de taller o Alexis marcan sus tareas desde el tablero: **Empezar**, **Pausar** (con motivo) y **Terminada** (ya revisada; se aprueba en el mismo paso). Cada tramo guarda quién lo marcó.
 - **Usuario de mecánico (opcional)**: si un mecánico quiere, se le crea un usuario con rol *Mecánico* y taller lo liga a su registro en *Personal de taller → Editar → Usuario de la app*. Con él **solo consulta**: *Mis tareas* (lo que le asignaron y su cola) y *Órdenes abiertas* (unidad, falla, diagnóstico y tareas). No puede empezar, pausar, terminar ni tomar tareas.
 - **Costos y tiempos son internos de taller.** El mecánico no ve montos, proveedor, contador ni tiempo estimado; el servidor no se los manda aunque consulte la base de datos directamente.
 - Si algún día se pone una terminal o tableta en el taller, se puede usar la misma cuenta.
@@ -64,6 +68,6 @@ Pendiente para las siguientes partes de la Fase 1: cotizaciones y facturas (1B),
 ### Instalar la Fase 1A en Supabase
 
 1. **SQL Editor:** ejecuta `supabase/migrations/20261220000025_ordenes_trabajo.sql`.
-2. Ejecuta también, en orden: `supabase/migrations/20261221000026_personal_taller.sql` (mecánicos sin app) `20261222000027_mecanico_solo_consulta.sql` (el usuario de mecánico solo consulta) `20261223000028_mecanico_sin_costos.sql` (sin costos ni tiempos para el mecánico) y `20261224000029_correcciones_ot.sql` (autorización antes de trabajar, historial de tareas). Los usuarios mecánico que ya existían pasan a la lista de personal, ya ligados, con sus tareas y tiempos.
-3. Genera el APK y la web nuevos (versión 1.9.4).
+2. Ejecuta también, en orden: `supabase/migrations/20261221000026_personal_taller.sql` (mecánicos sin app) `20261222000027_mecanico_solo_consulta.sql` (el usuario de mecánico solo consulta) `20261223000028_mecanico_sin_costos.sql` (sin costos ni tiempos para el mecánico) `20261224000029_correcciones_ot.sql` (autorización antes de trabajar, historial de tareas) y `20261225000030_terminar_ot.sql` (taller termina la OT con el costo final). Los usuarios mecánico que ya existían pasan a la lista de personal, ya ligados, con sus tareas y tiempos.
+3. Genera el APK y la web nuevos (versión 1.9.5).
 4. En la app, como jefe de taller o Alexis: *Personal de taller* → agrega a los mecánicos y ayudantes.

@@ -402,6 +402,21 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
     await _hacer(() => DatosTaller.liberarOt(widget.id, nota.isEmpty ? null : nota), 'Unidad liberada');
   }
 
+  /// Taller termina la OT capturando lo que se gastó.
+  Future<void> _terminar(Fila o) async {
+    final r = await showDialog<(num, String)>(context: context, builder: (_) => _DialogoTerminar(o: o));
+    if (r == null || !mounted) return;
+    String? nuevo;
+    final ok = await intentar(context, () async {
+      nuevo = await DatosTaller.terminarOt(widget.id, r.$1, r.$2.isEmpty ? null : r.$2);
+    });
+    if (!mounted || !ok) return;
+    avisar(context, nuevo == 'por_autorizar'
+        ? 'Lo gastado pasó de lo autorizado: se mandó a la directora. Al autorizarla, termínala.'
+        : 'OT terminada. Falta liberar la unidad.');
+    _recargar();
+  }
+
   Future<void> _cancelar() async {
     final motivo = await pedirMotivo(context, 'Cancelar la OT', ayuda: 'Motivo de la cancelación');
     if (motivo == null || !mounted) return;
@@ -491,12 +506,6 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
           label: const Text('Rechazar'),
         ),
       ],
-      if (adm && (estado == 'autorizada' || estado == 'en_reparacion'))
-        OutlinedButton.icon(
-          onPressed: () => _hacer(() => DatosTaller.cambiarEstadoOt(widget.id, 'espera_refaccion'), 'En espera de refacción'),
-          icon: const Icon(Icons.inventory_2_outlined),
-          label: const Text('Espera de refacción'),
-        ),
       if (adm && estado == 'espera_refaccion')
         OutlinedButton.icon(
           onPressed: () => _hacer(() => DatosTaller.cambiarEstadoOt(widget.id, 'en_reparacion'), 'Reparación reanudada'),
@@ -504,10 +513,10 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
           label: const Text('Llegó la refacción'),
         ),
       if (adm && pendientes == 0 && aprobadas.isNotEmpty && puedeTrabajarOt(estado))
-        OutlinedButton.icon(
-          onPressed: () => _hacer(() => DatosTaller.cambiarEstadoOt(widget.id, 'terminada'), 'OT terminada'),
+        FilledButton.icon(
+          onPressed: () => _terminar(o),
           icon: const Icon(Icons.task_alt),
-          label: const Text('Marcar terminada'),
+          label: const Text('Terminar OT'),
         ),
       if (adm && estado == 'terminada')
         FilledButton.icon(
@@ -734,6 +743,8 @@ class _DialogoDiagnosticoState extends State<_DialogoDiagnostico> {
   late final _final = TextEditingController(text: _num(widget.o['costo_final']));
   late final _falla = TextEditingController(text: widget.o['falla'] as String?);
   late bool _externo = widget.o['externo'] == true;
+  late final bool _autorizada =
+      const {'autorizada', 'en_reparacion', 'espera_refaccion', 'terminada'}.contains(widget.o['estado']);
   late String? _proveedor = widget.o['proveedor_id'] as String?;
   late String _prioridad = '${widget.o['prioridad'] ?? 'normal'}';
   late String? _sistema = widget.o['sistema'] as String?;
@@ -766,7 +777,7 @@ class _DialogoDiagnosticoState extends State<_DialogoDiagnostico> {
         'externo': _externo,
         'proveedor_id': _externo ? _proveedor : null,
         'costo_estimado': _leer(_estimado),
-        'costo_final': _leer(_final),
+        if (_autorizada) 'costo_final': _leer(_final),
       });
     });
     if (!mounted) return;
@@ -856,8 +867,14 @@ class _DialogoDiagnosticoState extends State<_DialogoDiagnostico> {
               Expanded(
                 child: TextField(
                   controller: _final,
+                  enabled: _autorizada,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Costo final', prefixText: '\$ ', suffixText: 'MXN'),
+                  decoration: InputDecoration(
+                    labelText: 'Costo final',
+                    prefixText: '\$ ',
+                    suffixText: 'MXN',
+                    helperText: _autorizada ? 'Lo que se gastó' : 'Se captura después de autorizar',
+                  ),
                 ),
               ),
             ]),
@@ -979,6 +996,74 @@ class _DialogoTareaState extends State<_DialogoTarea> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
         FilledButton(onPressed: _guardando ? null : _guardar, child: Text(_guardando ? 'Guardando…' : 'Guardar')),
+      ],
+    );
+  }
+}
+
+/// Terminar la OT: costo final obligatorio (lo que se gastó) y nota.
+class _DialogoTerminar extends StatefulWidget {
+  final Fila o;
+  const _DialogoTerminar({required this.o});
+
+  @override
+  State<_DialogoTerminar> createState() => _DialogoTerminarState();
+}
+
+class _DialogoTerminarState extends State<_DialogoTerminar> {
+  late final _costo = TextEditingController(
+      text: widget.o['costo_final'] == null ? '' : '${(widget.o['costo_final'] as num).round()}');
+  final _nota = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _costo.dispose();
+    _nota.dispose();
+    super.dispose();
+  }
+
+  void _aceptar() {
+    final c = num.tryParse(_costo.text.replaceAll(',', '').replaceAll(r'$', '').trim());
+    if (c == null || c < 0) return setState(() => _error = 'Escribe lo que se gastó (puede ser 0)');
+    Navigator.pop(context, (c, _nota.text.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final autorizado = widget.o['monto_autorizado'] as num?;
+    return AlertDialog(
+      title: Text('Terminar ${widget.o['folio_texto'] ?? 'OT'}'),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Revisa la unidad antes de terminar. Si sale algo más, agrega otra tarea en lugar de terminar.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _costo,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Costo final (lo que se gastó) *',
+              prefixText: r'$ ',
+              suffixText: 'MXN',
+              helperText: autorizado == null ? null : 'Autorizado: \$${miles(autorizado)}',
+              errorText: _error,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _nota,
+            minLines: 1,
+            maxLines: 3,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Nota (opcional)'),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(onPressed: _aceptar, child: const Text('Terminar')),
       ],
     );
   }

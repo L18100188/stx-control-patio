@@ -106,6 +106,8 @@ class DatosTaller {
       await _db.rpc('pedir_autorizacion_ot', params: {'p_id': id}) as String;
   static Future<String> autorizarOt(String id, bool aprobar, String? motivo) async =>
       await _db.rpc('autorizar_ot', params: {'p_id': id, 'p_aprobar': aprobar, 'p_motivo': motivo}) as String;
+  static Future<String> terminarOt(String id, num costoFinal, String? nota) async =>
+      await _db.rpc('terminar_ot', params: {'p_id': id, 'p_costo_final': costoFinal, 'p_nota': nota}) as String;
   static Future<void> cambiarEstadoOt(String id, String estado, [String? nota]) =>
       _db.rpc('cambiar_estado_ot', params: {'p_id': id, 'p_estado': estado, 'p_nota': nota});
   static Future<void> liberarOt(String id, [String? nota]) =>

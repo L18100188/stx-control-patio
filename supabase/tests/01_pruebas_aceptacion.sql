@@ -1213,8 +1213,19 @@ select pruebas.falla($q$ select baja_personal_taller((select id from personal_ta
   'tareas pendientes', 'OT-26 No se da de baja a quien tiene tareas pendientes');
 select asignar_tarea((select id from ot_tareas where descripcion = 'Ajustar frenos'), (select id from personal_taller where nombre = 'Pedro Mecánico'));
 select cancelar_tarea((select id from ot_tareas where descripcion = 'Ajustar frenos'));
-select pruebas.ok((select estado = 'terminada' and terminada_en is not null from ordenes_trabajo where folio = 1),
-  'OT-27 Con todas las tareas aprobadas o canceladas, la OT queda terminada');
+select pruebas.ok((select estado = 'en_reparacion' from ordenes_trabajo where folio = 1),
+  'OT-27 Con todas las tareas terminadas la OT no se termina sola');
+reset role;
+select pruebas.ok(exists (select 1 from push_cola where 'taller' = any (roles) and titulo = 'Tareas terminadas'),
+  'OT-27b Taller recibe aviso de que ya puede terminar la OT');
+set role authenticated;
+select pruebas.falla($q$ select terminar_ot((select id from ordenes_trabajo where folio = 1), null) $q$,
+  'Captura el costo final', 'OT-27c Para terminar la OT se captura lo que se gastó');
+select pruebas.ok(terminar_ot((select id from ordenes_trabajo where folio = 1), 9400, 'Revisada') = 'terminada',
+  'OT-27d Taller termina la OT con el costo final');
+select pruebas.ok((select estado = 'terminada' and costo_final = 9400 and terminada_en is not null
+                         from ordenes_trabajo where folio = 1),
+  'OT-27e La OT guarda lo que se gastó');
 select liberar_ot((select id from ordenes_trabajo where folio = 1), 'Prueba de camino bien');
 reset role;
 select pruebas.ok((select estado = 'liberada' and liberada_en is not null and cerrada_en is not null
@@ -1259,6 +1270,8 @@ select ordenar_cola((select id from personal_taller where nombre = 'Juan Mecáni
   array[(select id from ot_tareas where descripcion = 'Luz de freno'), (select id from ot_tareas where descripcion = 'Luz trasera')]);
 select pruebas.ok((select posicion = 1 from ot_tareas where descripcion = 'Luz de freno')
                   and (select posicion = 2 from ot_tareas where descripcion = 'Luz trasera'), 'OT-34 Taller ordena la cola');
+select pruebas.falla($q$ select editar_ot(jsonb_build_object('id', (select id from ordenes_trabajo where folio = 3),
+  'costo_final', 500)) $q$, 'después de autorizar', 'OT-34a El costo final se captura hasta autorizar');
 select pruebas.falla($q$ select iniciar_tarea((select id from ot_tareas where descripcion = 'Luz de freno')) $q$,
   'Autoriza la OT antes de empezar', 'OT-34b Sin autorizar la OT no se empieza ninguna tarea');
 select pruebas.falla($q$ select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 3),
@@ -1279,9 +1292,22 @@ select editar_ot(jsonb_build_object('id', (select id from ordenes_trabajo where 
 select pedir_autorizacion_ot((select id from ordenes_trabajo where folio = 4));
 select pruebas.falla($q$ select cambiar_estado_ot((select id from ordenes_trabajo where folio = 4), 'terminada') $q$,
   'ninguna tarea terminada', 'OT-37b Una OT sin tareas terminadas no se termina');
+
 select pruebas.falla($q$ select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
   'descripcion', 'x', 'mecanico_id', (select id from personal_taller where nombre = 'Juan Mecánico'))) $q$,
   'personal de taller activo', 'OT-38 No se asigna a personal dado de baja');
+select agregar_tarea(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4), 'descripcion', 'Rotar llantas',
+  'mecanico_id', (select id from personal_taller where nombre = 'Pedro Mecánico'), 'iniciar', true));
+select revisar_tarea((select id from ot_tareas where descripcion = 'Rotar llantas'), true);
+select pruebas.ok(terminar_ot((select id from ordenes_trabajo where folio = 4), 12000) = 'por_autorizar',
+  'OT-38b Si lo gastado pasa del monto, antes de terminar va con la directora');
+select pruebas.como('00000000-0000-0000-0000-0000000000a4');
+select autorizar_ot((select id from ordenes_trabajo where folio = 4), true);
+select pruebas.ok((select estado = 'en_reparacion' from ordenes_trabajo where folio = 4),
+  'OT-38c Autorizada, regresa a reparación para que taller la termine');
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok(terminar_ot((select id from ordenes_trabajo where folio = 4), 12000) = 'terminada',
+  'OT-38d Ya autorizado el gasto, taller la termina');
 
 -- Caseta no ve órdenes de trabajo
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
