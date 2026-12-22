@@ -1476,7 +1476,20 @@ async function limpiarImagenes(db: SupabaseClient): Promise<Json> {
     const { error: e9 } = await db.rpc('marcar_diesel_imagenes_borradas', { p_ids: ld.map((d) => d.id) });
     if (e9) throw new Error(e9.message);
   }
-  return { firmas_borradas, fotos_borradas: lista.length, firmas_turno_borradas: lt.length, diesel_imagenes_borradas: ld.length };
+  // Taller: fotos de las OT N días después de cerrarlas (los PDF de facturas se conservan)
+  const { data: ft, error: e10 } = await db.rpc('taller_fotos_por_borrar', { p_limite: 200 });
+  if (e10) throw new Error(e10.message);
+  const lf = (ft ?? []) as { id: string; ruta: string }[];
+  if (lf.length) {
+    const { error: e11 } = await db.storage.from('taller').remove(lf.map((d) => d.ruta));
+    if (e11) throw new Error(e11.message);
+    const { error: e12 } = await db.rpc('marcar_taller_fotos_borradas', { p_ids: lf.map((d) => d.id) });
+    if (e12) throw new Error(e12.message);
+  }
+  return {
+    firmas_borradas, fotos_borradas: lista.length, firmas_turno_borradas: lt.length,
+    diesel_imagenes_borradas: ld.length, taller_fotos_borradas: lf.length,
+  };
 }
 
 // -----------------------------------------------------------------------------

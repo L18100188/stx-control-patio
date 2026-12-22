@@ -301,6 +301,9 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion('Tablero de taller', Icons.dashboard_outlined, 'Marcar tareas de los mecánicos', const Color(0xFF00897B),
           () => _abrirTaller(() => taller.TableroTallerScreen(permisos: _permisosOt))),
     if (perfil.administraTaller)
+      _Opcion('Facturas y gastos', Icons.receipt_long_outlined, 'Facturas y cotizaciones de las OT', const Color(0xFF2E7D32),
+          () => _abrirTaller(() => taller.GastosTallerScreen(permisos: _permisosOt))),
+    if (perfil.administraTaller)
       _Opcion('Personal de taller', Icons.engineering_outlined, 'Mecánicos y ayudantes', const Color(0xFF5D4037),
           () => _abrirTaller(() => taller.PersonalTallerScreen())),
     if (perfil.tieneTaller) ...[

@@ -1500,6 +1500,92 @@ select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
   'tractocamion_numero', '702', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
   'RET-9 Ya liberada, caseta registra la salida');
 
+-- =====================================================================
+-- Fase 1B: cotizaciones, facturas y fotos de las OT
+-- =====================================================================
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');  -- Alexis
+create temp table cfdi_prueba as select $x$<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Serie="A" Folio="981" Fecha="2026-12-20T10:15:00" SubTotal="1000.00" Total="1160.00" Moneda="MXN" TipoDeComprobante="I">
+<cfdi:Emisor Rfc="RNL010101AB1" Nombre="REFACCIONARIA DEL NORTE &amp; CIA"/><cfdi:Receptor Rfc="SFI990101XX1" Nombre="STX FREIGHT"/>
+<cfdi:Conceptos><cfdi:Concepto NoIdentificacion="BAL-22" Cantidad="2" Unidad="PZA" Descripcion="Balata trasera" Importe="800.00"/><cfdi:Concepto Cantidad="1" Descripcion="Mano de obra" Importe="200.00"/></cfdi:Conceptos>
+<cfdi:Impuestos TotalImpuestosTrasladados="160.00"/>
+<cfdi:Complemento><tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" UUID="1a2b3c4d-0000-4000-8000-000000000981"/></cfdi:Complemento>
+</cfdi:Comprobante>$x$::text as xml;
+grant select on cfdi_prueba to authenticated;
+select pruebas.ok((select leer_cfdi(xml) from cfdi_prueba) @> jsonb_build_object('folio', 'A-981', 'total', 1160.00,
+     'iva', 160.00, 'nombre_emisor', 'REFACCIONARIA DEL NORTE & CIA', 'rfc_emisor', 'RNL010101AB1',
+     'uuid', '1A2B3C4D-0000-4000-8000-000000000981', 'fecha', '2026-12-20')
+  and jsonb_array_length((select leer_cfdi(xml) from cfdi_prueba)->'conceptos') = 2,
+  'DOC-1 Lee el XML del CFDI: proveedor, folio, fecha, IVA, total, UUID y conceptos');
+select pruebas.falla($q$ select leer_cfdi('<hola') $q$, 'no es un XML válido', 'DOC-2 Un archivo que no es XML se rechaza');
+select pruebas.falla($q$ select leer_cfdi('<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Total="5" TipoDeComprobante="I"/>') $q$,
+  'no está timbrada', 'DOC-3 Una factura sin timbrar se rechaza');
+select pruebas.falla($q$ select leer_cfdi(replace(xml, 'TipoDeComprobante="I"', 'TipoDeComprobante="E"')) from cfdi_prueba $q$,
+  'Solo se registran facturas de ingreso', 'DOC-4 Solo facturas de ingreso');
+
+select pruebas.ok((agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+    'tipo', 'factura', 'xml', (select xml from cfdi_prueba),
+    'tarea_id', (select id from ot_tareas where descripcion = 'Rotar llantas'),
+    'archivo', 'ot/' || (select id from ordenes_trabajo where folio = 4) || '/f981.pdf', 'archivo_tipo', 'application/pdf'))
+  ->> 'proveedor_nuevo')::boolean, 'DOC-5 Con el XML se registra la factura');
+select pruebas.ok(exists (select 1 from proveedores where rfc = 'RNL010101AB1' and nombre = 'REFACCIONARIA DEL NORTE & CIA'),
+  'DOC-5b El proveedor de la factura se da de alta con su RFC');
+select pruebas.falla($q$ select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 3),
+    'tipo', 'factura', 'xml', (select xml from cfdi_prueba))) $q$,
+  'está cancelada', 'DOC-6 No se agregan documentos a una OT cancelada');
+select pruebas.falla($q$ select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+    'tipo', 'factura', 'xml', (select xml from cfdi_prueba))) $q$,
+  'ya está registrada en', 'DOC-7 La misma factura (UUID) no se registra dos veces');
+select pruebas.falla($q$ select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+    'tipo', 'factura', 'total', 350)) $q$, 'proveedor', 'DOC-8 Sin XML pide proveedor');
+select pruebas.falla($q$ select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+    'tipo', 'factura', 'total', 350, 'proveedor_nombre', 'Refaccionaria El Tornillo')) $q$,
+  'captura el folio o adjunta', 'DOC-9 Sin XML pide folio o archivo');
+select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+    'tipo', 'factura', 'total', 350.5, 'proveedor_nombre', 'Refaccionaria El Tornillo', 'folio', 'T-77'));
+select pruebas.ok(((documentos_ot((select id from ordenes_trabajo where folio = 4)))->>'facturado')::numeric = 1510.50,
+  'DOC-10 Ticket sin XML: proveedor nuevo por nombre y suma de lo facturado');
+
+select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+    'tipo', 'cotizacion', 'total', 4000, 'proveedor_nombre', 'Refaccionaria El Tornillo', 'concepto', 'Juego de balatas'));
+select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+    'tipo', 'cotizacion', 'total', 3500, 'proveedor_id', (select id from proveedores where rfc = 'RNL010101AB1'),
+    'concepto', 'Juego de balatas'));
+select pruebas.ok(elegir_cotizacion((select id from ot_documentos where tipo = 'cotizacion' and total = 3500), true) = 3500,
+  'DOC-11 Elegir cotización regresa lo cotizado');
+select pruebas.falla($q$ select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+    'tipo', 'foto', 'archivo', 'otra/ruta.jpg')) $q$, 'Ruta de archivo no válida', 'DOC-12 La foto debe ir en la carpeta de la OT');
+select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 4),
+    'tipo', 'foto', 'momento', 'despues', 'archivo', 'ot/' || (select id from ordenes_trabajo where folio = 4) || '/fotos/a.jpg'));
+select pruebas.ok(jsonb_array_length(documentos_ot((select id from ordenes_trabajo where folio = 4))->'documentos') = 5
+  and exists (select 1 from v_ot_historial where nota like 'Factura de REFACCIONARIA DEL NORTE%$1,160.00'),
+  'DOC-13 La OT muestra sus documentos y el historial los registra');
+select pruebas.falla(format('select anular_documento_ot(%L, %L)',
+  (select id from ot_documentos where folio = 'T-77'), ''), 'motivo', 'DOC-14 Quitar una factura pide motivo');
+select anular_documento_ot((select id from ot_documentos where folio = 'T-77'), 'Se capturó dos veces');
+select pruebas.ok(((documentos_ot((select id from ordenes_trabajo where folio = 4)))->>'facturado')::numeric = 1160,
+  'DOC-15 La factura quitada ya no suma');
+select pruebas.ok(jsonb_array_length(gastos_taller('2026-12-01', '2026-12-31')) = 1
+  and (gastos_taller('2026-12-01', '2026-12-31')->0->>'unidad') is not null,
+  'DOC-16 Reporte de facturas del periodo con OT y unidad');
+
+select set_config('pruebas.ot4', (select id from ordenes_trabajo where folio = 4)::text, false);
+select pruebas.como('00000000-0000-0000-0000-0000000000a5');  -- mecánico de consulta
+select pruebas.ok((select jsonb_array_length(d->'documentos') = 1 and d->'facturado' = 'null'::jsonb
+                     from documentos_ot(current_setting('pruebas.ot4')::uuid) d),
+  'DOC-17 El mecánico de consulta solo ve las fotos, sin montos');
+select pruebas.falla($q$ select agregar_documento_ot(jsonb_build_object('ot_id', current_setting('pruebas.ot4'),
+    'tipo', 'foto', 'archivo', 'x')) $q$, 'No tienes permiso', 'DOC-18 El mecánico no agrega documentos');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');  -- guardia
+select pruebas.falla($q$ select documentos_ot(current_setting('pruebas.ot4')::uuid) $q$, 'No tienes permiso',
+  'DOC-19 Caseta no ve documentos de taller');
+select pruebas.ok((select count(*) from ot_documentos) = 0, 'DOC-20 Caseta no lee la tabla de documentos');
+reset role;
+update ordenes_trabajo set cerrada_en = now() - interval '200 days' where folio = 4;
+select pruebas.ok((select count(*) from taller_fotos_por_borrar()) = 1,
+  'DOC-21 Las fotos se borran 180 días después de cerrar la OT');
+set role authenticated;
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------

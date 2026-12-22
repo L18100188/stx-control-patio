@@ -209,6 +209,48 @@ class DatosTaller {
   static Future<Fila> registrarMedicion(num litros, String nota) async => Map<String, dynamic>.from(
       await _db.rpc('registrar_medicion_tanque', params: {'p_litros': litros, 'p_nota': nota}) as Map);
 
+  // ----- Cotizaciones, facturas y fotos de la OT -----
+  static Future<Fila> documentosOt(String otId) async =>
+      Map<String, dynamic>.from(await _db.rpc('documentos_ot', params: {'p_ot': otId}) as Map);
+
+  static Future<Fila> leerCfdi(String xml) async =>
+      Map<String, dynamic>.from(await _db.rpc('leer_cfdi', params: {'p_xml': xml}) as Map);
+
+  static Future<Fila> agregarDocumentoOt(Fila p) async =>
+      Map<String, dynamic>.from(await _db.rpc('agregar_documento_ot', params: {'p': p}) as Map);
+
+  /// Sube un PDF o imagen al bucket privado 'taller' y regresa la ruta.
+  static Future<String> subirArchivoOt(String otId, String id, Uint8List bytes, String tipo, {bool foto = false}) async {
+    final ext = switch (tipo) {
+      'application/pdf' => 'pdf',
+      'image/png' => 'png',
+      'image/webp' => 'webp',
+      _ => 'jpg',
+    };
+    final ruta = 'ot/$otId/${foto ? 'fotos/' : ''}$id.$ext';
+    await _db.storage.from('taller').uploadBinary(ruta, bytes, fileOptions: FileOptions(contentType: tipo));
+    return ruta;
+  }
+
+  static Future<String> urlArchivoOt(String ruta) => _db.storage.from('taller').createSignedUrl(ruta, 600);
+
+  static Future<Map<String, String>> urlsArchivosOt(List<String> rutas) async {
+    if (rutas.isEmpty) return {};
+    final r = await _db.storage.from('taller').createSignedUrlsResult(rutas, 600);
+    return {for (final u in r) if (u is SignedUrlSuccess) u.path: u.signedUrl};
+  }
+
+  static Future<num> elegirCotizacion(String id, bool elegida) async =>
+      await _db.rpc('elegir_cotizacion', params: {'p_id': id, 'p_elegida': elegida}) as num;
+
+  static Future<void> anularDocumentoOt(String id, String motivo) =>
+      _db.rpc('anular_documento_ot', params: {'p_id': id, 'p_motivo': motivo});
+
+  static Future<String?> xmlFactura(String id) async => await _db.rpc('xml_factura_ot', params: {'p_id': id}) as String?;
+
+  static Future<List<Fila>> gastosTaller(String desde, String hasta, String tipo) async => _lista(
+      await _db.rpc('gastos_taller', params: {'p_desde': desde, 'p_hasta': hasta, 'p_tipo': tipo}) as List);
+
   static Future<List<Fila>> retenciones({required bool activas}) async =>
       _lista(await _db.rpc('retenciones_taller_lista', params: {'p_activas': activas}) as List);
 

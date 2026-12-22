@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'comun.dart';
 import 'datos_taller.dart';
+import 'documentos_ot.dart';
 import 'ot_comun.dart';
 
 /// Permisos de la pantalla de OT (se pasan desde el menú).
@@ -404,7 +405,13 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
 
   /// Taller termina la OT capturando lo que se gastó.
   Future<void> _terminar(Fila o) async {
-    final r = await showDialog<(num, String)>(context: context, builder: (_) => _DialogoTerminar(o: o));
+    num facturado = 0;
+    try {
+      facturado = (await DatosTaller.documentosOt(widget.id))['facturado'] as num? ?? 0;
+    } catch (_) {}
+    if (!mounted) return;
+    final r = await showDialog<(num, String)>(
+        context: context, builder: (_) => _DialogoTerminar(o: o, facturado: facturado));
     if (r == null || !mounted) return;
     String? nuevo;
     final ok = await intentar(context, () async {
@@ -609,6 +616,15 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
               ]),
             ),
           ),
+          DocumentosOt(
+            key: ValueKey('docs-${o['actualizado_en']}'),
+            otId: widget.id,
+            estado: estado,
+            administra: adm,
+            tareas: tareas,
+            costoEstimado: o['costo_estimado'] as num?,
+            alCambiarOt: _recargar,
+          ),
           Card(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
@@ -658,8 +674,10 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                     dense: true,
                     leading: h['tarea_id'] != null
                         ? const Icon(Icons.build_circle_outlined, color: Color(0xFF455A64))
+                        : h['estado_anterior'] == h['estado']
+                        ? const Icon(Icons.receipt_long_outlined, color: Color(0xFF6D4C41))
                         : Icon(estadoOt(h['estado'] as String?).$3, color: estadoOt(h['estado'] as String?).$2),
-                    title: Text(h['tarea_id'] != null
+                    title: Text(h['tarea_id'] != null || h['estado_anterior'] == h['estado']
                         ? '${h['nota'] ?? ''}'
                         : estadoOt(h['estado'] as String?).$1 + (h['nota'] != null ? ' — ${h['nota']}' : '')),
                     subtitle: Text('${fechaHora(h['en'] as String?)} · ${h['usuario'] ?? 'Sistema'}'),
@@ -1004,7 +1022,8 @@ class _DialogoTareaState extends State<_DialogoTarea> {
 /// Terminar la OT: costo final obligatorio (lo que se gastó) y nota.
 class _DialogoTerminar extends StatefulWidget {
   final Fila o;
-  const _DialogoTerminar({required this.o});
+  final num facturado;
+  const _DialogoTerminar({required this.o, this.facturado = 0});
 
   @override
   State<_DialogoTerminar> createState() => _DialogoTerminarState();
@@ -1012,7 +1031,11 @@ class _DialogoTerminar extends StatefulWidget {
 
 class _DialogoTerminarState extends State<_DialogoTerminar> {
   late final _costo = TextEditingController(
-      text: widget.o['costo_final'] == null ? '' : '${(widget.o['costo_final'] as num).round()}');
+      text: widget.o['costo_final'] != null
+          ? '${(widget.o['costo_final'] as num).round()}'
+          : widget.facturado > 0
+          ? widget.facturado.toStringAsFixed(2)
+          : '');
   final _nota = TextEditingController();
   String? _error;
 
@@ -1032,6 +1055,10 @@ class _DialogoTerminarState extends State<_DialogoTerminar> {
   @override
   Widget build(BuildContext context) {
     final autorizado = widget.o['monto_autorizado'] as num?;
+    final ayuda = [
+      if (widget.facturado > 0) 'Facturado: \$${miles(widget.facturado.round())}',
+      if (autorizado != null) 'Autorizado: \$${miles(autorizado)}',
+    ].join(' · ');
     return AlertDialog(
       title: Text('Terminar ${widget.o['folio_texto'] ?? 'OT'}'),
       content: SizedBox(
@@ -1047,7 +1074,7 @@ class _DialogoTerminarState extends State<_DialogoTerminar> {
               labelText: 'Costo final (lo que se gastó) *',
               prefixText: r'$ ',
               suffixText: 'MXN',
-              helperText: autorizado == null ? null : 'Autorizado: \$${miles(autorizado)}',
+              helperText: ayuda.isEmpty ? null : ayuda,
               errorText: _error,
             ),
           ),

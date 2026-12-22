@@ -158,3 +158,31 @@ Primer relleno de una unidad en el sistema: se puede teclear el km inicial (el k
 - En *Liberadas* queda el historial: quién liberó, cuándo y por qué.
 
 **Instalar:** ejecuta `supabase/migrations/20261229000034_retencion_diesel.sql`, vuelve a desplegar `enviar-correo` y genera el APK y la web 2.3.0.
+
+### Versión 2.4.0: Fase 1B (cotizaciones, facturas y fotos)
+
+Dentro de cada OT aparecen tres tarjetas nuevas: **Cotizaciones**, **Facturas** y **Fotos**. Las dos primeras solo las ven taller, la directora y el admin.
+
+**Cotizaciones**
+- *Agregar*: proveedor (si no existe se da de alta), total, concepto, tarea opcional y el PDF o la foto de la cotización.
+- Se marca con la casilla la cotización **elegida**. Si la OT está en diagnóstico, aparece el botón *Usar $X como costo estimado*.
+- La directora las ve en la misma OT cuando le toca autorizar.
+
+**Facturas**
+- **Con XML (recomendado):** se elige el XML del CFDI y el sistema llena solo el proveedor (por RFC, y lo da de alta si es nuevo), el folio, la fecha, el subtotal, el IVA, el total, la moneda, el folio fiscal (UUID) y los conceptos. La misma factura no se puede registrar dos veces. Solo acepta facturas de ingreso (tipo I) timbradas.
+- **Ticket sin XML:** proveedor, total y folio, o la foto del ticket.
+- Se puede adjuntar el PDF o una foto, y ligarla a una tarea (la refacción de esa tarea).
+- Al **terminar la OT**, el costo final se llena solo con lo facturado (se puede cambiar).
+- *Quitar* una factura pide motivo y queda en el historial de la OT.
+
+**Fotos**
+- Antes, durante o después, con tarea y nota opcionales. Desde el teléfono, con cámara o galería (hasta 10 a la vez). En la web, eligiendo archivos.
+- Se comprimen al subir y **se borran 180 días después de cerrar la OT**, para cuidar el espacio del plan gratis. Los PDF y los XML se conservan.
+- El personal de taller con usuario de consulta puede ver las fotos.
+
+**Facturas y gastos** (menú de Taller): facturas o cotizaciones de todas las OT en un periodo, total, los 5 proveedores con más gasto, búsqueda y Excel (en la web).
+
+**Instalar:**
+1. Ejecuta `supabase/migrations/20261230000035_documentos_ot.sql`. Crea el almacenamiento privado `taller` (PDF e imágenes de hasta 5 MB).
+2. Vuelve a desplegar `enviar-correo` (borra las fotos viejas de las OT).
+3. Genera el APK y la web 2.4.0.
