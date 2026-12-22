@@ -123,3 +123,27 @@ Quién:
   - Necesita: la **capacidad** del tanque, una **medición** inicial y registrar **cada pipa**.
   - Al bajar del **mínimo** llega un aviso a taller para pedir pipa.
   - Conviene medir cada semana o con cada pipa. La diferencia entre lo medido y lo calculado muestra diésel que salió sin registrar (o un error al capturar).
+
+### Versión 2.2.0: solo km y galones
+
+El proceso en la bomba, como la nota de papel *Relleno de diésel*:
+
+1. La unidad llega de viaje y se acerca a la bomba.
+2. En la app: *Diésel → Relleno de diésel*. Se elige la unidad y el operador.
+3. **Solo se teclean dos datos:** el **km final** (el tablero de la unidad) y los **galones** (la pantalla de la bomba).
+4. El sistema llena el resto:
+   - **Km inicial:** el km final del relleno anterior de esa unidad.
+   - **Km recorridos:** km final − km inicial.
+   - **Litros:** galones × 3.785.
+   - **Odómetro inicial de la bomba:** el final del relleno anterior.
+   - **Odómetro final:** inicial + galones. Si se teclea en *Verificar con el totalizador* (opcional), se compara contra la pantalla y avisa si salió diésel sin registrar.
+   - **Rendimiento:** km recorridos ÷ litros.
+5. Firma del operador. El encargado es el usuario que registra. Las fotos son opcionales.
+
+Primer relleno de una unidad en el sistema: se puede teclear el km inicial (el km final de la última nota de papel) para que ese mismo relleno ya tenga rendimiento.
+
+**Correo:** si el rendimiento sale abajo de 2.8 km/L (o arriba del máximo, o salió diésel sin registrar), además del aviso al teléfono de taller se manda un correo con los datos y las fotos.
+- Se envía a los destinatarios marcados como **Diésel** en *Admin → Correos y avisos*.
+- Cada correo se marca para *Caseta*, *Diésel* o ambos.
+
+**Instalar:** ejecuta `supabase/migrations/20261228000033_diesel_captura_minima.sql`, vuelve a desplegar `enviar-correo` y genera el APK y la web 2.2.0.

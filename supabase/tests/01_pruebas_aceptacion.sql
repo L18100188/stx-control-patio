@@ -1443,6 +1443,28 @@ select pruebas.como('00000000-0000-0000-0000-0000000000a2');
 select pruebas.ok((select (r->>'diferencia')::numeric = 3800 - 3836.5 from registrar_medicion_tanque(3800, null) r),
   'DIESEL-35 La medición muestra la diferencia contra lo calculado');
 
+-- Captura mínima: solo km actual y galones (nota D-6048: 937 km, 80 gal → 3.09 km/L)
+select pruebas.ok((select (r->>'rendimiento')::numeric = 3.09 and (r->>'totalizador_final')::numeric = 201230
+                          and r->>'diferencia_galones' is null
+                     from registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 1141174, 'galones', 80)) r),
+  'DIESEL-36 Solo km y galones: el sistema pone km inicial, totalizador y rendimiento');
+select pruebas.ok((select not totalizador_capturado from v_diesel_cargas where km = 1141174),
+  'DIESEL-37 Queda marcado que el totalizador lo calculó el sistema');
+select pruebas.ok((select (r->>'rendimiento')::numeric = 3.09 and (r->>'km_inicial')::numeric = 1373024
+                     from registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '701'), 'km', 1373961, 'galones', 80,
+                       'km_inicial', 1373024)) r),
+  'DIESEL-38 Primer relleno de una unidad: se puede dar el km inicial de la nota anterior');
+select pruebas.ok((select (r->>'km_inicial')::numeric = 1373961
+                     from registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '701'), 'km', 1374961, 'galones', 80,
+                       'km_inicial', 1)) r),
+  'DIESEL-39 Si ya hay relleno anterior, el km inicial siempre sale del sistema');
+reset role;
+select pruebas.ok((select count(*) from correos_avisos where tipo = 'diesel') >= 1
+                  and exists (select 1 from correos_avisos a where a.tipo = 'diesel'
+                     and (carga_diesel_correo((a.referencia->>'carga_id')::uuid)->>'por_revisar')::boolean),
+  'DIESEL-40 El rendimiento bajo o el diésel sin registrar manda correo');
+set role authenticated;
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------

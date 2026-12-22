@@ -91,32 +91,6 @@ class _ListaElegirState extends State<_ListaElegir> {
   }
 }
 
-/// Encabezado de una sección del formulario.
-class _Seccion extends StatelessWidget {
-  final IconData icono;
-  final String titulo;
-  final String ayuda;
-  const _Seccion(this.icono, this.titulo, this.ayuda);
-
-  @override
-  Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icono, color: tema.colorScheme.primary),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(titulo, style: tema.textTheme.titleSmall),
-            Text(ayuda, style: tema.textTheme.bodySmall),
-          ]),
-        ),
-      ]),
-    );
-  }
-}
-
 // =============================================================================
 // Captura de una carga
 // =============================================================================
@@ -131,6 +105,7 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
   late Future<(List<Fila>, List<Fila>, Fila)> _datos = _cargar();
   final _form = GlobalKey<FormState>();
   final _km = TextEditingController();
+  final _kmInicial = TextEditingController();
   final _galones = TextEditingController();
   final _totalizador = TextEditingController();
   final _nota = TextEditingController();
@@ -149,14 +124,14 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
   @override
   void initState() {
     super.initState();
-    for (final c in [_km, _galones, _totalizador]) {
+    for (final c in [_km, _kmInicial, _galones, _totalizador]) {
       c.addListener(() => setState(() {}));
     }
   }
 
   @override
   void dispose() {
-    for (final c in [_km, _galones, _totalizador, _nota]) {
+    for (final c in [_km, _kmInicial, _galones, _totalizador, _nota]) {
       c.dispose();
     }
     _fotoBomba.dispose();
@@ -168,7 +143,10 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
   Future<void> _elegirUnidad(List<Fila> tractos) async {
     final u = await _elegir(context, 'unidad', tractos, (f) => 'Unidad ${f['numero']}');
     if (u == null) return;
-    setState(() => _unidad = u);
+    setState(() {
+      _unidad = u;
+      _info = {};
+    });
     try {
       final info = await DatosTaller.datosCargaDiesel(u['id'] as String);
       if (mounted && _unidad?['id'] == u['id']) setState(() => _info = info);
@@ -180,8 +158,8 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
   Future<void> _guardar() async {
     setState(() => _intento = true);
     final valido = _form.currentState!.validate();
-    if (!valido || _unidad == null || _fotoBomba.vacia || _fotoOdometro.vacia || _firma.vacia) {
-      avisar(context, 'Faltan datos, fotos o la firma');
+    if (!valido || _unidad == null || _firma.vacia) {
+      avisar(context, _unidad == null ? 'Elige la unidad' : (_firma.vacia ? 'Falta la firma del operador' : 'Revisa los datos'));
       return;
     }
     setState(() => _enviando = true);
@@ -189,8 +167,8 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
       final id = const Uuid().v4();
       final firma = await _firma.aPng();
       final rutas = await DatosTaller.subirImagenesDiesel(id, [
-        ('bomba', _fotoBomba.fotos.first, tipoFoto(_fotoBomba.fotos.first)),
-        ('odometro', _fotoOdometro.fotos.first, tipoFoto(_fotoOdometro.fotos.first)),
+        if (!_fotoBomba.vacia) ('bomba', _fotoBomba.fotos.first, tipoFoto(_fotoBomba.fotos.first)),
+        if (!_fotoOdometro.vacia) ('odometro', _fotoOdometro.fotos.first, tipoFoto(_fotoOdometro.fotos.first)),
         ('firma_operador', firma, 'image/png'),
       ]);
       final r = await DatosTaller.registrarCargaDiesel({
@@ -198,7 +176,8 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
         'operador_id': _operador?['id'],
         'km': _numero(_km.text),
         'galones': _numero(_galones.text),
-        'totalizador_final': _numero(_totalizador.text),
+        if (_numero(_kmInicial.text) != null) 'km_inicial': _numero(_kmInicial.text),
+        if (_numero(_totalizador.text) != null) 'totalizador_final': _numero(_totalizador.text),
         'nota': _nota.text.trim(),
         'imagenes': rutas,
       });
@@ -220,20 +199,21 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
       builder: (d) => AlertDialog(
         icon: Icon(alertas.isEmpty ? Icons.check_circle : Icons.warning_amber_rounded,
             color: alertas.isEmpty ? Colors.green : Colors.orange, size: 48),
-        title: Text('Carga D-${r['folio']} guardada'),
+        title: Text('Relleno D-${r['folio']} guardado'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${_dec(r['litros'] as num?)} litros'),
           if (r['rendimiento'] != null)
-            Text('Rendimiento: ${_dec(r['rendimiento'] as num?, 2)} km/L (${_dec(r['km_recorridos'] as num?, 0)} km)')
+            Text('Rendimiento: ${_dec(r['rendimiento'] as num?, 2)} km/L (${_dec(r['km_recorridos'] as num?, 0)} km)',
+                style: const TextStyle(fontWeight: FontWeight.w700))
           else
-            const Text('Primer relleno de esta unidad: el rendimiento sale desde la siguiente carga.'),
+            const Text('Primer relleno de esta unidad: el rendimiento sale desde el siguiente.'),
           for (final a in alertas) ...[
             const SizedBox(height: 8),
             Text('⚠ $a', style: const TextStyle(color: Color(0xFFC62828), fontWeight: FontWeight.w600)),
           ],
           if (alertas.isNotEmpty) ...[
             const SizedBox(height: 8),
-            const Text('Se avisó a taller para revisarla.'),
+            const Text('Se avisó a taller y se mandó correo para revisarla.'),
           ],
         ]),
         actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('Aceptar'))],
@@ -241,10 +221,26 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
     );
   }
 
+  Widget _selector(String etiqueta, String? valor, VoidCallback onTap, {String? error, VoidCallback? limpiar}) => InkWell(
+        onTap: onTap,
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: etiqueta,
+            errorText: error,
+            suffixIcon: limpiar == null || valor == null
+                ? const Icon(Icons.arrow_drop_down)
+                : IconButton(icon: const Icon(Icons.clear), onPressed: limpiar),
+          ),
+          isEmpty: valor == null,
+          child: valor == null ? null : Text(valor),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
+    final tema = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Cargar diésel')),
+      appBar: AppBar(title: const Text('Relleno de diésel')),
       body: FutureBuilder<(List<Fila>, List<Fila>, Fila)>(
         future: _datos,
         builder: (context, snap) {
@@ -259,135 +255,152 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
               child: Padding(
                 padding: EdgeInsets.all(24),
                 child: Text(
-                  'Antes de la primera carga, el administrador captura la lectura actual del totalizador de la bomba '
+                  'Antes del primer relleno, el administrador captura la lectura actual del totalizador de la bomba '
                   '(el contador de abajo) en Admin › Ajustes de taller › Totalizador de la bomba.',
                   textAlign: TextAlign.center,
                 ),
               ),
             );
           }
+          final kmAnt = info['km_anterior'] as num?;
+          final primerRelleno = _unidad != null && kmAnt == null;
+          final kmIni = kmAnt ?? _numero(_kmInicial.text);
+          final grande = tema.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700);
           return Form(
             key: _form,
             child: Angosto(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
                 children: [
-                  Text('Nota D-${info['folio']}', style: Theme.of(context).textTheme.titleMedium),
+                  Row(children: [
+                    Expanded(child: Text('D-${info['folio']}', style: tema.textTheme.titleLarge)),
+                    Text(fechaCorta(fechaIso(DateTime.now())), style: tema.textTheme.titleMedium),
+                  ]),
                   const SizedBox(height: 12),
-                  InkWell(
-                    onTap: () => _elegirUnidad(tractos),
-                    child: InputDecorator(
-                      decoration: InputDecoration(
-                        labelText: 'Unidad (tractocamión) *',
-                        errorText: _intento && _unidad == null ? 'Elige la unidad' : null,
-                        suffixIcon: const Icon(Icons.arrow_drop_down),
-                      ),
-                      isEmpty: _unidad == null,
-                      child: _unidad == null ? null : Text('Unidad ${_unidad!['numero']}'),
-                    ),
-                  ),
+                  _selector('Unidad *', _unidad == null ? null : 'Unidad ${_unidad!['numero']}', () => _elegirUnidad(tractos),
+                      error: _intento && _unidad == null ? 'Elige la unidad' : null),
                   const SizedBox(height: 12),
-                  InkWell(
-                    onTap: () async {
+                  _selector(
+                    'Operador',
+                    _operador == null ? null : '${_operador!['nombre']}',
+                    () async {
                       final o = await _elegir(context, 'operador', operadores, (f) => '${f['nombre']}');
                       if (o != null) setState(() => _operador = o);
                     },
-                    child: InputDecorator(
-                      decoration: InputDecoration(
-                        labelText: 'Operador',
-                        suffixIcon: _operador == null
-                            ? const Icon(Icons.arrow_drop_down)
-                            : IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(() => _operador = null)),
-                      ),
-                      isEmpty: _operador == null,
-                      child: _operador == null ? null : Text('${_operador!['nombre']}'),
-                    ),
+                    limpiar: () => setState(() => _operador = null),
                   ),
-                  const SizedBox(height: 20),
-                  const _Seccion(Icons.local_shipping_outlined, 'Kilometraje de la unidad',
-                      'Del tablero del camión. El inicial es el del último relleno; el final, el de hoy al regresar del viaje.'),
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(
-                      child: InputDecorator(
-                        decoration: const InputDecoration(labelText: 'Km inicial (último relleno)', enabled: false),
-                        child: Text(
-                          info['km_anterior'] != null
-                              ? '${_dec(info['km_anterior'] as num, 0)} km'
-                              : (_unidad == null ? '—' : 'Primer relleno'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _km,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Km actual *', suffixText: 'km'),
-                        validator: (v) {
-                          final n = _numero(v ?? '');
-                          if (n == null || n <= 0) return 'Captura el km del tablero';
-                          final ant = info['km_anterior'] as num?;
-                          if (ant != null && n <= ant) return 'Debe ser mayor a ${_dec(ant, 0)}';
-                          return null;
-                        },
-                      ),
-                    ),
-                  ]),
-                  if (_unidad != null && info['km_anterior'] == null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text('Es el primer relleno registrado de esta unidad: el rendimiento sale desde el siguiente.',
-                          style: Theme.of(context).textTheme.bodySmall),
-                    ),
-                  const SizedBox(height: 20),
-                  const _Seccion(Icons.local_gas_station_outlined, 'Bomba de diésel',
-                      'La bomba solo mide galones: la pantalla de arriba (esta carga) y el totalizador de abajo.'),
-                  TextFormField(
-                    controller: _galones,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Galones de esta carga *',
-                      suffixText: 'gal',
-                      helperText: 'La pantalla de arriba de la bomba (se reinicia en cada carga)',
-                    ),
-                    validator: (v) => (_numero(v ?? '') ?? 0) <= 0 ? 'Captura los galones' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _totalizador,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(
-                      labelText: 'Totalizador después de cargar *',
-                      suffixText: 'gal',
-                      helperText: 'El contador de abajo. Antes de esta carga: ${_dec(tIni)} gal',
-                    ),
-                    validator: (v) {
-                      final n = _numero(v ?? '');
-                      if (n == null) return 'Captura el totalizador';
-                      if (n <= tIni) return 'Debe ser mayor a ${_dec(tIni)}';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  _Calculo(info: info, km: _numero(_km.text), galones: _numero(_galones.text),
-                      totalizador: _numero(_totalizador.text)),
                   const SizedBox(height: 16),
-                  CampoFotos(
-                    ctrl: _fotoBomba,
-                    titulo: 'Foto de la bomba',
-                    ayuda: 'Que se vean los dos contadores',
-                    obligatoria: true,
-                    mostrarError: _intento,
+                  // Lo único que se teclea
+                  Card(
+                    margin: EdgeInsets.zero,
+                    color: tema.colorScheme.primaryContainer.withValues(alpha: 0.35),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Text('Teclea solo estos dos datos', style: tema.textTheme.titleSmall),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _km,
+                          keyboardType: TextInputType.number,
+                          style: grande,
+                          decoration: InputDecoration(
+                            labelText: 'Km final *',
+                            helperText: 'El kilometraje actual en el tablero de la unidad',
+                            suffixText: 'km',
+                            prefixIcon: const Icon(Icons.speed),
+                          ),
+                          validator: (v) {
+                            final n = _numero(v ?? '');
+                            if (n == null || n <= 0) return 'Captura el km del tablero';
+                            if (kmIni != null && n <= kmIni) return 'Debe ser mayor al km inicial (${_dec(kmIni, 0)})';
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _galones,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          style: grande,
+                          decoration: const InputDecoration(
+                            labelText: 'Galones *',
+                            helperText: 'Lo que marcó la pantalla de la bomba',
+                            suffixText: 'gal',
+                            prefixIcon: Icon(Icons.local_gas_station_outlined),
+                          ),
+                          validator: (v) => (_numero(v ?? '') ?? 0) <= 0 ? 'Captura los galones' : null,
+                        ),
+                        if (primerRelleno) ...[
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _kmInicial,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Km inicial (solo esta vez)',
+                              helperText: 'Primer relleno de esta unidad en el sistema: el km final de la nota anterior. '
+                                  'Si no lo tienes, déjalo vacío y el rendimiento sale desde el siguiente relleno.',
+                              helperMaxLines: 3,
+                              suffixText: 'km',
+                            ),
+                          ),
+                        ],
+                      ]),
+                    ),
                   ),
                   const SizedBox(height: 12),
-                  CampoFotos(
-                    ctrl: _fotoOdometro,
-                    titulo: 'Foto del odómetro',
-                    obligatoria: true,
-                    mostrarError: _intento,
+                  _NotaCalculada(
+                    info: info,
+                    kmInicial: kmIni,
+                    km: _numero(_km.text),
+                    galones: _numero(_galones.text),
+                    totalizador: _numero(_totalizador.text),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: ExpansionTile(
+                      leading: const Icon(Icons.fact_check_outlined),
+                      title: const Text('Verificar con el totalizador'),
+                      subtitle: const Text('Opcional: detecta diésel que salió sin registrar'),
+                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      children: [
+                        TextFormField(
+                          controller: _totalizador,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: InputDecoration(
+                            labelText: 'Odómetro final de la bomba',
+                            suffixText: 'gal',
+                            helperText: 'El contador de abajo, después de cargar. Inicial: ${_dec(tIni)} gal',
+                          ),
+                          validator: (v) {
+                            if ((v ?? '').trim().isEmpty) return null;
+                            final n = _numero(v!);
+                            if (n == null) return 'Número no válido';
+                            if (n <= tIni) return 'Debe ser mayor a ${_dec(tIni)}';
+                            return null;
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: ExpansionTile(
+                      leading: const Icon(Icons.photo_camera_outlined),
+                      title: const Text('Fotos'),
+                      subtitle: const Text('Opcional: bomba y tablero'),
+                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      children: [
+                        CampoFotos(ctrl: _fotoBomba, titulo: 'Foto de la bomba'),
+                        const SizedBox(height: 12),
+                        CampoFotos(ctrl: _fotoOdometro, titulo: 'Foto del tablero (km)'),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 16),
                   CampoFirma(ctrl: _firma, titulo: 'Firma del operador *', mostrarError: _intento),
+                  const SizedBox(height: 4),
+                  Text('El encargado es quien registra (tu usuario).', style: tema.textTheme.bodySmall),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _nota,
@@ -398,9 +411,10 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
                   if (_enviando) const LinearProgressIndicator(),
                   const SizedBox(height: 8),
                   FilledButton.icon(
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
                     onPressed: _enviando ? null : _guardar,
                     icon: const Icon(Icons.local_gas_station),
-                    label: const Text('Guardar carga'),
+                    label: const Text('Guardar relleno'),
                   ),
                 ],
               ),
@@ -412,60 +426,77 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
   }
 }
 
-/// Cálculo en vivo antes de guardar: litros, diésel sin registrar y rendimiento.
-class _Calculo extends StatelessWidget {
+/// La nota de relleno, llenada por el sistema mientras se teclea.
+class _NotaCalculada extends StatelessWidget {
   final Fila info;
+  final num? kmInicial;
   final num? km;
   final num? galones;
   final num? totalizador;
-  const _Calculo({required this.info, this.km, this.galones, this.totalizador});
+  const _NotaCalculada({required this.info, this.kmInicial, this.km, this.galones, this.totalizador});
 
   @override
   Widget build(BuildContext context) {
+    final tema = Theme.of(context);
     final tIni = info['totalizador_inicial'] as num;
-    final kmAnt = info['km_anterior'] as num?;
     final tol = (info['tolerancia_galones'] as num?) ?? 0.5;
     final minimo = (info['rendimiento_minimo'] as num?) ?? 2.8;
     final maximo = (info['rendimiento_maximo'] as num?) ?? 4;
     final litros = galones == null ? null : galones! * _galonALitro;
+    final tFin = totalizador ?? (galones == null ? null : tIni + galones!);
     final dif = galones == null || totalizador == null ? null : totalizador! - tIni - galones!;
-    final recorridos = km == null || kmAnt == null ? null : km! - kmAnt;
-    final rend = recorridos == null || litros == null || litros == 0 ? null : recorridos / litros;
-    final filas = <(String, String, Color?)>[
-      ('Litros', litros == null ? '—' : '${_dec(litros)} L', null),
-      if (dif != null)
-        (
-          'Totalizador contra pantalla',
-          dif.abs() <= tol
-              ? 'Cuadra'
-              : (dif > 0 ? '${_dec(dif)} gal salieron sin registrar' : 'La pantalla marca ${_dec(-dif)} gal de más'),
-          dif.abs() <= tol ? const Color(0xFF2E7D32) : const Color(0xFFC62828),
-        ),
-      if (recorridos != null) ('Km recorridos', '${_dec(recorridos, 0)} km', null),
-      if (rend != null)
-        ('Rendimiento', '${_dec(rend, 2)} km/L', colorRendimiento(rend, minimo, maximo)),
-    ];
+    final recorridos = km == null || kmInicial == null ? null : km! - kmInicial!;
+    final rend = recorridos == null || litros == null || litros == 0 || recorridos <= 0 ? null : recorridos / litros;
+    final colorRend = colorRendimiento(rend, minimo, maximo);
+
+    Widget fila(String e, String v, {Color? color, bool auto = true}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            Expanded(child: Text(e, style: tema.textTheme.bodyMedium)),
+            if (auto) Icon(Icons.auto_awesome, size: 12, color: tema.colorScheme.outline),
+            const SizedBox(width: 4),
+            Text(v, style: TextStyle(fontWeight: FontWeight.w600, color: color)),
+          ]),
+        );
+
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Cálculo', style: Theme.of(context).textTheme.titleSmall),
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Lo calcula el sistema', style: tema.textTheme.titleSmall),
           const SizedBox(height: 6),
-          for (final (e, v, c) in filas)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(children: [
-                Expanded(child: Text(e)),
-                Flexible(
-                  child: Text(v,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(color: c, fontWeight: c == null ? null : FontWeight.w700)),
-                ),
-              ]),
+          fila('Km final', km == null ? '—' : '${_dec(km, 0)} km', auto: false),
+          fila('Km inicial (relleno anterior)', kmInicial == null ? '—' : '${_dec(kmInicial, 0)} km'),
+          fila('Km recorridos', recorridos == null ? '—' : '${_dec(recorridos, 0)} km'),
+          const Divider(height: 14),
+          fila('Galones', galones == null ? '—' : '${_dec(galones, 1)} gal', auto: false),
+          fila('Litros (× 3.785)', litros == null ? '—' : '${_dec(litros, 1)} L'),
+          fila('Odómetro inicial (bomba)', '${_dec(tIni, 1)} gal'),
+          fila('Odómetro final (bomba)',
+              tFin == null ? '—' : '${_dec(tFin, 1)} gal${totalizador == null ? ' (calculado)' : ''}'),
+          if (dif != null)
+            fila(
+              'Totalizador contra pantalla',
+              dif.abs() <= tol
+                  ? 'Cuadra'
+                  : (dif > 0 ? '${_dec(dif)} gal sin registrar' : 'Pantalla marca ${_dec(-dif)} gal de más'),
+              color: dif.abs() <= tol ? const Color(0xFF2E7D32) : const Color(0xFFC62828),
             ),
-          Text('Mínimo aceptable ${_dec(minimo, 1)} km/L. El tanque se llena siempre completo.',
-              style: Theme.of(context).textTheme.bodySmall),
+          const Divider(height: 14),
+          Row(children: [
+            Expanded(child: Text('Rendimiento', style: tema.textTheme.titleMedium)),
+            Text(
+              rend == null ? '—' : '${_dec(rend, 2)} km/L',
+              style: tema.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, color: rend == null ? null : colorRend),
+            ),
+          ]),
+          if (rend != null && rend < minimo)
+            Text('Abajo del mínimo (${_dec(minimo, 1)} km/L): se avisará y se mandará correo.',
+                style: const TextStyle(color: Color(0xFFC62828))),
+          if (rend != null && rend > maximo)
+            Text('Muy alto: revisa el km o que el tanque se haya llenado completo.',
+                style: TextStyle(color: Colors.orange.shade800)),
         ]),
       ),
     );
@@ -1093,7 +1124,7 @@ class _TanqueDieselScreenState extends State<TanqueDieselScreen> {
 class TarjetaTanque extends StatelessWidget {
   final Fila t;
   final VoidCallback onMedir;
-  const TarjetaTanque({required this.t, required this.onMedir});
+  const TarjetaTanque({super.key, required this.t, required this.onMedir});
 
   @override
   Widget build(BuildContext context) {

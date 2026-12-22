@@ -205,9 +205,11 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
     }
   }
 
-  Future<void> _cambiarDestinatario(Map<String, dynamic> d, {bool? activo, bool borrar = false}) async {
+  Future<void> _cambiarDestinatario(Map<String, dynamic> d, {bool? activo, bool borrar = false, Map<String, bool>? grupos}) async {
     try {
-      if (borrar) {
+      if (grupos != null) {
+        await _db.from('correo_destinatarios').update(grupos).eq('id', d['id'] as String);
+      } else if (borrar) {
         await _db.from('correo_destinatarios').delete().eq('id', d['id'] as String);
       } else {
         await _db.from('correo_destinatarios').update({'activo': activo}).eq('id', d['id'] as String);
@@ -408,8 +410,8 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               titulo(Icons.alternate_email, 'Destinatarios'),
                               const SizedBox(height: 4),
-                              const Text('Reciben el inventario y también los correos de entradas, salidas y '
-                                  'autorizaciones.'),
+                              const Text('Marca qué correos recibe cada uno. Caseta: inventario, entradas, salidas y '
+                                  'autorizaciones. Diésel: rellenos con rendimiento bajo o diésel sin registrar.'),
                               const SizedBox(height: 8),
                               for (final d in _destinatarios)
                                 ListTile(
@@ -418,6 +420,22 @@ class _InventarioCorreoScreenState extends State<InventarioCorreoScreen> {
                                   title: Text(d['email'] as String,
                                       style: TextStyle(
                                           decoration: d['activo'] == true ? null : TextDecoration.lineThrough)),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Wrap(spacing: 6, runSpacing: 4, children: [
+                                      for (final (clave, texto, icono) in const [
+                                        ('caseta', 'Caseta', Icons.security_outlined),
+                                        ('diesel', 'Diésel', Icons.local_gas_station_outlined),
+                                      ])
+                                        FilterChip(
+                                          avatar: Icon(icono, size: 16),
+                                          label: Text(texto),
+                                          visualDensity: VisualDensity.compact,
+                                          selected: d[clave] != false && (clave == 'caseta' || d[clave] == true),
+                                          onSelected: (v) => _cambiarDestinatario(d, grupos: {clave: v}),
+                                        ),
+                                    ]),
+                                  ),
                                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                                     Switch(
                                       value: d['activo'] == true,

@@ -984,6 +984,47 @@ export function correoConteoFaltante(horaLimite: string): { asunto: string; html
   };
 }
 
+export interface CargaDiesel {
+  folio_texto: string; unidad_numero: string; operador: string | null; creado_en: string;
+  km: number; km_anterior: number | null; km_recorridos: number | null; galones: number; litros: number;
+  rendimiento: number | null; rendimiento_minimo: number; diferencia_galones: number | null;
+  totalizador_inicial: number; totalizador_final: number; totalizador_capturado: boolean;
+  alertas: string[]; registrado_por: string | null; costo: number | null;
+}
+
+const numMx = (n: number | null | undefined, d = 0) =>
+  n == null ? '—' : Number(n).toLocaleString('es-MX', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+export function correoDiesel(c: CargaDiesel): { asunto: string; html: string } {
+  const bajo = c.rendimiento != null && c.rendimiento < c.rendimiento_minimo;
+  const fecha = new Date(c.creado_en);
+  const fila = (e: string, v: string, color?: string) =>
+    `<tr><td style="padding:4px 12px 4px 0;color:#555">${esc(e)}</td><td style="padding:4px 0;${color ? `color:${color};font-weight:bold` : ''}">${v}</td></tr>`;
+  return {
+    asunto: `[STX Diésel] ⛽ ${bajo ? `Rendimiento bajo ${numMx(c.rendimiento, 2)} km/L` : 'Revisar carga'} — unidad ${c.unidad_numero} (${c.folio_texto})`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:620px">
+  <h2 style="color:#c62828;margin:0 0 4px">Carga de diésel por revisar</h2>
+  <p style="margin:0 0 12px">${esc(c.folio_texto)} · ${fmtFecha(fecha)} ${fmtHora(fecha)}</p>
+  <ul style="color:#c62828;font-weight:bold">${c.alertas.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
+  <table style="border-collapse:collapse;font-size:14px">
+    ${fila('Unidad', esc(c.unidad_numero))}
+    ${fila('Operador', esc(c.operador ?? '—'))}
+    ${fila('Km inicial (relleno anterior)', numMx(c.km_anterior))}
+    ${fila('Km final (actual)', numMx(c.km))}
+    ${fila('Km recorridos', numMx(c.km_recorridos))}
+    ${fila('Galones', numMx(c.galones, 1))}
+    ${fila('Litros', numMx(c.litros, 1))}
+    ${fila('Rendimiento', c.rendimiento == null ? '—' : `${numMx(c.rendimiento, 2)} km/L (mínimo ${numMx(c.rendimiento_minimo, 1)})`, bajo ? '#c62828' : undefined)}
+    ${fila('Totalizador de la bomba', `${numMx(c.totalizador_inicial, 1)} → ${numMx(c.totalizador_final, 1)}${c.totalizador_capturado ? '' : ' (calculado)'}`)}
+    ${c.diferencia_galones != null && c.totalizador_capturado ? fila('Diferencia contra la pantalla', `${numMx(c.diferencia_galones, 1)} gal`) : ''}
+    ${c.costo != null ? fila('Costo aproximado', `$${numMx(c.costo, 2)}`) : ''}
+    ${fila('Registró', esc(c.registrado_por ?? '—'))}
+  </table>
+  <p style="color:#555;font-size:13px">Revísala en la app: Diésel › Cargas › Por revisar.</p>
+</div>`,
+  };
+}
+
 export interface EntregaTurno {
   creado_en: string;
   entrega: string;
@@ -1051,7 +1092,7 @@ async function fotosAdjuntas(db: SupabaseClient, campo: 'movimiento_id' | 'incid
 
 async function procesarAvisos(db: SupabaseClient, enviar: (asunto: string, html: string, adjuntos?: Adjunto[]) => Promise<void>, errores: string[]) {
   const { data: avisos } = await db.from('correos_avisos').select('id, tipo, referencia, intentos')
-    .is('enviado_en', null).lt('intentos', MAX_INTENTOS).order('creado_en').limit(10);
+    .neq('tipo', 'diesel').is('enviado_en', null).lt('intentos', MAX_INTENTOS).order('creado_en').limit(10);
   let enviados = 0;
   for (const a of avisos ?? []) {
     try {
@@ -1226,11 +1267,68 @@ async function procesar(): Promise<Json> {
   const push = await procesarPush(db).catch((e) => ({ enviados: 0, error: e instanceof Error ? e.message : String(e) }));
   const correo = await procesarCorreos(db).catch((e) => ({ enviados: 0, errores: [e instanceof Error ? e.message : String(e)] }));
   const errores = (correo.errores as string[] | undefined) ?? [];
+  const diesel = await procesarDiesel(db).catch((e) => {
+    errores.push(`Diésel: ${e instanceof Error ? e.message : e}`);
+    return 0;
+  });
   const limpieza = await limpiarImagenes(db).catch((e) => {
     errores.push(`Limpieza de imágenes: ${e instanceof Error ? e.message : e}`);
     return {};
   });
-  return { ...correo, ...limpieza, push, errores };
+  return { ...correo, diesel_enviados: diesel, ...limpieza, push, errores };
+}
+
+/** Correos de diésel (rendimiento fuera de rango o diésel sin registrar) a los destinatarios de diésel. */
+async function procesarDiesel(db: SupabaseClient): Promise<number> {
+  const { data: avisos, error } = await db.from('correos_avisos').select('id, referencia, intentos')
+    .eq('tipo', 'diesel').is('enviado_en', null).lt('intentos', MAX_INTENTOS).order('creado_en').limit(10);
+  if (error) throw new Error(error.message);
+  if (!avisos?.length) return 0;
+  const { data: destinos, error: e1 } = await db.from('correo_destinatarios').select('email')
+    .eq('activo', true).eq('diesel', true);
+  if (e1) throw new Error(e1.message);
+  if (!destinos?.length) {
+    // Sin destinatarios de diésel: se dan por atendidos (el aviso al teléfono sí llegó)
+    await db.from('correos_avisos').update({ enviado_en: new Date().toISOString(), ultimo_error: 'Sin destinatarios de diésel' })
+      .in('id', avisos.map((a) => a.id));
+    return 0;
+  }
+  const usuario = Deno.env.get('GMAIL_USER');
+  const clave = Deno.env.get('GMAIL_APP_PASSWORD');
+  if (!usuario || !clave) throw new Error('Faltan los secretos GMAIL_USER y GMAIL_APP_PASSWORD');
+  const transporte = nodemailer.createTransport({
+    host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: usuario, pass: clave.replace(/\s+/g, '') },
+  });
+  let enviados = 0;
+  for (const a of avisos) {
+    try {
+      const { data: c, error: e2 } = await db.rpc('carga_diesel_correo', { p_id: a.referencia?.carga_id });
+      if (e2) throw new Error(e2.message);
+      if (!c) throw new Error('La carga no existe');
+      const adjuntos: Adjunto[] = [];
+      if (!c.imagenes_borradas_en) {
+        for (const ruta of (c.imagenes ?? []) as string[]) {
+          const { data: img } = await db.storage.from('evidencias').download(ruta);
+          if (img) adjuntos.push({ filename: `${c.folio_texto}_${ruta.split('/').pop()}`, content: Buffer.from(await img.arrayBuffer()) });
+        }
+      }
+      const correo = correoDiesel(c as CargaDiesel);
+      await transporte.sendMail({
+        from: `STX Control de Patio <${usuario}>`,
+        to: destinos.map((d) => d.email).join(', '),
+        subject: correo.asunto,
+        html: correo.html,
+        attachments: adjuntos,
+      });
+      await db.from('correos_avisos').update({ enviado_en: new Date().toISOString(), intentos: a.intentos + 1, ultimo_error: null }).eq('id', a.id);
+      enviados++;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await db.from('correos_avisos').update({ intentos: a.intentos + 1, ultimo_error: msg.slice(0, 1000) }).eq('id', a.id);
+      throw e;
+    }
+  }
+  return enviados;
 }
 
 async function procesarCorreos(db: SupabaseClient): Promise<Json> {
@@ -1238,7 +1336,7 @@ async function procesarCorreos(db: SupabaseClient): Promise<Json> {
   const clave = Deno.env.get('GMAIL_APP_PASSWORD');
   if (!usuario || !clave) throw new Error('Faltan los secretos GMAIL_USER y GMAIL_APP_PASSWORD');
 
-  const { data: destinos, error: e1 } = await db.from('correo_destinatarios').select('email').eq('activo', true);
+  const { data: destinos, error: e1 } = await db.from('correo_destinatarios').select('email').eq('activo', true).eq('caseta', true);
   if (e1) throw new Error(e1.message);
   if (!destinos?.length) return { enviados: 0, aviso: 'No hay destinatarios activos en correo_destinatarios' };
 

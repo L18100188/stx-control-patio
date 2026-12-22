@@ -317,7 +317,7 @@ class _HomeScreenState extends State<HomeScreen> {
   ];
 
   List<_Opcion> get _opcionesDiesel => [
-    _Opcion('Cargar diésel', Icons.local_gas_station, 'Bomba, km, fotos y firma', const Color(0xFF2E7D32),
+    _Opcion('Relleno de diésel', Icons.local_gas_station, 'Solo km y galones', const Color(0xFF2E7D32),
         () => _abrirTaller(() => taller.CargaDieselScreen())),
     _Opcion('Cargas', Icons.receipt_long_outlined, 'Notas de diésel y alertas', const Color(0xFF1565C0),
         () => _abrirTaller(() => taller.CargasDieselScreen(administra: perfil.administraTaller))),
