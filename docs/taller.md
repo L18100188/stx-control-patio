@@ -262,4 +262,4 @@ Dentro de cada OT aparecen tres tarjetas nuevas: **Cotizaciones**, **Facturas** 
 - Las fotos de OT guardan una **miniatura**; la lista descarga solo miniaturas y la foto completa se baja al abrirla. Las ligas se reutilizan una hora para no volver a descargar.
 - *Ajustes de taller → Fotos y espacio*: días que se guardan las fotos de OT (después de cerrarla) y de diésel, y cuánto se ha usado de la base (500 MB) y de los archivos (1 GB).
 
-**Instalar:** ejecuta en orden `supabase/migrations/20270103000039_taller_patio_operadores.sql` y `20270104000040_reportes_avanzados.sql`, despliega la función `enviar-correo` (correo de diésel sin totalizador y borrado de miniaturas) y genera el APK y la web 2.8.0.
+**Instalar:** ejecuta en orden `supabase/migrations/20270103000039_taller_patio_operadores.sql`, `20270104000040_reportes_avanzados.sql` y `20270105000041_permiso_operador_de.sql`, despliega la función `enviar-correo` (correo de diésel sin totalizador y borrado de miniaturas) y genera el APK y la web 2.8.0.

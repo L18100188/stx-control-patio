@@ -742,7 +742,7 @@ end $$;
 create trigger ot_caja_sin_km before insert or update of km on ordenes_trabajo
   for each row execute function _ot_caja_sin_km();
 
-revoke execute on function _operador_de(uuid), _baja_operador_asignacion(), _mover_ubicacion(uuid, ubicacion_unidad, text),
+revoke execute on function _baja_operador_asignacion(), _mover_ubicacion(uuid, ubicacion_unidad, text),
   _ubicacion_por_ot(), _ot_caja_sin_km(), _linea_propia_unidades() from public, anon, authenticated;
 revoke execute on function asignar_operador(uuid, uuid, text), historial_asignaciones(uuid, uuid), solicitar_ot(jsonb),
   responder_solicitud_ot(uuid, boolean, text), registrar_cambio(jsonb), entrada_taller(jsonb), unidades_fuera_de_patio(),
