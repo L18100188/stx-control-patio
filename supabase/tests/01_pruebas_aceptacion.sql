@@ -1859,6 +1859,24 @@ select pruebas.falla($q$ select reporte_taller_avanzado(current_date, current_da
   'REP-3 Solo taller ve los reportes avanzados');
 select pruebas.falla($q$ select uso_almacenamiento() $q$, 'No tienes permiso', 'ESP-2 El despachador no ve el espacio usado');
 
+-- Las vistas solo usan funciones que los usuarios pueden ejecutar
+-- (en Supabase, si no, la pantalla marca "permission denied for function").
+reset role;
+select pruebas.ok(not exists (
+  select 1 from pg_rewrite r
+    join pg_class v on v.oid = r.ev_class and v.relkind = 'v'
+    join pg_namespace nv on nv.oid = v.relnamespace and nv.nspname = 'public'
+    join pg_depend d on d.objid = r.oid and d.classid = 'pg_rewrite'::regclass and d.refclassid = 'pg_proc'::regclass
+    join pg_proc p on p.oid = d.refobjid
+   where not has_function_privilege('authenticated', p.oid, 'execute')),
+  'SEG-V1 Ninguna vista usa una función que los usuarios no pueden ejecutar');
+select pruebas.ok(not exists (
+  select 1 from pg_policy pol
+    join pg_depend d on d.objid = pol.oid and d.classid = 'pg_policy'::regclass and d.refclassid = 'pg_proc'::regclass
+   where not has_function_privilege('authenticated', d.refobjid, 'execute')),
+  'SEG-V2 Ninguna regla de RLS usa una función que los usuarios no pueden ejecutar');
+set role authenticated;
+
 -- ---------------------------------------------------------------------
 -- Seguridad: sin escritura directa, consulta solo lee, anónimo no ve
 -- ---------------------------------------------------------------------

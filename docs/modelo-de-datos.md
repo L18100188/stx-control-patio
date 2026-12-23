@@ -41,7 +41,7 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20270102000038_caseta_taller_reportes.sql` | Solicitud de OT desde caseta, bloqueo de salida con OT abierta, aviso de 30 días, reportes y expediente de taller |
 | `20270103000039_taller_patio_operadores.sql` | Se quita el totalizador de diésel (columnas, ajustes y auditoría); operador asignado a cada tracto; despacho pide OT y taller la acepta o rechaza; la OT abierta pone la unidad en taller; entrada al patio registrada por taller; caseta reconoce las unidades que dio de alta taller; OT de caja sin km |
 | `20270104000040_reportes_avanzados.sql` | Análisis de taller y diésel (rendimiento, fallas, sistemas, disponibilidad, costos por mes) y espacio usado del plan gratis |
-| `20270105000041_permiso_operador_de.sql` | Corrección: permiso para la función que muestra el operador asignado en las OT |
+| `20270105000041_permiso_operador_de.sql` | Corrección: permiso para las funciones que usan las vistas de OT y de unidades (`_operador_de`, `_ot_abierta`) |
 | `20261219000024_avisos_caseta_director.sql` | La directora elige si recibe los avisos de caseta en su teléfono (apagados de inicio) |
 | `20261219000023_director_admin.sql` | Director(a) con los mismos permisos que el admin (`mi_rol()` la cuenta como admin) |
 | `20261218000022_taller_base.sql` | Taller Fase 0: permisos por módulo, unidades propias con documentos, operadores de STX, proveedores y ajustes de taller |

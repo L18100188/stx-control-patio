@@ -1,10 +1,12 @@
 -- =====================================================================
 -- STX Control de Patio — Corrección de la 2.8.0
 --
--- La vista v_ordenes_trabajo muestra el operador asignado con la función
--- _operador_de, pero la migración 39 le quitó el permiso a los usuarios y
--- en Supabase todo lo que lee las OT marcaba
--- "permission denied for function _operador_de".
--- Solo regresa el id del operador asignado a una unidad.
+-- Las vistas v_ordenes_trabajo y v_unidades_propias usan las funciones
+-- _operador_de y _ot_abierta, pero los usuarios no tenían permiso de
+-- ejecutarlas y en Supabase las pantallas marcaban
+-- "permission denied for function …".
+-- Solo regresan el operador asignado a una unidad y si un estado de OT está abierto.
+-- (Se puede volver a ejecutar sin problema.)
 -- =====================================================================
 grant execute on function _operador_de(uuid) to authenticated;
+grant execute on function _ot_abierta(text) to authenticated;
