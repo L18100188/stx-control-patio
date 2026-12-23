@@ -48,7 +48,8 @@ class DatosTaller {
 
   static Future<Fila> operadorCompleto(String id) async => Map<String, dynamic>.from(await _db
       .from('operadores')
-      .select('id, nombre, numero_empleado, telefono, licencia, licencia_vence, activo')
+      .select('id, nombre, numero_empleado, telefono, licencia, licencia_vence, activo, tipo_operador, empresa_id, rfc, '
+          'direccion, examen_medico_vence, visa, visa_vence, fast, fast_vence, gafete_anam, gafete_anam_vence')
       .eq('id', id)
       .single());
 
@@ -330,6 +331,10 @@ class DatosTaller {
   static Future<List<Fila>> clientes() async =>
       _lista(await _db.from('clientes').select('id, nombre').eq('activo', true).order('nombre'));
 
+  /// Líneas del grupo (STX, MILLENNIAL, JIGSAW).
+  static Future<List<Fila>> lineasGrupo() async =>
+      [for (final m in (await _db.rpc('lineas_grupo') as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
+
   static Future<List<Fila>> empresas() async =>
       _lista(await _db.from('empresas').select('id, nombre').eq('activo', true).order('nombre'));
 
@@ -377,10 +382,21 @@ const tiposDocumento = {
   'tarjeta_circulacion': 'Tarjeta de circulación',
   'verificacion_contaminantes': 'Verificación de contaminantes',
   'verificacion_fisicomecanica': 'Verificación físico-mecánica',
-  'poliza_seguro': 'Póliza de seguro',
+  'poliza_seguro': 'Aseguranza MX',
   'permiso_sct': 'Permiso SCT',
+  'seguro_usa': 'Aseguranza USA',
+  'tag_puente_colombia': 'TAG Puente Colombia',
+  'tag_laredo_expo': 'TAG Laredo Expo',
+  'tag_laredo_impo': 'TAG Laredo Impo',
+  'tag_anam': 'TAG ANAM',
   'otro': 'Otro',
 };
+
+const tiposOperador = {'permisionario': 'Permisionario', 'nacional': 'Nacional', 'b1': 'B1', 'transfer': 'Transfer'};
+const serviciosUnidad = {'nacional': 'Nacional', 'b1_transfer': 'B1 / Transfer'};
+
+bool esSeguro(String? tipo) => tipo == 'poliza_seguro' || tipo == 'seguro_usa';
+bool esTag(String? tipo) => tipo?.startsWith('tag_') ?? false;
 
 String fechaCorta(String? iso) {
   if (iso == null || iso.isEmpty) return '—';

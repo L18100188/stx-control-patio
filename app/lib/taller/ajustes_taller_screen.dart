@@ -63,6 +63,7 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
   final _form = GlobalKey<FormState>();
   final _c = <String, TextEditingController>{};
   String? _empresa;
+  final _grupo = <String>{};
   bool _cargado = false;
   bool _enviando = false;
 
@@ -83,6 +84,7 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
       for (final g in _grupos)
         for (final c in g.campos) c.clave: num.tryParse(_c[c.clave]!.text.replaceAll(',', '').trim()),
       'empresa_propia_id': _empresa,
+      'lineas_grupo': {..._grupo, ?_empresa}.toList(),
     };
     final ok = await intentar(context, () => DatosTaller.guardarAjustes(p), exito: 'Ajustes guardados');
     if (!mounted) return;
@@ -155,6 +157,7 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
               }
             }
             _empresa = ajustes['empresa_propia_id'] as String?;
+            _grupo.addAll([for (final x in (ajustes['lineas_grupo'] as List? ?? const [])) '$x']);
           }
           final tema = Theme.of(context);
           return Form(
@@ -183,6 +186,22 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
                       ],
                       onChanged: (v) => setState(() => _empresa = v),
                     ),
+                    const SizedBox(height: 16),
+                    Text('Líneas del grupo', style: tema.textTheme.titleSmall),
+                    Text('Sus unidades son de casa: expediente, diésel y OT sin cobro. '
+                        'Las de otras líneas que pasen por taller quedan como servicio a esa línea.',
+                        style: tema.textTheme.bodySmall),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 4, children: [
+                      for (final e in empresas)
+                        FilterChip(
+                          label: Text('${e['nombre']}'),
+                          selected: _grupo.contains(e['id']) || e['id'] == _empresa,
+                          onSelected: e['id'] == _empresa
+                              ? null
+                              : (v) => setState(() => v ? _grupo.add(e['id'] as String) : _grupo.remove(e['id'])),
+                        ),
+                    ]),
                   ]),
                   Text('Los cambios aplican a partir de ahora; no recalculan lo ya registrado.',
                       style: tema.textTheme.bodySmall, textAlign: TextAlign.center),

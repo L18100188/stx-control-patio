@@ -43,6 +43,7 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20270104000040_reportes_avanzados.sql` | Análisis de taller y diésel (rendimiento, fallas, sistemas, disponibilidad, costos por mes) y espacio usado del plan gratis |
 | `20270105000041_permiso_operador_de.sql` | Corrección: permiso para las funciones que usan las vistas de OT y de unidades (`_operador_de`, `_ot_abierta`) |
 | `20270106000042_sin_anular_cargas.sql` | Las cargas de diésel ya no se anulan; la app pide confirmar el resumen antes de guardar |
+| `20270107000043_lineas_documentos_entrada.sql` | Líneas del grupo (STX, MILLENNIAL, JIGSAW); solicitud de OT para cualquier unidad (otras líneas = servicio); documentos de operadores por tipo y de unidades por servicio; entrada de taller con fecha; reporte avanzado sin datos dudosos |
 | `20261219000024_avisos_caseta_director.sql` | La directora elige si recibe los avisos de caseta en su teléfono (apagados de inicio) |
 | `20261219000023_director_admin.sql` | Director(a) con los mismos permisos que el admin (`mi_rol()` la cuenta como admin) |
 | `20261218000022_taller_base.sql` | Taller Fase 0: permisos por módulo, unidades propias con documentos, operadores de STX, proveedores y ajustes de taller |
@@ -124,7 +125,7 @@ Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El 
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 437 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 463 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 

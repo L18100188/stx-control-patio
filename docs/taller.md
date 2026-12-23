@@ -271,3 +271,23 @@ Dentro de cada OT aparecen tres tarjetas nuevas: **Cotizaciones**, **Facturas** 
 - Las cargas que ya estaban anuladas se quedan así. Las pipas sí se pueden anular.
 
 **Instalar:** ejecuta `supabase/migrations/20270106000042_sin_anular_cargas.sql` y genera el APK y la web 2.8.1.
+
+### Versión 2.9.0: caseta ⇄ taller para todas las unidades, documentos y entrada con fecha
+
+**Caseta ⇄ taller**
+- *Solicitar OT a taller* aparece en **todas** las unidades del Patio (antes solo en las de STX). Lo usan el despachador y el guardia.
+- Las anomalías al entrar (llantas, daños, puntos CTPAT) abren la solicitud de OT para cualquier unidad.
+- Si la unidad es de otra línea (por ejemplo KIRCHOFF), la OT queda como **servicio a esa línea** y el aviso a taller dice la línea.
+- Al aceptar, la unidad queda *En taller* y no sale hasta que taller la libere o permita la salida. Una solicitud que taller todavía no acepta bloquea la salida solo de unidades del grupo.
+
+**Líneas del grupo**: STX, MILLENNIAL y JIGSAW (*Ajustes de taller › Caseta*). Sus unidades son de casa aunque las registre el guardia: expediente, diésel y OT sin cobro. Si el guardia elige otra línea del grupo, caseta usa la unidad que ya dio de alta taller.
+
+**Operadores**: tipo (permisionario, nacional, B1, transfer), línea, RFC, dirección y teléfono. Licencia y examen médico con vigencia; B1 y transfer además visa, FAST y gafete ANAM con vigencia. La lista marca lo vencido, por vencer o sin fecha. Los permisionarios no necesitan número de empleado.
+
+**Unidades**: línea y servicio (nacional o B1/transfer). Nacional pide aseguranza MX (póliza, aseguradora y vigencia). B1/transfer además aseguranza USA y TAG Puente Colombia, Laredo Expo, Laredo Impo y ANAM. El expediente muestra los que faltan.
+
+**Entrada de taller**: se elige la fecha y hora en que entró (hasta un año atrás). Los días en patio y la OT cuentan desde esa fecha. La sección *Entró con fallas* abre la OT.
+
+**Reporte avanzado**: los rellenos con rendimiento imposible (más del máximo de ajustes o menos de 0.5 km/L) ya no entran en los promedios; el costo por km usa solo los km con precio de diésel; la disponibilidad queda entre 0 y 100 %; las OT con salida permitida no cuentan como días parados. Los hallazgos avisan de rellenos dudosos y sin precio.
+
+**Instalar:** ejecuta `supabase/migrations/20270107000043_lineas_documentos_entrada.sql` y genera el APK y la web 2.9.0. Después revisa en *Ajustes de taller › Caseta* que las líneas del grupo sean las correctas.

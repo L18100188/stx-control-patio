@@ -48,6 +48,7 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
   String? _condicion;
   String? _cliente;
   bool _enTaller = false;
+  DateTime? _fecha; // null = ahora
   String _prioridad = 'normal';
   bool? _puedeRodar;
   String? _sistema;
@@ -89,7 +90,7 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
     final caja = u['tipo'] == 'caja';
     if (caja && _condicion == null) return avisar(context, 'Indica si la caja viene vacía o cargada');
     if (caja && _condicion == 'cargada' && _cliente == null) return avisar(context, 'Elige el cliente de la carga');
-    if (_enTaller && _falla.text.trim().isEmpty) return avisar(context, 'Describe la falla para abrir la OT');
+    if (_enTaller && _falla.text.trim().isEmpty) return avisar(context, 'Describe las fallas con las que entró');
     setState(() => _enviando = true);
     try {
       final r = await DatosTaller.entradaTaller({
@@ -102,6 +103,7 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
         'posicion': _posicion.text.trim(),
         'observaciones': _obs.text.trim(),
         'en_taller': _enTaller,
+        if (_fecha != null) 'fecha': _fecha!.toUtc().toIso8601String(),
         if (_enTaller) ...{
           'falla': _falla.text.trim(),
           'prioridad': _prioridad,
@@ -117,6 +119,33 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
       setState(() => _enviando = false);
       await intentar(context, () => Future.error(e));
     }
+  }
+
+  Future<void> _elegirFecha() async {
+    final ahora = DateTime.now();
+    final actual = _fecha ?? ahora;
+    final dia = await showDatePicker(
+      context: context,
+      initialDate: actual,
+      firstDate: ahora.subtract(const Duration(days: 365)),
+      lastDate: ahora,
+      helpText: '¿Qué día entró?',
+    );
+    if (dia == null || !mounted) return;
+    final hora = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(actual),
+      helpText: '¿A qué hora entró?',
+    );
+    if (!mounted) return;
+    var f = DateTime(dia.year, dia.month, dia.day, hora?.hour ?? 8, hora?.minute ?? 0);
+    if (f.isAfter(ahora)) f = ahora;
+    setState(() => _fecha = ahora.difference(f).inMinutes < 5 ? null : f);
+  }
+
+  static String _textoFecha(DateTime d) {
+    const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    return '${d.day} ${meses[d.month - 1]} ${d.year}, ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
   @override
@@ -135,7 +164,7 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               children: [
-                Text('Unidades de STX que están fuera o que nunca han pasado por caseta.',
+                Text('Unidades del grupo que están fuera o que nunca han pasado por caseta.',
                     style: tema.textTheme.bodySmall),
                 const SizedBox(height: 12),
                 if (unidades.isEmpty)
@@ -164,6 +193,24 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
                     onChanged: (v) => setState(() => _elegir(unidades.firstWhere((x) => x['id'] == v))),
                   ),
                 if (u != null) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: ListTile(
+                      leading: const Icon(Icons.event),
+                      title: Text(_fecha == null ? 'Entró ahora' : 'Entró el ${_textoFecha(_fecha!)}'),
+                      subtitle: Text(_fecha == null
+                          ? 'Si entró antes, cambia la fecha: los días en patio cuentan desde ahí'
+                          : 'Hace ${DateTime.now().difference(_fecha!).inDays} días · los días en patio cuentan desde ahí'),
+                      trailing: _fecha == null
+                          ? const Icon(Icons.edit_calendar)
+                          : IconButton(
+                              tooltip: 'Ahora',
+                              icon: const Icon(Icons.close),
+                              onPressed: () => setState(() => _fecha = null)),
+                      onTap: _elegirFecha,
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   if (!caja) ...[
                     TextField(
@@ -229,8 +276,8 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
                     color: _enTaller ? Colors.orange.withValues(alpha: 0.08) : null,
                     child: Column(children: [
                       SwitchListTile(
-                        secondary: const Icon(Icons.build_outlined),
-                        title: const Text('Entra directo a taller'),
+                        secondary: const Icon(Icons.report_problem_outlined),
+                        title: const Text('Entró con fallas'),
                         subtitle: const Text('Se abre su OT y queda "En taller" en el inventario'),
                         value: _enTaller,
                         onChanged: (v) => setState(() => _enTaller = v),
@@ -244,7 +291,7 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
                               minLines: 2,
                               maxLines: 4,
                               textCapitalization: TextCapitalization.sentences,
-                              decoration: const InputDecoration(labelText: 'Falla o trabajo *'),
+                              decoration: const InputDecoration(labelText: '¿Con qué fallas entró? *'),
                             ),
                             const SizedBox(height: 12),
                             DropdownButtonFormField<String>(

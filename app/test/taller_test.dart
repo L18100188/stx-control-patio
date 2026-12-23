@@ -66,7 +66,12 @@ void main() {
       await tester.pumpWidget(_app(ancho, escala, const UnidadFormScreen()));
       await tester.pump();
       expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(find.text('Capacidad del tanque (litros)'), 200,
+          scrollable: find.byType(Scrollable).first);
       expect(find.text('Capacidad del tanque (litros)'), findsOneWidget);
+      expect(find.text('B1 / Transfer'), findsOneWidget);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Caja'));
       await tester.pump();
       expect(find.text('Capacidad del tanque (litros)'), findsNothing);

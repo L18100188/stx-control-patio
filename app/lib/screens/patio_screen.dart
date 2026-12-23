@@ -436,7 +436,7 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
   late final Future<Map<String, dynamic>> _taller = _repo.tallerDeUnidad(widget.u.id).catchError((_) => <String, dynamic>{});
   bool _enviando = false;
 
-  /// Unidades de STX: se pide la OT y taller decide si la acepta.
+  /// Cualquier unidad: se pide la OT y taller decide si la acepta.
   Future<void> _solicitarOt(Map<String, dynamic> t) async {
     final p = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -461,19 +461,16 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
   }
 
   Widget _botonTaller(UnidadDentro u, Map<String, dynamic> t) {
-    final propia = t['propia'] == true;
     final ot = t['ot'] as String?;
-    if (!propia || (u.ubicacion == 'taller' && ot == null)) {
+    // Quedó en taller a mano (antes de las OT): se puede regresar
+    if (u.ubicacion == 'taller' && ot == null) {
       return OutlinedButton.icon(
         onPressed: _enviando
             ? null
-            : () => u.ubicacion == 'taller'
-                ? _cambio({'tipo': 'cambio_ubicacion', 'ubicacion_destino': 'patio'},
-                    '¿Regresar ${u.numero} al patio?', 'Regresó al patio')
-                : _cambio({'tipo': 'cambio_ubicacion', 'ubicacion_destino': 'taller'},
-                    '¿Enviar ${u.numero} a taller?', 'Enviada a taller'),
-        icon: Icon(u.ubicacion == 'taller' ? Icons.u_turn_left : Icons.build_outlined),
-        label: Text(u.ubicacion == 'taller' ? 'Regresar al patio' : 'Enviar a taller'),
+            : () => _cambio({'tipo': 'cambio_ubicacion', 'ubicacion_destino': 'patio'},
+                '¿Regresar ${u.numero} al patio?', 'Regresó al patio'),
+        icon: const Icon(Icons.u_turn_left),
+        label: const Text('Regresar al patio'),
       );
     }
     final estado = t['ot_estado'] as String?;

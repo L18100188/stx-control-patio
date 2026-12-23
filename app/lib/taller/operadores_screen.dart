@@ -22,16 +22,16 @@ class _OperadoresScreenState extends State<OperadoresScreen> {
 
   Future<void> _formulario([Fila? o]) async {
     Fila? datos;
-    if (o != null) {
-      try {
-        datos = await DatosTaller.operadorCompleto(o['id'] as String);
-      } catch (e) {
-        if (mounted) await intentar(context, () => Future.error(e));
-        return;
-      }
+    List<Fila> lineas;
+    try {
+      if (o != null) datos = await DatosTaller.operadorCompleto(o['id'] as String);
+      lineas = await DatosTaller.lineasGrupo();
+    } catch (e) {
+      if (mounted) await intentar(context, () => Future.error(e));
+      return;
     }
     if (!mounted) return;
-    final ok = await showDialog<bool>(context: context, builder: (_) => _DialogoOperador(datos: datos));
+    final ok = await showDialog<bool>(context: context, builder: (_) => _DialogoOperador(datos: datos, lineas: lineas));
     if (ok == true) _recargar();
   }
 
@@ -106,7 +106,7 @@ class _OperadoresScreenState extends State<OperadoresScreen> {
               .where((o) =>
                   (_verBajas || o['activo'] == true) &&
                   (q.isEmpty ||
-                      [o['nombre'], o['numero_empleado'], o['telefono']]
+                      [o['nombre'], o['numero_empleado'], o['telefono'], o['empresa'], tiposOperador[o['tipo_operador']]]
                           .any((x) => (x ?? '').toString().toUpperCase().contains(q))))
               .toList();
           final bajas = todos.where((o) => o['activo'] != true).length;
@@ -115,7 +115,7 @@ class _OperadoresScreenState extends State<OperadoresScreen> {
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
               children: [
                 TextField(
-                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar por nombre o número'),
+                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar por nombre, número o línea'),
                   onChanged: (v) => setState(() => _buscar = v),
                 ),
                 if (bajas > 0)
@@ -150,17 +150,12 @@ class _OperadoresScreenState extends State<OperadoresScreen> {
                             Etiqueta('Unidad ${o['unidad_asignada']}', const Color(0xFF1565C0), icono: Icons.local_shipping)
                           else if (o['activo'] == true)
                             const Etiqueta('Sin unidad', Colors.grey, icono: Icons.link_off),
-                          Text('No. ${o['numero_empleado'] ?? '—'}'),
+                          Etiqueta(tiposOperador[o['tipo_operador']] ?? 'Nacional', const Color(0xFF5E35B1)),
+                          if (o['empresa'] != null) Text('${o['empresa']}'),
+                          if (o['numero_empleado'] != null) Text('· No. ${o['numero_empleado']}'),
                           if (o['telefono'] != null) Text('· ${o['telefono']}'),
                           if (o['activo'] != true) Etiqueta('BAJA: ${o['baja_motivo'] ?? ''}', Colors.grey),
-                          if (o['activo'] == true && o['estado_licencia'] != 'vigente')
-                            Etiqueta(
-                              o['estado_licencia'] == 'sin_fecha'
-                                  ? 'Licencia sin fecha'
-                                  : 'Licencia ${o['estado_licencia'] == 'vencida' ? 'vencida' : 'por vencer'}',
-                              colorEstadoDocumento(o['estado_licencia'] as String?),
-                              icono: Icons.badge_outlined,
-                            ),
+                          if (o['activo'] == true) ..._etiquetasDocumentos(o),
                           if (o['ultima_unidad'] != null && o['unidad_asignada'] == null)
                             Text('· Última unidad ${o['ultima_unidad']} (${fechaCorta(o['ultimo_movimiento_fecha'] as String?)})'),
                         ]),
@@ -177,9 +172,25 @@ class _OperadoresScreenState extends State<OperadoresScreen> {
   }
 }
 
+/// Vencidos, por vencer y sin fecha (licencia, examen médico y, en B1/transfer, visa, FAST y gafete).
+List<Widget> _etiquetasDocumentos(Fila o) {
+  final docs = [for (final d in (o['documentos'] as List? ?? const [])) Map<String, dynamic>.from(d as Map)];
+  List<String> de(String estado) => [for (final d in docs) if (d['estado'] == estado) '${d['documento']}'];
+  final vencidos = de('vencido'), porVencer = de('por_vencer'), sinFecha = de('sin_fecha');
+  return [
+    if (vencidos.isNotEmpty)
+      Etiqueta('Vencido: ${vencidos.join(', ')}', colorEstadoDocumento('vencido'), icono: Icons.error_outline),
+    if (porVencer.isNotEmpty)
+      Etiqueta('Por vencer: ${porVencer.join(', ')}', colorEstadoDocumento('por_vencer'), icono: Icons.schedule),
+    if (sinFecha.isNotEmpty)
+      Etiqueta('Sin fecha: ${sinFecha.join(', ')}', colorEstadoDocumento('sin_fecha'), icono: Icons.badge_outlined),
+  ];
+}
+
 class _DialogoOperador extends StatefulWidget {
   final Fila? datos;
-  const _DialogoOperador({this.datos});
+  final List<Fila> lineas;
+  const _DialogoOperador({this.datos, required this.lineas});
 
   @override
   State<_DialogoOperador> createState() => _DialogoOperadorState();
@@ -187,16 +198,23 @@ class _DialogoOperador extends StatefulWidget {
 
 class _DialogoOperadorState extends State<_DialogoOperador> {
   final _form = GlobalKey<FormState>();
-  late final _nombre = TextEditingController(text: widget.datos?['nombre'] as String?);
-  late final _numero = TextEditingController(text: widget.datos?['numero_empleado'] as String?);
-  late final _telefono = TextEditingController(text: widget.datos?['telefono'] as String?);
-  late final _licencia = TextEditingController(text: widget.datos?['licencia'] as String?);
-  late String? _vence = widget.datos?['licencia_vence'] as String?;
+  final _c = <String, TextEditingController>{};
+  late String _tipo = widget.datos?['tipo_operador'] as String? ?? 'nacional';
+  late String? _linea = widget.datos?['empresa_id'] as String?;
+  late final _fechas = <String, String?>{
+    for (final k in ['licencia_vence', 'examen_medico_vence', 'visa_vence', 'fast_vence', 'gafete_anam_vence'])
+      k: widget.datos?[k] as String?,
+  };
   bool _enviando = false;
+
+  bool get _cruza => _tipo == 'b1' || _tipo == 'transfer';
+
+  TextEditingController _campo(String k) =>
+      _c.putIfAbsent(k, () => TextEditingController(text: widget.datos?[k] as String?));
 
   @override
   void dispose() {
-    for (final c in [_nombre, _numero, _telefono, _licencia]) {
+    for (final c in _c.values) {
       c.dispose();
     }
     super.dispose();
@@ -209,11 +227,11 @@ class _DialogoOperadorState extends State<_DialogoOperador> {
       context,
       () => DatosTaller.guardarOperador({
         if (widget.datos != null) 'id': widget.datos!['id'],
-        'nombre': _nombre.text,
-        'numero_empleado': _numero.text,
-        'telefono': _telefono.text,
-        'licencia': _licencia.text,
-        'licencia_vence': _vence,
+        'tipo_operador': _tipo,
+        'empresa_id': _linea,
+        for (final k in ['nombre', 'numero_empleado', 'telefono', 'rfc', 'direccion', 'licencia', 'visa', 'fast', 'gafete_anam'])
+          k: _campo(k).text,
+        ..._fechas,
       }),
       exito: 'Operador guardado',
     );
@@ -225,45 +243,104 @@ class _DialogoOperadorState extends State<_DialogoOperador> {
     }
   }
 
+  Widget _texto(String k, String etiqueta,
+          {bool mayusculas = false, TextInputType? teclado, String? Function(String?)? validar, String? ayuda}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextFormField(
+          controller: _campo(k),
+          keyboardType: teclado,
+          textCapitalization: mayusculas ? TextCapitalization.characters : TextCapitalization.words,
+          decoration: InputDecoration(labelText: etiqueta, helperText: ayuda),
+          validator: validar,
+        ),
+      );
+
+  /// Número del documento y su vigencia, en una tarjeta.
+  Widget _documento(String titulo, IconData icono, {String? numero, required String vence}) => Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Icon(icono, size: 20, color: colorEstadoDocumento(_estado(_fechas[vence]))),
+              const SizedBox(width: 8),
+              Expanded(child: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w600))),
+            ]),
+            const SizedBox(height: 8),
+            if (numero != null) _texto(numero, 'Número', mayusculas: true),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: CampoFecha(etiqueta: 'Vigencia', valor: _fechas[vence], alCambiar: (v) => setState(() => _fechas[vence] = v)),
+            ),
+          ]),
+        ),
+      );
+
+  static String _estado(String? vence) {
+    final d = vence == null ? null : DateTime.tryParse(vence);
+    if (d == null) return 'sin_fecha';
+    final hoy = DateTime.now();
+    if (d.isBefore(DateTime(hoy.year, hoy.month, hoy.day))) return 'vencido';
+    if (d.difference(hoy).inDays <= 30) return 'por_vencer';
+    return 'vigente';
+  }
+
   @override
   Widget build(BuildContext context) {
     String? obligatorio(String? v) => (v ?? '').trim().isEmpty ? 'Obligatorio' : null;
+    final tema = Theme.of(context);
     return AlertDialog(
       title: Text(widget.datos == null ? 'Nuevo operador' : 'Editar operador'),
       content: SizedBox(
-        width: 420,
+        width: 480,
         child: Form(
           key: _form,
           child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextFormField(
-                controller: _nombre,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Nombre completo *'),
-                validator: obligatorio,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SegmentedButton<String>(
+                  segments: [for (final e in tiposOperador.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+                  selected: {_tipo},
+                  onSelectionChanged: (v) => setState(() => _tipo = v.first),
+                ),
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _numero,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                    labelText: 'Número de empleado *', helperText: 'Con esto entrará a la app de operadores'),
-                validator: obligatorio,
+              const SizedBox(height: 16),
+              _texto('nombre', 'Nombre completo *', validar: obligatorio),
+              _texto('numero_empleado', _tipo == 'permisionario' ? 'Número de empleado' : 'Número de empleado *',
+                  mayusculas: true,
+                  ayuda: 'Con esto entrará a la app de operadores',
+                  validar: _tipo == 'permisionario' ? null : obligatorio),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: DropdownButtonFormField<String?>(
+                  initialValue: widget.lineas.any((l) => l['id'] == _linea) ? _linea : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Línea'),
+                  items: [
+                    const DropdownMenuItem<String?>(value: null, child: Text('La de STX (por omisión)')),
+                    for (final l in widget.lineas) DropdownMenuItem<String?>(value: l['id'] as String, child: Text('${l['nombre']}')),
+                  ],
+                  onChanged: (v) => setState(() => _linea = v),
+                ),
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _telefono,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Teléfono'),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _licencia,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(labelText: 'Número de licencia federal'),
-              ),
-              const SizedBox(height: 12),
-              CampoFecha(etiqueta: 'Vigencia de la licencia', valor: _vence, alCambiar: (v) => setState(() => _vence = v)),
+              _texto('telefono', 'Teléfono', teclado: TextInputType.phone),
+              _texto('rfc', 'RFC', mayusculas: true, validar: (v) {
+                final t = (v ?? '').replaceAll(' ', '').toUpperCase();
+                return t.isEmpty || RegExp(r'^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$').hasMatch(t) ? null : 'RFC no válido';
+              }),
+              _texto('direccion', 'Dirección'),
+              const SizedBox(height: 4),
+              Text('Documentos', style: tema.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              _documento('Licencia federal', Icons.badge_outlined, numero: 'licencia', vence: 'licencia_vence'),
+              _documento('Examen médico', Icons.medical_services_outlined, vence: 'examen_medico_vence'),
+              if (_cruza) ...[
+                _documento('Visa', Icons.flight_outlined, numero: 'visa', vence: 'visa_vence'),
+                _documento('FAST', Icons.credit_card, numero: 'fast', vence: 'fast_vence'),
+                _documento('Gafete ANAM', Icons.contact_mail_outlined, numero: 'gafete_anam', vence: 'gafete_anam_vence'),
+              ],
             ]),
           ),
         ),

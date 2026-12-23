@@ -152,6 +152,7 @@ class _TarjetaUnidad extends StatelessWidget {
     final activa = u['activa'] == true;
     final vencidos = (u['documentos_vencidos'] as num?)?.toInt() ?? 0;
     final porVencer = (u['documentos_por_vencer'] as num?)?.toInt() ?? 0;
+    final faltan = (u['documentos_faltantes'] as List?)?.length ?? 0;
     final desc = [u['marca'], u['modelo'], u['anio']].where((x) => x != null && '$x'.isNotEmpty).join(' ');
     return Card(
       child: ListTile(
@@ -166,6 +167,8 @@ class _TarjetaUnidad extends StatelessWidget {
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Wrap(spacing: 6, runSpacing: 4, children: [
+            if (u['linea'] != null) Text('${u['linea']}'),
+            if (u['servicio'] == 'b1_transfer') const Etiqueta('B1/Transfer', Color(0xFF5E35B1)),
             if (desc.isNotEmpty) Text(desc),
             if (u['placas'] != null) Text('· ${u['placas']}'),
             if (!activa) const Etiqueta('BAJA', Colors.grey),
@@ -179,6 +182,8 @@ class _TarjetaUnidad extends StatelessWidget {
                   icono: Icons.error_outline),
             if (porVencer > 0)
               Etiqueta('$porVencer por vencer', colorEstadoDocumento('por_vencer'), icono: Icons.schedule),
+            if (activa && faltan > 0)
+              Etiqueta('Faltan $faltan doc.', colorEstadoDocumento('sin_fecha'), icono: Icons.note_add_outlined),
           ]),
         ),
         trailing: const Icon(Icons.chevron_right),
@@ -229,10 +234,10 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
     }
   }
 
-  Future<void> _documento({Fila? doc}) async {
+  Future<void> _documento({Fila? doc, String? tipo}) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => _DialogoDocumento(unidadId: widget.id, doc: doc),
+      builder: (_) => _DialogoDocumento(unidadId: widget.id, doc: doc, tipo: tipo),
     );
     if (ok == true) _recargar();
   }
@@ -357,6 +362,8 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Datos', style: t.titleMedium),
                 const SizedBox(height: 8),
+                dato('Línea', u['linea']),
+                dato('Servicio', serviciosUnidad[u['servicio']] ?? 'Nacional'),
                 dato('Placas', u['placas']),
                 dato('VIN / serie', u['vin']),
                 dato('Marca', u['marca']),
@@ -381,7 +388,16 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
                   if (widget.puedeEditar)
                     TextButton.icon(onPressed: () => _documento(), icon: const Icon(Icons.add), label: const Text('Agregar')),
                 ]),
-                if (docs.isEmpty)
+                for (final t in (u['documentos_faltantes'] as List? ?? const []))
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    onTap: widget.puedeEditar ? () => _documento(tipo: '$t') : null,
+                    leading: Icon(Icons.note_add_outlined, color: colorEstadoDocumento('vencido')),
+                    title: Text(tiposDocumento[t] ?? '$t'),
+                    subtitle: Text(u['servicio'] == 'b1_transfer' ? 'Falta (obligatorio en B1/Transfer)' : 'Falta (obligatorio)'),
+                    trailing: widget.puedeEditar ? const Icon(Icons.add) : null,
+                  ),
+                if (docs.isEmpty && (u['documentos_faltantes'] as List? ?? const []).isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
                     child: Text('Sin documentos registrados.'),
@@ -395,7 +411,9 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
                         ? (d['descripcion'] as String? ?? 'Otro')
                         : tiposDocumento[d['tipo']] ?? '${d['tipo']}'),
                     subtitle: Text([
-                      if (d['folio'] != null) 'Folio ${d['folio']}',
+                      if (esSeguro(d['tipo'] as String?) && d['descripcion'] != null) '${d['descripcion']}',
+                      if (d['folio'] != null)
+                        '${esSeguro(d['tipo'] as String?) ? 'Póliza' : esTag(d['tipo'] as String?) ? 'TAG' : 'Folio'} ${d['folio']}',
                       'Vence: ${fechaCorta(d['vence'] as String?)}',
                     ].join(' · ')),
                     trailing: Etiqueta(
@@ -415,14 +433,15 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
 class _DialogoDocumento extends StatefulWidget {
   final String unidadId;
   final Fila? doc;
-  const _DialogoDocumento({required this.unidadId, this.doc});
+  final String? tipo;
+  const _DialogoDocumento({required this.unidadId, this.doc, this.tipo});
 
   @override
   State<_DialogoDocumento> createState() => _DialogoDocumentoState();
 }
 
 class _DialogoDocumentoState extends State<_DialogoDocumento> {
-  late String _tipo = widget.doc?['tipo'] as String? ?? 'tarjeta_circulacion';
+  late String _tipo = widget.doc?['tipo'] as String? ?? widget.tipo ?? 'poliza_seguro';
   late final _descripcion = TextEditingController(text: widget.doc?['descripcion'] as String?);
   late final _folio = TextEditingController(text: widget.doc?['folio'] as String?);
   late final _notas = TextEditingController(text: widget.doc?['notas'] as String?);
@@ -440,6 +459,10 @@ class _DialogoDocumentoState extends State<_DialogoDocumento> {
   Future<void> _guardar() async {
     if (_tipo == 'otro' && _descripcion.text.trim().isEmpty) {
       avisar(context, 'Escribe qué documento es');
+      return;
+    }
+    if (esSeguro(_tipo) && (_folio.text.trim().isEmpty || _descripcion.text.trim().isEmpty || _vence == null)) {
+      avisar(context, 'La aseguranza lleva póliza, aseguradora y vigencia');
       return;
     }
     setState(() => _enviando = true);
@@ -499,16 +522,24 @@ class _DialogoDocumentoState extends State<_DialogoDocumento> {
               ],
               onChanged: (v) => setState(() => _tipo = v!),
             ),
-            if (_tipo == 'otro') ...[
+            if (_tipo == 'otro' || esSeguro(_tipo)) ...[
               const SizedBox(height: 12),
-              TextField(controller: _descripcion, decoration: const InputDecoration(labelText: '¿Qué documento es? *')),
+              TextField(
+                  controller: _descripcion,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(labelText: esSeguro(_tipo) ? 'Aseguradora (empresa) *' : '¿Qué documento es? *')),
             ],
             const SizedBox(height: 12),
-            TextField(controller: _folio, decoration: const InputDecoration(labelText: 'Folio o número')),
+            TextField(
+                controller: _folio,
+                textCapitalization: TextCapitalization.characters,
+                decoration: InputDecoration(
+                    labelText: esSeguro(_tipo) ? 'Número de póliza *' : esTag(_tipo) ? 'Número de TAG' : 'Folio o número')),
             const SizedBox(height: 12),
-            CampoFecha(etiqueta: 'Vence', valor: _vence, alCambiar: (v) => setState(() => _vence = v)),
+            CampoFecha(
+                etiqueta: esSeguro(_tipo) ? 'Vigencia *' : 'Vence', valor: _vence, alCambiar: (v) => setState(() => _vence = v)),
             const SizedBox(height: 12),
-            TextField(controller: _notas, decoration: const InputDecoration(labelText: 'Notas (aseguradora, etc.)')),
+            TextField(controller: _notas, decoration: const InputDecoration(labelText: 'Notas')),
           ]),
         ),
       ),
@@ -536,6 +567,9 @@ class _UnidadFormScreenState extends State<UnidadFormScreen> {
   final _form = GlobalKey<FormState>();
   late String _tipo = widget.datos?['tipo'] as String? ?? 'tractocamion';
   late String? _fechaCompra = widget.datos?['fecha_compra'] as String?;
+  late String _servicio = widget.datos?['servicio'] as String? ?? 'nacional';
+  late String? _linea = widget.datos?['empresa_id'] as String?;
+  late final Future<List<Fila>> _lineas = DatosTaller.lineasGrupo().catchError((_) => <Fila>[]);
   final _c = <String, TextEditingController>{};
   bool _enviando = false;
 
@@ -566,6 +600,8 @@ class _UnidadFormScreenState extends State<UnidadFormScreen> {
       'capacidad_tanque_l': _numero('capacidad_tanque_l'),
       'km_actual': _numero('km_actual'),
       'fecha_compra': _fechaCompra,
+      'servicio': _servicio,
+      'empresa_id': _linea,
     };
     String? id;
     final ok = await intentar(context, () async => id = await DatosTaller.guardarUnidad(p), exito: 'Unidad guardada');
@@ -628,6 +664,42 @@ class _UnidadFormScreenState extends State<UnidadFormScreen> {
                   child: Text('Si la unidad ya pasó por caseta con ese número, se usa el mismo registro.',
                       style: Theme.of(context).textTheme.bodySmall),
                 ),
+              FutureBuilder<List<Fila>>(
+                future: _lineas,
+                builder: (context, snap) {
+                  final lineas = snap.data ?? const <Fila>[];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: DropdownButtonFormField<String?>(
+                      key: ValueKey(lineas.length),
+                      initialValue: lineas.any((l) => l['id'] == _linea) ? _linea : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Línea'),
+                      items: [
+                        const DropdownMenuItem<String?>(value: null, child: Text('La de STX (por omisión)')),
+                        for (final l in lineas)
+                          DropdownMenuItem<String?>(value: l['id'] as String, child: Text('${l['nombre']}')),
+                      ],
+                      onChanged: (v) => setState(() => _linea = v),
+                    ),
+                  );
+                },
+              ),
+              const Text('Servicio'),
+              const SizedBox(height: 6),
+              SegmentedButton<String>(
+                segments: [for (final e in serviciosUnidad.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+                selected: {_servicio},
+                onSelectionChanged: (v) => setState(() => _servicio = v.first),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 4, 12),
+                child: Text(
+                    _servicio == 'b1_transfer'
+                        ? 'Pide aseguranza MX y USA, TAG Puente Colombia, Laredo Expo, Laredo Impo y ANAM.'
+                        : 'Pide aseguranza MX (póliza, aseguradora y vigencia).',
+                    style: Theme.of(context).textTheme.bodySmall),
+              ),
               campo('placas', 'Placas', mayusculas: true),
               campo('vin', 'VIN / número de serie', mayusculas: true),
               campo('marca', 'Marca'),

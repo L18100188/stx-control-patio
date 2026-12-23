@@ -260,7 +260,9 @@ class _AnalisisTallerScreenState extends State<AnalisisTallerScreen> {
           ),
           _Kpi(
             'Diésel por km',
-            km > 0 ? _pesos(costoDiesel / km) : '—',
+            k['costo_km_diesel'] != null
+                ? _pesos(k['costo_km_diesel'] as num)
+                : (k.containsKey('costo_km_diesel') || km <= 0 || costoDiesel <= 0 ? '—' : _pesos(costoDiesel / km)),
             '${miles(km.round())} km recorridos',
             Icons.local_gas_station_outlined,
           ),
@@ -1287,6 +1289,24 @@ class _Hallazgos extends StatelessWidget {
         Icons.event_repeat,
         _azul,
         'No hubo OT preventivas en el periodo. Programar preventivos reduce fallas en ruta.',
+      ));
+    }
+    final dudosas = (k['cargas_dudosas'] as num?) ?? 0;
+    if (dudosas > 0) {
+      h.add((
+        Icons.rule,
+        _ambar,
+        '$dudosas ${dudosas == 1 ? 'relleno tiene' : 'rellenos tienen'} un rendimiento imposible (km o galones mal capturados) '
+            'y no se cuentan en los promedios. Revísalos en Diésel › Cargas.',
+      ));
+    }
+    final sinPrecio = (k['cargas_sin_precio'] as num?) ?? 0;
+    if (sinPrecio > 0) {
+      h.add((
+        Icons.money_off,
+        _ambar,
+        '$sinPrecio ${sinPrecio == 1 ? 'relleno no tiene' : 'rellenos no tienen'} precio (no había pipa registrada): '
+            'el costo del diésel sale incompleto.',
       ));
     }
     if (h.isEmpty) {
