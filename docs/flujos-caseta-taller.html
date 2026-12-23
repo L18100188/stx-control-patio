@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caseta y taller: diagramas de flujo</title>
+<meta name="claude:search" content="Diagramas de flujo por carriles que muestran cómo se conectan la caseta de vigilancia y el taller en un patio de transporte: entrada con fallas, salida bloqueada, ciclo de la orden de trabajo y retención por rendimiento de diésel bajo. Cada diagrama separa quién hace cada paso y termina con una tabla de avisos.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#e9edf1);--muted:light-dark(#4f5b67,#9aa6b2);
+--line:light-dark(#d5dbe1,#2c3540);--node:light-dark(#ffffff,#18202a);--lane:light-dark(#f5f7f9,#141b23);
+--yellow:#ffd84a;--red:light-dark(#c62828,#ff6b6b);--redbg:light-dark(#fdecec,#3a1a1c);
+--caseta:light-dark(#1f5fbf,#6ea4ff);--sistema:light-dark(#56616e,#a3adb8);--taller:light-dark(#c2561a,#ff9a5c);
+--dir:light-dark(#6b3fa0,#b892ff);--rh:light-dark(#8a5a00,#e0b45a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:28px 16px 64px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 12px;font-weight:800}
+h2{font-size:clamp(22px,3vw,28px);line-height:1.15;margin:0 0 6px;font-weight:800}
+p{max-width:70ch;margin:0 0 12px}
+.lead{font-size:17px;color:var(--muted)}
+.scroll{overflow-x:auto}
+nav.scroll{display:flex;gap:8px;padding:12px 0;margin:8px 0 4px;border-block:1px solid var(--line)}
+nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:600;font-size:14px;padding:10px 14px;border-radius:999px;background:var(--lane)}
+nav a:hover,nav a:focus-visible{outline:2px solid var(--caseta)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;background:var(--bg);z-index:2}}
+html{scroll-padding-top:72px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--muted);margin:14px 0 0}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{display:inline-block;width:22px;height:14px;border:1.5px solid var(--ink);background:var(--node)}
+.legend .pill{border-radius:999px;background:var(--ink)}
+.legend .dia{width:14px;height:14px;transform:rotate(45deg);margin:0 4px}
+.legend .blk{border-color:var(--red);background:var(--redbg)}
+.legend .note{border-style:dashed}
+section{padding:40px 0 8px;border-bottom:1px solid var(--line)}
+section>p{color:var(--muted)}
+figure{margin:18px 0 0}
+figure .scroll{border:1px solid var(--line);border-radius:10px}
+svg.flujo{display:block;width:100%;min-width:640px;height:auto}
+figcaption{font-size:14px;color:var(--muted);margin-top:8px;max-width:80ch}
+ul.reglas{margin:14px 0 0;padding-left:20px;max-width:80ch}
+ul.reglas li{margin:4px 0}
+mark{background:var(--yellow);color:#101418;padding:0 4px;border-radius:3px}
+/* SVG */
+.lane-bg{fill:var(--lane)}
+.lane-bg.alt{fill:var(--bg)}
+.lane-h{font-weight:800;font-size:13px}
+.n rect,.n polygon{fill:var(--node);stroke:var(--ink);stroke-width:1.5}
+.n.start rect{fill:var(--ink);stroke:var(--ink)}
+.n.start text{fill:var(--bg);font-weight:700}
+.n.end rect{stroke-width:2.5}
+.n.block rect{fill:var(--redbg);stroke:var(--red);stroke-width:2.5}
+.n.block text{fill:var(--red);font-weight:800}
+.n.note rect{stroke-dasharray:5 4;stroke:var(--muted)}
+.n.note text{fill:var(--muted)}
+.n text{fill:var(--ink);font-size:12.5px;font-weight:600}
+.e{fill:none;stroke:var(--ink);stroke-width:1.4}
+.el{font-size:12px;font-weight:800;fill:var(--ink)}
+.el.si{fill:var(--red)}
+table{border-collapse:collapse;width:100%;margin-top:14px;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--muted);font-weight:700}
+td:first-child{font-weight:700}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted);font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main>
+<h1>Caseta y taller: cómo se conectan</h1>
+<p class="lead">Cuatro procesos donde lo que pasa en caseta mueve a taller, y al revés. Cada columna es quién hace el paso. Versión 2.7.0.</p>
+<div class="legend">
+  <span><i class="pill"></i>Inicio</span>
+  <span><i></i>Paso</span>
+  <span><i class="dia"></i>Decisión</span>
+  <span><i class="blk"></i>Bloqueo</span>
+  <span><i class="note"></i>Aviso automático</span>
+</div>
+<nav class="scroll" aria-label="Secciones">
+  <a href="#entrada">1. Entrada</a><a href="#salida">2. Salida</a><a href="#ot">3. Ciclo de la OT</a><a href="#diesel">4. Diésel bajo</a><a href="#avisos">Avisos</a>
+</nav>
+
+<section id="entrada">
+  <h2>1. Entrada: una falla anotada en caseta abre la OT</h2>
+  <p>Solo para unidades de STX. Las de otras líneas entran como siempre y no abren OT.</p>
+  <figure>
+    <div class="scroll"><svg class="flujo" data-flujo="entrada" role="img" aria-label="Si el guardia marca anomalías o daños al entrar una unidad de STX, el sistema abre una solicitud de OT o anota la falla en la OT que ya estaba abierta, y taller recibe el aviso."></svg></div>
+    <figcaption>Si el guardia marca anomalías o daños, taller se entera sin que nadie le llame.</figcaption>
+  </figure>
+  <ul class="reglas">
+    <li>Cuentan las anomalías de la inspección (tracto o caja) y los daños, llantas o accesorios del intercambio.</li>
+    <li>La entrada con anomalías sigue yendo a <b>Pendientes</b> para que el despachador la autorice, igual que antes.</li>
+    <li>Nunca se abren dos OT para la misma unidad: si ya hay una abierta, la falla nueva se anota en su historial.</li>
+  </ul>
+</section>
+
+<section id="salida">
+  <h2>2. Salida: caseta no saca unidades que taller retiene</h2>
+  <p>Al registrar la salida, el sistema revisa dos cosas antes de dejarla pasar.</p>
+  <figure>
+    <div class="scroll"><svg class="flujo" data-flujo="salida" role="img" aria-label="Al registrar la salida, el sistema bloquea la unidad si está retenida por diésel bajo o si tiene una OT abierta sin permiso de salir. Solo taller, la directora o el administrador la desbloquean."></svg></div>
+    <figcaption>El guardia ve la unidad con candado y el motivo. No puede elegirla hasta que taller la libere.</figcaption>
+  </figure>
+  <ul class="reglas">
+    <li>Desbloquean: jefe de taller, Alexis, la directora o el administrador. El guardia y el despachador no.</li>
+    <li>Con <mark>Dejar salir</mark> la unidad sale aunque la OT siga abierta, por ejemplo cuando espera una refacción y puede rodar.</li>
+    <li>Las unidades de otras líneas no se bloquean por OT.</li>
+  </ul>
+</section>
+
+<section id="ot">
+  <h2>3. Ciclo de la OT: taller decide cuándo la unidad vuelve a salir</h2>
+  <p>La OT puede venir de caseta (diagrama 1) o abrirla taller. Mientras esté abierta, la unidad no sale.</p>
+  <figure>
+    <div class="scroll"><svg class="flujo" data-flujo="ot" role="img" aria-label="La OT pasa por diagnóstico, autorización de la directora si pasa de 8,000 pesos o es taller externo, reparación, terminar y liberar. Al liberar, caseta recibe el aviso de que la unidad puede salir."></svg></div>
+    <figcaption>Caseta entra al ciclo dos veces: cuando taller permite la salida a media reparación y cuando libera la unidad.</figcaption>
+  </figure>
+  <ul class="reglas">
+    <li>Al terminar, el costo final viene lleno con lo facturado. Si llega una factura después, el costo final se ajusta solo.</li>
+    <li>Cancelar la OT también desbloquea la salida, y queda en el historial con su motivo.</li>
+  </ul>
+</section>
+
+<section id="diesel">
+  <h2>4. Diésel bajo: se acepta el relleno y la unidad queda retenida</h2>
+  <p>Taller captura solo km final y galones. Si el rendimiento sale menor a 2.8 km/L, la unidad no sale hasta que se libere.</p>
+  <figure>
+    <div class="scroll"><svg class="flujo" data-flujo="diesel" role="img" aria-label="Si el rendimiento es menor a 2.8, el sistema acepta el relleno, retiene la unidad y avisa. RH habla con el operador, taller libera con una nota, la carga queda revisada y caseta recibe el aviso de que puede salir."></svg></div>
+    <figcaption>El sistema no castiga al operador: solo retiene la unidad para que RH hable con él antes de que vuelva a salir.</figcaption>
+  </figure>
+  <ul class="reglas">
+    <li>Mientras la unidad esté retenida, la carga no se puede anular ni marcar como revisada a mano.</li>
+    <li>Al liberar, la carga queda revisada con la nota <i>"Unidad liberada: …"</i>.</li>
+  </ul>
+</section>
+
+<section id="avisos">
+  <h2>Quién recibe cada aviso</h2>
+  <p>Notificaciones en el teléfono. La retención por diésel también manda correo.</p>
+  <table class="stack">
+    <thead><tr><th>Aviso</th><th>Lo reciben</th><th>Cuándo</th></tr></thead>
+    <tbody>
+      <tr><td>Solicitud de OT desde caseta</td><td>Taller</td><td>Entra una unidad de STX con fallas y sin OT abierta</td></tr>
+      <tr><td>Caseta reportó fallas</td><td>Taller</td><td>Entra con fallas y ya tenía OT abierta</td></tr>
+      <tr><td>Unidad retenida (diésel)</td><td>Taller, directora, admin y caseta, más correo</td><td>Relleno con rendimiento menor a 2.8</td></tr>
+      <tr><td>Unidad liberada (diésel)</td><td>Caseta y taller</td><td>Taller libera la retención con su nota</td></tr>
+      <tr><td>Unidad puede salir</td><td>Caseta</td><td>Taller toca Dejar salir en una OT abierta</td></tr>
+      <tr><td>Unidad liberada (OT)</td><td>Caseta</td><td>Taller libera la OT y la unidad está dentro</td></tr>
+      <tr><td>OT con más de 30 días</td><td>Taller, directora y admin</td><td>Una sola vez por OT. Los días se cambian en Ajustes de taller</td></tr>
+      <tr><td>Gasto arriba de lo autorizado</td><td>Directora</td><td>Una factura tardía sube el costo final por encima de lo autorizado</td></tr>
+    </tbody>
+  </table>
+</section>
+</main>
+
+<script>
+{
+  const LANES = {
+    caseta: ['Guardia (caseta)', '--caseta'], sistema: ['Sistema', '--sistema'], taller: ['Taller', '--taller'],
+    dir: ['Directora / admin', '--dir'], rh: ['RH', '--rh'],
+  };
+  const FLUJOS = {
+    entrada: {
+      lanes: ['caseta', 'sistema', 'taller'],
+      nodes: [
+        ['a', 'caseta', 0, 'start', 'Llega una unidad\nde STX'],
+        ['b', 'caseta', 1, 'step', 'Inspección e\nintercambio de entrada'],
+        ['c', 'caseta', 2, 'dec', '¿Marcó anomalías\no daños?'],
+        ['d', 'caseta', 3, 'end', 'Entra normal,\nsin OT'],
+        ['e', 'sistema', 3, 'dec', '¿Ya tiene una\nOT abierta?'],
+        ['f', 'sistema', 4, 'step', 'Anota la falla en el\nhistorial de esa OT'],
+        ['g', 'taller', 4, 'step', 'Se abre una solicitud\nde OT (origen caseta)'],
+        ['h', 'taller', 5, 'step', 'Taller recibe el aviso\ny diagnostica'],
+        ['i', 'taller', 6, 'end', 'Sigue el ciclo\nde la OT (3)'],
+      ],
+      edges: [['a', 'b'], ['b', 'c'], ['c', 'd', 'No'], ['c', 'e', 'Sí', 'r'], ['e', 'f', 'Sí'], ['e', 'g', 'No', 'r'],
+        ['f', 'h'], ['g', 'h'], ['h', 'i']],
+    },
+    salida: {
+      lanes: ['caseta', 'sistema', 'taller'],
+      nodes: [
+        ['a', 'caseta', 0, 'start', 'El guardia registra\nla salida'],
+        ['b', 'sistema', 1, 'dec', '¿Retenida por\ndiésel bajo?'],
+        ['c', 'sistema', 2, 'dec', '¿OT abierta sin\npermiso de salir?'],
+        ['d', 'caseta', 3, 'end', 'Sale normal\n(inspección, sellos…)'],
+        ['e', 'taller', 2, 'block', 'BLOQUEADA:\nno puede salir'],
+        ['f', 'taller', 3, 'step', 'Taller libera la retención\no la OT, o marca\nDejar salir'],
+        ['g', 'caseta', 4, 'end', 'Recibe el aviso y\nregistra la salida'],
+      ],
+      edges: [['a', 'b'], ['b', 'c', 'No'], ['b', 'e', 'Sí', 'r'], ['c', 'e', 'Sí', 'r'], ['c', 'd', 'No', 'l'],
+        ['e', 'f'], ['f', 'g']],
+    },
+    ot: {
+      lanes: ['caseta', 'taller', 'dir'],
+      nodes: [
+        ['a', 'taller', 0, 'start', 'Solicitud de OT\n(caseta o taller)'],
+        ['b', 'taller', 1, 'step', 'Diagnóstico y\ncotizaciones'],
+        ['c', 'taller', 2, 'dec', '¿Más de $8,000 o\ntaller externo?'],
+        ['d', 'dir', 3, 'dec', '¿La directora\nla autoriza?'],
+        ['e', 'dir', 4, 'end', 'OT rechazada'],
+        ['f', 'taller', 3, 'step', 'OT autorizada'],
+        ['g', 'taller', 4, 'dec', '¿Espera refacción\ny puede rodar?'],
+        ['h', 'caseta', 5, 'step', 'Puede salir mientras\nse repara (aviso)'],
+        ['i', 'taller', 5, 'step', 'Reparación: tareas,\nfacturas y fotos'],
+        ['j', 'taller', 6, 'step', 'Terminar OT\n(costo final)'],
+        ['k', 'taller', 7, 'step', 'Liberar unidad\n(con nota)'],
+        ['l', 'caseta', 8, 'end', 'Aviso de liberada:\nya puede salir'],
+        ['m', 'dir', 6, 'note', 'Aviso si la OT pasa\nde 30 días abierta'],
+        ['n', 'dir', 7, 'note', 'Aviso si una factura\ntardía pasa lo autorizado'],
+      ],
+      edges: [['a', 'b'], ['b', 'c'], ['c', 'd', 'Sí', 'r'], ['c', 'f', 'No'], ['d', 'f', 'Sí', 'l'], ['d', 'e', 'No'],
+        ['f', 'g'], ['g', 'h', 'Sí', 'l'], ['g', 'i', 'No'], ['i', 'j'], ['j', 'k'], ['k', 'l']],
+    },
+    diesel: {
+      lanes: ['taller', 'sistema', 'caseta', 'rh'],
+      nodes: [
+        ['a', 'taller', 0, 'start', 'Relleno: km final\ny galones'],
+        ['b', 'sistema', 1, 'dec', '¿Rendimiento\nmenor a 2.8?'],
+        ['c', 'taller', 2, 'end', 'Relleno normal'],
+        ['d', 'sistema', 2, 'step', 'Acepta el relleno,\nretiene la unidad y\nmanda correo y avisos'],
+        ['e', 'caseta', 3, 'block', 'Unidad con candado:\nno puede salir'],
+        ['f', 'rh', 3, 'step', 'RH habla con\nel operador'],
+        ['g', 'taller', 4, 'step', 'Taller, directora o\nadmin libera con nota'],
+        ['h', 'sistema', 5, 'step', 'La carga queda\nrevisada con la nota'],
+        ['i', 'caseta', 6, 'end', 'Aviso de liberada:\nya puede salir'],
+      ],
+      edges: [['a', 'b'], ['b', 'c', 'No', 'l'], ['b', 'd', 'Sí'], ['d', 'e'], ['d', 'f'], ['f', 'g', 'RH avisa'],
+        ['g', 'h'], ['h', 'i']],
+    },
+  };
+
+  const LW = 220, TOP = 44, RH = 96, PAD = 8;
+  const NS = 'http://www.w3.org/2000/svg';
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+  function dibujar(svg, f) {
+    const filas = Math.max(...f.nodes.map(n => n[2])) + 1;
+    const W = f.lanes.length * LW, H = TOP + filas * RH + PAD;
+    const pos = {};
+    for (const [id, lane, row, kind, text] of f.nodes) {
+      const lines = text.split('\n');
+      const dec = kind === 'dec';
+      const w = dec ? 190 : 184, h = dec ? 78 : Math.max(54, lines.length * 15 + 18);
+      const cx = f.lanes.indexOf(lane) * LW + LW / 2, cy = TOP + row * RH + RH / 2;
+      pos[id] = {lane, row, kind, lines, w, h, cx, cy, top: cy - h / 2, bot: cy + h / 2};
+    }
+    let out = `<defs><marker id="fl-${svg.dataset.flujo}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`;
+    f.lanes.forEach((l, i) => {
+      const [name, color] = LANES[l];
+      out += `<rect class="lane-bg${i % 2 ? ' alt' : ''}" x="${i * LW}" y="0" width="${LW}" height="${H}"/>`;
+      out += `<rect x="${i * LW}" y="0" width="${LW}" height="6" style="fill:var(${color})"/>`;
+      out += `<text class="lane-h" x="${i * LW + LW / 2}" y="28" text-anchor="middle" style="fill:var(${color})">${esc(name)}</text>`;
+    });
+    for (const [a, b, label, exit = 'b'] of f.edges) {
+      const p = pos[a], q = pos[b];
+      let pts, lx, ly, anchor = 'start';
+      if (exit === 'b') {
+        if (p.cx === q.cx) pts = [[p.cx, p.bot], [q.cx, q.top]];
+        else { const my = q.top - 16; pts = [[p.cx, p.bot], [p.cx, my], [q.cx, my], [q.cx, q.top]]; }
+        lx = p.cx + 7; ly = p.bot + 15;
+      } else {
+        const s = exit === 'r' ? 1 : -1, sx = p.cx + s * p.w / 2;
+        pts = q.row === p.row ? [[sx, p.cy], [q.cx - s * q.w / 2, q.cy]] : [[sx, p.cy], [q.cx, p.cy], [q.cx, q.top]];
+        lx = sx + s * 8; ly = p.cy - 7; anchor = s > 0 ? 'start' : 'end';
+      }
+      out += `<polyline class="e" points="${pts.map(x => x.join(',')).join(' ')}" marker-end="url(#fl-${svg.dataset.flujo})"/>`;
+      if (label) out += `<text class="el${label === 'Sí' ? ' si' : ''}" x="${lx}" y="${ly}" text-anchor="${anchor}">${esc(label)}</text>`;
+    }
+    for (const [id] of f.nodes) {
+      const n = pos[id];
+      out += `<g class="n ${n.kind}">`;
+      if (n.kind === 'dec') {
+        out += `<polygon points="${n.cx},${n.top} ${n.cx + n.w / 2},${n.cy} ${n.cx},${n.bot} ${n.cx - n.w / 2},${n.cy}"/>`;
+      } else {
+        const r = n.kind === 'start' || n.kind === 'end' ? n.h / 2 : 6;
+        out += `<rect x="${n.cx - n.w / 2}" y="${n.top}" width="${n.w}" height="${n.h}" rx="${r}"/>`;
+      }
+      const y0 = n.cy - (n.lines.length - 1) * 7.5 + 4;
+      n.lines.forEach((t, i) => { out += `<text x="${n.cx}" y="${y0 + i * 15}" text-anchor="middle">${esc(t)}</text>`; });
+      out += '</g>';
+    }
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.style.color = 'var(--ink)';
+    svg.innerHTML = out;
+  }
+
+  for (const svg of document.querySelectorAll('svg[data-flujo]')) dibujar(svg, FLUJOS[svg.dataset.flujo]);
+}
+</script>
+</body>
+</html>
