@@ -335,6 +335,10 @@ class DatosTaller {
   static Future<List<Fila>> lineasGrupo() async =>
       [for (final m in (await _db.rpc('lineas_grupo') as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
 
+  /// Agrega una línea (empresa) para la lista de caseta; regresa su id.
+  static Future<String> agregarLineaCaseta(String nombre) async =>
+      await _db.rpc('agregar_linea_caseta', params: {'p_nombre': nombre}) as String;
+
   static Future<List<Fila>> empresas() async =>
       _lista(await _db.from('empresas').select('id, nombre').eq('activo', true).order('nombre'));
 

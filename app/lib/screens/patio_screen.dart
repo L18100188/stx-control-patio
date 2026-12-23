@@ -26,6 +26,7 @@ const _filtros = {
   'vacias': 'Vacías',
   'tractos': 'Tractos',
   'taller': 'Taller',
+  'ot': 'Con OT o anomalía',
   'retenidas': 'Retenidas',
   'alerta': 'Muchos días', // la etiqueta real dice "Más de N días"
 };
@@ -140,6 +141,7 @@ class _PatioScreenState extends State<PatioScreen> {
         'vacias' => u.tipo == 'caja' && u.condicion == 'vacia',
         'tractos' => u.tipo == 'tractocamion',
         'taller' => u.ubicacion == 'taller',
+        'ot' => u.otEstado != null || u.tieneFallas,
         'retenidas' => u.situacion == 'retenida',
         'alerta' => _conAlerta(u),
         _ => true,
@@ -307,6 +309,10 @@ class _TarjetaUnidad extends StatelessWidget {
             if (u.posicion != null) _Etiqueta('📍 ${u.posicion}', Colors.indigo),
             if (retenida) const _Etiqueta('Retenida', Colors.red),
             if (u.tieneFallas) const _Etiqueta('⚠ Fallas', Colors.deepOrange),
+            if (u.otPendiente) _Etiqueta('🔧 ${u.otFolio}: solicitud a taller', Colors.orange.shade800),
+            if (u.otEnTaller) _Etiqueta('🔧 ${u.otFolio} en taller', Colors.purple),
+            if (u.otRechazada)
+              _Etiqueta('🔧 ${u.otFolio} ${u.otEstado == 'rechazada' ? 'rechazada' : 'cancelada'} por taller', Colors.blueGrey),
             if (alerta)
               _Etiqueta('${DateTime.now().difference(u.fechaIngreso!).inDays} días', Colors.deepOrange)
                   .animate(onPlay: (c) => c.repeat(reverse: true))
@@ -362,9 +368,10 @@ class _ChipNumero extends StatelessWidget {
               padding: EdgeInsets.only(right: 4),
               child: Icon(Icons.schedule, size: 15, color: Colors.deepOrange),
             ),
-            if (u.tieneFallas) const Padding(
-              padding: EdgeInsets.only(right: 4),
-              child: Icon(Icons.warning_amber_rounded, size: 15, color: Colors.deepOrange),
+            if (u.tieneFallas || u.otEstado != null) Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Icon(u.otEstado != null ? Icons.build_circle : Icons.warning_amber_rounded,
+                  size: 15, color: u.otRechazada ? Colors.blueGrey : Colors.deepOrange),
             ),
             Text(u.numero, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             if (u.posicion != null)
@@ -403,6 +410,11 @@ class _Leyenda extends StatelessWidget {
         SizedBox(width: 4),
         Text('Entró con fallas', style: TextStyle(fontSize: 12)),
       ]),
+      const Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.build_circle, size: 14, color: Colors.deepOrange),
+        SizedBox(width: 4),
+        Text('OT de taller', style: TextStyle(fontSize: 12)),
+      ]),
     ]);
   }
 }
@@ -440,7 +452,7 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
   Future<void> _solicitarOt(Map<String, dynamic> t) async {
     final p = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => _DialogoSolicitudOt(numero: widget.u.numero, otAbierta: t['ot'] as String?),
+      builder: (_) => DialogoSolicitudOt(numero: widget.u.numero, otAbierta: t['ot'] as String?),
     );
     if (p == null || !mounted) return;
     setState(() => _enviando = true);
@@ -474,7 +486,21 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
       );
     }
     final estado = t['ot_estado'] as String?;
+    final ultima = t['ultima'] as String?;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (ot == null && ultima != null)
+        Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          color: Colors.blueGrey.withValues(alpha: 0.10),
+          child: ListTile(
+            leading: const Icon(Icons.block, color: Colors.blueGrey),
+            title: Text('$ultima ${t['ultima_estado'] == 'rechazada' ? 'rechazada' : 'cancelada'} por taller'),
+            subtitle: Text([
+              if (t['ultima_falla'] != null) 'Falla: ${t['ultima_falla']}',
+              if (t['ultima_motivo'] != null) 'Motivo: ${t['ultima_motivo']}',
+            ].join('\n')),
+          ),
+        ),
       if (ot != null)
         Card(
           margin: const EdgeInsets.only(bottom: 8),
@@ -672,17 +698,18 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
 }
 
 /// Solicitud de OT: qué tiene la unidad, prioridad y si puede rodar.
-class _DialogoSolicitudOt extends StatefulWidget {
+class DialogoSolicitudOt extends StatefulWidget {
   final String numero;
   final String? otAbierta;
-  const _DialogoSolicitudOt({required this.numero, this.otAbierta});
+  final String? falla; // texto inicial (ej. lo que reportó el guardia)
+  const DialogoSolicitudOt({super.key, required this.numero, this.otAbierta, this.falla});
 
   @override
-  State<_DialogoSolicitudOt> createState() => _DialogoSolicitudOtState();
+  State<DialogoSolicitudOt> createState() => DialogoSolicitudOtState();
 }
 
-class _DialogoSolicitudOtState extends State<_DialogoSolicitudOt> {
-  final _falla = TextEditingController();
+class DialogoSolicitudOtState extends State<DialogoSolicitudOt> {
+  late final _falla = TextEditingController(text: widget.falla);
   String _prioridad = 'normal';
   bool? _puedeRodar;
   bool _intento = false;

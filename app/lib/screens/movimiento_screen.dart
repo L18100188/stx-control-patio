@@ -11,6 +11,7 @@ import '../widgets/fallas_entrada.dart';
 import '../widgets/firma.dart';
 import '../widgets/fotos.dart';
 import '../widgets/formatos.dart';
+import '../widgets/selector_caseta.dart';
 import '../widgets/selector_catalogo.dart';
 import '../widgets/visual.dart';
 import 'incidencias_screen.dart';
@@ -36,6 +37,8 @@ class _SelloForm {
 
   bool get sinSello => condicion == 'sin_sello';
 }
+
+const _tiposOperador = {'permisionario': 'Permisionario', 'nacional': 'Nacional', 'b1': 'B1', 'transfer': 'Transfer'};
 
 const _textoCondicionSello = {'integro': 'Íntegro', 'danado': 'Dañado', 'violado': 'Violado', 'sin_sello': 'Sin sello'};
 
@@ -73,6 +76,28 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   ItemCatalogo? _linea;
   // Lo que hay en patio, para avisar repetidos antes de enviar
   List<UnidadDentro> _dentro = [];
+  // Listas de caseta: líneas elegidas por el administrador y lo que registró taller
+  CatalogoCaseta _cat = CatalogoCaseta.vacio;
+  // El guardia decide si las anomalías van a taller
+  bool _enviarTaller = false;
+
+  List<OpcionCaseta> get _lineas => [for (final l in _cat.lineas) OpcionCaseta(l['id'] as String, '${l['nombre']}')];
+
+  List<OpcionCaseta> get _operadores => [
+        for (final o in _cat.operadores)
+          OpcionCaseta(o['id'] as String, '${o['nombre']}',
+              empresaId: o['empresa_id'] as String?,
+              detalle: [
+                _tiposOperador[o['tipo']] ?? 'Nacional',
+                if (o['empresa'] != null) '${o['empresa']}',
+                if (o['numero_empleado'] != null) 'No. ${o['numero_empleado']}',
+              ].join(' · ')),
+      ];
+
+  /// Unidad registrada por taller con ese número (para avisar y llenar la línea)
+  Map<String, dynamic>? _registrada(String tipo, String numero) => _norm(numero).isEmpty
+      ? null
+      : _cat.unidades.where((u) => u['tipo'] == tipo && '${u['numero']}'.toUpperCase() == _norm(numero)).firstOrNull;
 
   String _norm(String t) => t.trim().toUpperCase();
   List<UnidadDentro> _mismoNumero(String tipo, String numero) => _dentro
@@ -103,6 +128,9 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   void initState() {
     super.initState();
     _sincronizarInspecciones();
+    _repo.catalogoCaseta().then((c) {
+      if (mounted) setState(() => _cat = c);
+    }).catchError((_) {});
     _repo
         .unidadesDentro()
         .then((d) {
@@ -202,13 +230,16 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     'tipo_movimiento': widget.tipo.name,
     'tipo_operacion': _operacion,
     if (_llevaCaja) 'caja_numero': _caja.text.trim().toUpperCase(),
-    if (_llevaCaja && _esEntrada) 'linea_id': _linea?.id,
+    if (_llevaCaja && _esEntrada && !esEscritoAMano(_linea)) 'linea_id': _linea?.id,
+    if (_llevaCaja && _esEntrada && esEscritoAMano(_linea)) 'linea_nombre': _linea!.nombre,
     if (_llevaCaja && !_esEntrada) 'caja_id': _cajaEnPatio?.id,
     if (_llevaTracto && !_esEntrada) 'tractocamion_id': _tractoEnPatio?.id,
     if (_llevaCaja) 'condicion_caja': _condicion,
     if (_llevaTracto) 'tractocamion_numero': _tracto.text.trim().toUpperCase(),
-    'empresa_id': _empresa?.id,
-    'operador_id': _operador?.id,
+    'empresa_id': esEscritoAMano(_empresa) ? null : _empresa?.id,
+    if (esEscritoAMano(_empresa)) 'empresa_nombre': _empresa!.nombre,
+    'operador_id': esEscritoAMano(_operador) ? null : _operador?.id,
+    'enviar_taller': _hayFalla && _enviarTaller,
     if (_llevaCaja) 'cliente_id': _cliente?.id,
     'observaciones': _observaciones.text.trim().isEmpty ? null : _observaciones.text.trim(),
     if (_esEntrada && _posicion.text.trim().isNotEmpty) 'posicion_patio': _posicion.text.trim().toUpperCase(),
@@ -272,7 +303,29 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
           ],
         ),
       );
-      if (ok != true) return;
+      if (ok != true || !mounted) return;
+    }
+
+    // Hay anomalías: el guardia decide si se manda a taller (hay líneas externas que reparan ellas)
+    if (_hayFalla) {
+      final r = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (c) => AlertDialog(
+          icon: const Icon(Icons.build_circle_outlined, color: Colors.deepOrange, size: 48),
+          title: const Text('¿Enviar reporte a taller?'),
+          content: const Text('Se encontraron anomalías.\n\n'
+              'Sí: taller recibe una solicitud de OT para revisarla.\n'
+              'No: solo se manda el correo, como siempre (por ejemplo, si la línea es externa y ella la repara).'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Regresar')),
+            OutlinedButton(onPressed: () => Navigator.pop(c, false), child: const Text('No, solo correo')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sí, a taller')),
+          ],
+        ),
+      );
+      if (r == null || !mounted) return;
+      _enviarTaller = r;
     }
 
     setState(() => _enviando = true);
@@ -379,6 +432,64 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     });
   }
 
+  /// Entrada: elegir de las unidades que registró taller (llena número, línea y operador asignado).
+  Future<void> _elegirRegistrada(String tipo) async {
+    final opciones = [
+      for (final u in _cat.unidades)
+        if (u['tipo'] == tipo) OpcionCaseta(u['id'] as String, '${u['numero']}', detalle: u['empresa'] as String?)
+    ];
+    final elegida = await showModalBottomSheet<ItemCatalogo>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (c) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(c).height * 0.7,
+          child: Column(children: [
+            ListTile(
+              title: Text(tipo == 'caja' ? 'Cajas registradas por taller' : 'Tractos registrados por taller'),
+              subtitle: const Text('Si no está, escribe el número a mano'),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: opciones.isEmpty
+                  ? const Center(child: Text('Taller no ha registrado ninguna'))
+                  : ListView(children: [
+                      for (final o in opciones)
+                        ListTile(
+                          title: Text(o.nombre, style: const TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: o.detalle == null ? null : Text(o.detalle!),
+                          onTap: () => Navigator.pop(c, o.item),
+                        ),
+                    ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+    if (elegida == null) return;
+    setState(() {
+      (tipo == 'caja' ? _caja : _tracto).text = elegida.nombre;
+      _llenarDeRegistrada(tipo);
+    });
+  }
+
+  /// Si el número es de una unidad registrada, toma su línea y su operador asignado.
+  void _llenarDeRegistrada(String tipo) {
+    final u = _registrada(tipo, (tipo == 'caja' ? _caja : _tracto).text);
+    if (u == null) return;
+    final linea = u['empresa_id'] == null ? null : ItemCatalogo(u['empresa_id'] as String, '${u['empresa']}');
+    if (tipo == 'caja' && linea != null) _linea = linea;
+    if (tipo == 'tractocamion') {
+      if (linea != null && _empresa == null) _empresa = linea;
+      final op = _operadores.where((o) => o.id == u['operador_id']).firstOrNull;
+      if (op != null && _operador == null) {
+        _operador = op.item;
+        _nombreOperador.text = op.nombre;
+      }
+    }
+  }
+
   /// En la salida, trae el intercambio abierto de la caja elegida para completarlo.
   Future<void> _cargarIntercambio(String cajaId) async {
     try {
@@ -407,15 +518,32 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
     );
 
     // Entrada: el número se escribe
-    Widget campoNumero(TextEditingController c, String etiqueta) => TextField(
-      controller: c,
-      textCapitalization: TextCapitalization.characters,
-      decoration: InputDecoration(
-        labelText: '$etiqueta *',
-        errorText: err && c.text.trim().isEmpty ? 'Obligatorio' : null,
-      ),
-      onChanged: (_) => setState(() {}),
-    );
+    Widget campoNumero(TextEditingController c, String etiqueta, {String? tipo}) {
+      final reg = tipo == null ? null : _registrada(tipo, c.text);
+      return TextField(
+        controller: c,
+        textCapitalization: TextCapitalization.characters,
+        decoration: InputDecoration(
+          labelText: '$etiqueta *',
+          errorText: err && c.text.trim().isEmpty ? 'Obligatorio' : null,
+          helperText: tipo == null || c.text.trim().isEmpty
+              ? null
+              : reg != null
+                  ? '✓ Registrada por taller${reg['empresa'] != null ? ' · ${reg['empresa']}' : ''}'
+                  : 'No está registrada por taller (de paso)',
+          suffixIcon: tipo == null
+              ? null
+              : IconButton(
+                  tooltip: 'Elegir de las registradas por taller',
+                  icon: const Icon(Icons.list_alt),
+                  onPressed: () => _elegirRegistrada(tipo),
+                ),
+        ),
+        onChanged: (_) => setState(() {
+          if (tipo != null) _llenarDeRegistrada(tipo);
+        }),
+      );
+    }
 
     // Salida: la unidad SOLO se elige de la lista de lo que está en patio
     Widget elegirUnidad(String tipo, UnidadDentro? elegida, String etiqueta) => InkWell(
@@ -498,11 +626,12 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                 seccion('Unidades'),
                 if (_esEntrada) ...[
                   if (_llevaCaja) ...[
-                    campoNumero(_caja, 'Número de caja'),
+                    campoNumero(_caja, 'Número de caja', tipo: 'caja'),
                     const SizedBox(height: 12),
-                    SelectorCatalogo(
-                      catalogo: Catalogo.empresas,
+                    SelectorCaseta(
                       etiqueta: 'Línea (dueña) de la caja',
+                      opciones: _lineas,
+                      textoOtro: 'OTRA línea (escribir el nombre)',
                       obligatorio: true,
                       valor: _linea,
                       errorTexto: err && _linea == null
@@ -525,7 +654,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                       ),
                     espacio,
                   ],
-                  if (_llevaTracto) campoNumero(_tracto, 'Número económico del tractocamión'),
+                  if (_llevaTracto) campoNumero(_tracto, 'Número económico del tractocamión', tipo: 'tractocamion'),
                   espacio,
                   TextField(
                     controller: _posicion,
@@ -571,8 +700,10 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                 ],
 
                 seccion('Transportista'),
-                SelectorCatalogo(
-                  catalogo: Catalogo.empresas,
+                SelectorCaseta(
+                  etiqueta: 'Empresa transportista',
+                  opciones: _lineas,
+                  textoOtro: 'OTRA empresa (escribir el nombre)',
                   valor: _empresa,
                   onCambio: (v) => setState(() {
                     _empresa = v;
@@ -580,10 +711,13 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                   }),
                 ),
                 espacio,
-                SelectorCatalogo(
-                  catalogo: Catalogo.operadores,
+                SelectorCaseta(
+                  etiqueta: 'Operador',
+                  opciones: _operadores,
+                  textoOtro: 'No está registrado (escribir el nombre)',
+                  ayudaOtro: 'Va de paso: su nombre queda solo en este registro y en el correo',
+                  primeroEmpresaId: esEscritoAMano(_empresa) ? null : _empresa?.id,
                   valor: _operador,
-                  empresaId: _empresa?.id,
                   onCambio: (v) => setState(() {
                     _operador = v;
                     if (v != null) _nombreOperador.text = v.nombre;

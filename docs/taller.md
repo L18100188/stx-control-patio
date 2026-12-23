@@ -291,3 +291,19 @@ Dentro de cada OT aparecen tres tarjetas nuevas: **Cotizaciones**, **Facturas** 
 **Reporte avanzado**: los rellenos con rendimiento imposible (más del máximo de ajustes o menos de 0.5 km/L) ya no entran en los promedios; el costo por km usa solo los km con precio de diésel; la disponibilidad queda entre 0 y 100 %; las OT con salida permitida no cuentan como días parados. Los hallazgos avisan de rellenos dudosos y sin precio.
 
 **Instalar:** ejecuta `supabase/migrations/20270107000043_lineas_documentos_entrada.sql` y genera el APK y la web 2.9.0. Después revisa en *Ajustes de taller › Caseta* que las líneas del grupo sean las correctas.
+
+### Versión 2.10.0: listas de caseta y el guardia decide si va a taller
+
+**Patio**: la OT de cada unidad se ve en la lista (*solicitud a taller*, *en taller*, *rechazada/cancelada por taller*) y en el filtro *Con OT o anomalía*. Si taller rechaza o cancela, la ficha sigue mostrando la OT, la falla y el motivo mientras la unidad esté dentro.
+
+**OT**: *Cancelar la OT* está en el menú de los 3 puntos. Mientras está en solicitud aparece deshabilitado: primero se acepta o se rechaza.
+
+**Entradas y salidas**
+- *Operador*: solo los que registró taller (nacional, B1, transfer, permisionario). Si no está, se escribe el nombre: va de paso y no se guarda en el catálogo.
+- *Número de caja o tracto* (entrada): el botón de lista muestra las unidades que registró taller; al elegir o escribir una registrada se llena su línea (y en el tracto, su operador asignado). Si no está, se escribe a mano. La salida sigue mostrando todo lo que está dentro del patio.
+- *Línea* y *Empresa transportista*: solo las que elige el administrador en *Ajustes de taller › Caseta › Líneas en la lista de caseta*, más **OTRA** para escribirla a mano en ese registro.
+- Si hay anomalías, antes de enviar pregunta **¿Enviar reporte a taller?** Sí: solicitud de OT. No: solo el correo, como siempre.
+
+**Incidencias**: con *Falla mecánica*, al enviar pregunta si va a taller. Sí: elige la unidad, abre la misma solicitud que usa el despachador y además manda el correo. No: solo el correo.
+
+**Instalar:** ejecuta `supabase/migrations/20270108000044_caseta_listas_preguntar_taller.sql`, genera el APK y la web 2.10.0 y elige en *Ajustes de taller › Caseta* las líneas que verá el guardia (al principio están STX, MILLENNIAL y JIGSAW).

@@ -16,6 +16,14 @@ class ItemCatalogo {
       ItemCatalogo(m['id'] as String, m['nombre'] as String, empresaId: m['empresa_id'] as String?);
 }
 
+class CatalogoCaseta {
+  final List<Map<String, dynamic>> lineas;
+  final List<Map<String, dynamic>> operadores;
+  final List<Map<String, dynamic>> unidades;
+  const CatalogoCaseta(this.lineas, this.operadores, this.unidades);
+  static const vacio = CatalogoCaseta([], [], []);
+}
+
 /// Catálogos que caseta puede consultar y ampliar.
 enum Catalogo {
   clientes('clientes', 'Cliente'),
@@ -52,6 +60,14 @@ class UnidadDentro {
   final String? motivoAutorizacion;
   final String? danosEntrada;
   final String? posicion; // fila/cajón en patio
+  // OT de taller mientras está dentro (solicitud, en taller, rechazada o cancelada)
+  final String? otFolio;
+  final String? otEstado;
+  final String? otMotivo;
+
+  bool get otPendiente => otEstado == 'solicitud';
+  bool get otRechazada => otEstado == 'rechazada' || otEstado == 'cancelada';
+  bool get otEnTaller => otEstado != null && !otPendiente && !otRechazada;
 
   bool get tieneFallas => anomaliasEntrada > 0 || (danosEntrada?.isNotEmpty ?? false);
 
@@ -72,6 +88,9 @@ class UnidadDentro {
     this.motivoAutorizacion,
     this.danosEntrada,
     this.posicion,
+    this.otFolio,
+    this.otEstado,
+    this.otMotivo,
   });
 
   factory UnidadDentro.desdeMapa(Map<String, dynamic> m) => UnidadDentro(
@@ -90,6 +109,9 @@ class UnidadDentro {
         motivoAutorizacion: m['motivo_autorizacion'] as String?,
         danosEntrada: m['danos_entrada'] as String?,
         posicion: m['posicion'] as String?,
+        otFolio: m['ot_folio'] as String?,
+        otEstado: m['ot_estado'] as String?,
+        otMotivo: m['ot_motivo'] as String?,
         fechaIngreso: m['fecha_ingreso'] == null ? null : DateTime.parse(m['fecha_ingreso'] as String),
       );
 }
@@ -226,6 +248,18 @@ class Repositorio {
         desdeJson: (j) => [for (final m in j as List) Map<String, dynamic>.from(m as Map)],
       );
 
+  /// Listas de caseta: líneas elegidas por el administrador, operadores y unidades que registró taller.
+  Future<CatalogoCaseta> catalogoCaseta() async {
+    final m = await CacheLocal.enLineaOLocal<Map<String, dynamic>>(
+      'catalogo_caseta',
+      () async => Map<String, dynamic>.from(await _db.rpc('catalogo_caseta') as Map),
+      aJson: (r) => r,
+      desdeJson: (j) => Map<String, dynamic>.from(j as Map),
+    );
+    List<Map<String, dynamic>> l(String k) => [for (final x in (m[k] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
+    return CatalogoCaseta(l('lineas'), l('operadores'), l('unidades'));
+  }
+
   Future<List<ItemCatalogo>> catalogo(Catalogo c) async {
     final columnas = c == Catalogo.operadores ? 'id, nombre, empresa_id' : 'id, nombre';
     final filas = await _filas('catalogo_${c.tabla}',
@@ -252,8 +286,25 @@ class Repositorio {
   }
 
   Future<List<UnidadDentro>> unidadesDentro() async {
-    final filas = await _filas('unidades_dentro',
-        () async => await _db.from('v_unidades').select().neq('ubicacion', 'fuera').order('numero'));
+    final filas = await _filas('unidades_dentro', () async {
+      final r = await _db.from('v_unidades').select().neq('ubicacion', 'fuera').order('numero');
+      // OT de cada unidad (si la base aún no tiene la función, se omite)
+      try {
+        final ots = {
+          for (final o in (await _db.rpc('taller_en_patio') as List? ?? const []))
+            (o as Map)['unidad_id'] as String: o,
+        };
+        return [
+          for (final m in r)
+            {
+              ...m,
+              if (ots[m['id']] case final o?) ...{'ot_folio': o['ot'], 'ot_estado': o['estado'], 'ot_motivo': o['motivo']},
+            },
+        ];
+      } catch (_) {
+        return r;
+      }
+    });
     return filas.map(UnidadDentro.desdeMapa).toList();
   }
 

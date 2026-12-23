@@ -697,7 +697,19 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
               if (o != null && widget.permisos.administra && otAbierta(o['estado'] as String?))
                 PopupMenuButton<String>(
                   onSelected: (v) => v == 'cancelar' ? _cancelar() : null,
-                  itemBuilder: (_) => const [PopupMenuItem(value: 'cancelar', child: Text('Cancelar la OT'))],
+                  // En solicitud no se cancela: taller la acepta o la rechaza
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'cancelar',
+                      enabled: o['estado'] != 'solicitud',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.cancel_outlined, color: Color(0xFFC62828)),
+                        title: const Text('Cancelar la OT'),
+                        subtitle: o['estado'] == 'solicitud' ? const Text('Primero acepta o rechaza la solicitud') : null,
+                      ),
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -771,13 +783,6 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
           onPressed: () => _terminar(o),
           icon: const Icon(Icons.task_alt),
           label: const Text('Terminar OT'),
-        ),
-      if (adm && abierta)
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFC62828)),
-          onPressed: _cancelar,
-          icon: const Icon(Icons.cancel_outlined),
-          label: const Text('Cancelar OT'),
         ),
       if (adm && estado == 'terminada')
         FilledButton.icon(

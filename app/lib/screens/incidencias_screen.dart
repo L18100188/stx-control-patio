@@ -6,6 +6,7 @@ import '../data/repositorio.dart';
 import '../data/tiempo_real.dart';
 import '../util.dart';
 import '../widgets/fotos.dart';
+import 'patio_screen.dart' show DialogoSolicitudOt;
 
 const tiposIncidencia = {
   'unidad_sin_registro': ('Unidad sin registro', Icons.help_outline),
@@ -76,6 +77,36 @@ class _FormularioIncidenciaState extends State<_FormularioIncidencia> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Toma al menos una foto del daño')));
       return;
     }
+    // Falla mecánica: el guardia decide si además se pide OT a taller
+    // (hay líneas externas que vienen a reparar sus unidades: a esas solo va el correo)
+    Map<String, dynamic>? solicitud;
+    if (_tipo == 'falla_mecanica') {
+      final aTaller = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          icon: const Icon(Icons.build_circle_outlined, color: Colors.deepOrange, size: 48),
+          title: const Text('¿Enviar reporte a taller?'),
+          content: const Text('Sí: además del correo al despachador, taller recibe una solicitud de OT.\n\n'
+              'No: solo se manda el correo, como siempre (por ejemplo, si la línea es externa y viene a repararla).'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Regresar')),
+            OutlinedButton(onPressed: () => Navigator.pop(c, false), child: const Text('No, solo correo')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sí, a taller')),
+          ],
+        ),
+      );
+      if (aTaller == null || !mounted) return;
+      if (aTaller) {
+        final u = await _unidadParaTaller();
+        if (u == null || !mounted) return;
+        final datos = await showDialog<Map<String, dynamic>>(
+          context: context,
+          builder: (_) => DialogoSolicitudOt(numero: u.numero, falla: _descripcion.text.trim()),
+        );
+        if (datos == null || !mounted) return;
+        solicitud = {'unidad_id': u.id, ...datos};
+      }
+    }
     setState(() => _enviando = true);
     try {
       final fotos = await subirFotos('inc/$_id', _fotos.fotos, const Uuid().v4);
@@ -91,9 +122,16 @@ class _FormularioIncidenciaState extends State<_FormularioIncidencia> {
           'fotos': fotos,
         },
       });
+      String? folio;
+      if (solicitud != null) {
+        final r = await Repositorio().solicitarOt(solicitud);
+        folio = r['folio_texto'] as String?;
+      }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Reporte enviado: el despachador recibe un aviso por correo y en Pendientes'),
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(folio != null
+            ? 'Reporte enviado por correo y solicitud $folio a taller'
+            : 'Reporte enviado: el despachador recibe un aviso por correo y en Pendientes'),
       ));
       Navigator.pop(context, true);
     } catch (e) {
@@ -101,6 +139,49 @@ class _FormularioIncidenciaState extends State<_FormularioIncidencia> {
       setState(() => _enviando = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar: ${mensajeDeError(e)}')));
     }
+  }
+
+  /// La unidad de la solicitud: la del reporte o una de las que están en patio.
+  Future<UnidadDentro?> _unidadParaTaller() async {
+    List<UnidadDentro> dentro;
+    try {
+      dentro = await Repositorio().unidadesDentro();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+      return null;
+    }
+    if (widget.unidadId != null) {
+      final u = dentro.where((u) => u.id == widget.unidadId).firstOrNull;
+      if (u != null) return u;
+    }
+    final num = _numero.text.trim().toUpperCase();
+    final coinciden = dentro.where((u) => num.isNotEmpty && u.numero.toUpperCase() == num).toList();
+    if (coinciden.length == 1) return coinciden.first;
+    if (!mounted) return null;
+    final lista = coinciden.isNotEmpty ? coinciden : dentro;
+    return showModalBottomSheet<UnidadDentro>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (c) => SizedBox(
+        height: MediaQuery.sizeOf(c).height * 0.7,
+        child: Column(children: [
+          const ListTile(title: Text('¿Qué unidad va a taller?'), subtitle: Text('Solo las que están dentro del patio')),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView(children: [
+              for (final u in lista)
+                ListTile(
+                  leading: Icon(u.tipo == 'caja' ? Icons.inventory_2_outlined : Icons.local_shipping_outlined),
+                  title: Text(u.numero, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: u.empresa == null ? null : Text(u.empresa!),
+                  onTap: () => Navigator.pop(c, u),
+                ),
+            ]),
+          ),
+        ]),
+      ),
+    );
   }
 
   @override

@@ -64,6 +64,7 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
   final _c = <String, TextEditingController>{};
   String? _empresa;
   final _grupo = <String>{};
+  final _caseta = <String>{};
   bool _cargado = false;
   bool _enviando = false;
 
@@ -85,11 +86,24 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
         for (final c in g.campos) c.clave: num.tryParse(_c[c.clave]!.text.replaceAll(',', '').trim()),
       'empresa_propia_id': _empresa,
       'lineas_grupo': {..._grupo, ?_empresa}.toList(),
+      'lineas_caseta': _caseta.toList(),
     };
     final ok = await intentar(context, () => DatosTaller.guardarAjustes(p), exito: 'Ajustes guardados');
     if (!mounted) return;
     setState(() => _enviando = false);
     if (ok) Navigator.pop(context);
+  }
+
+  Future<void> _agregarLinea() async {
+    final nombre = await pedirMotivo(context, 'Agregar línea a la lista de caseta', ayuda: 'Nombre de la línea');
+    if (nombre == null || !mounted) return;
+    String? id;
+    if (await intentar(context, () async => id = await DatosTaller.agregarLineaCaseta(nombre), exito: 'Línea agregada')) {
+      setState(() {
+        _caseta.add(id!);
+        _datos = _cargar();
+      });
+    }
   }
 
   Widget _campo(_Campo c) => TextFormField(
@@ -158,6 +172,7 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
             }
             _empresa = ajustes['empresa_propia_id'] as String?;
             _grupo.addAll([for (final x in (ajustes['lineas_grupo'] as List? ?? const [])) '$x']);
+            _caseta.addAll([for (final x in (ajustes['lineas_caseta'] as List? ?? ajustes['lineas_grupo'] as List? ?? const [])) '$x']);
           }
           final tema = Theme.of(context);
           return Form(
@@ -201,6 +216,24 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
                               ? null
                               : (v) => setState(() => v ? _grupo.add(e['id'] as String) : _grupo.remove(e['id'])),
                         ),
+                    ]),
+                    const SizedBox(height: 20),
+                    Text('Líneas en la lista de caseta', style: tema.textTheme.titleSmall),
+                    Text('Solo estas aparecen al guardia en entradas y salidas. Cualquier otra se escribe a mano con «OTRA».',
+                        style: tema.textTheme.bodySmall),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 4, children: [
+                      for (final e in empresas)
+                        FilterChip(
+                          label: Text('${e['nombre']}'),
+                          selected: _caseta.contains(e['id']),
+                          onSelected: (v) => setState(() => v ? _caseta.add(e['id'] as String) : _caseta.remove(e['id'])),
+                        ),
+                      ActionChip(
+                        avatar: const Icon(Icons.add, size: 18),
+                        label: const Text('Agregar línea'),
+                        onPressed: _agregarLinea,
+                      ),
                     ]),
                   ]),
                   Text('Los cambios aplican a partir de ahora; no recalculan lo ya registrado.',
