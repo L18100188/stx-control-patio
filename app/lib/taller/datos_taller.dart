@@ -195,8 +195,6 @@ class DatosTaller {
   static Future<void> revisarCargaDiesel(String id, String nota) =>
       _db.rpc('revisar_carga_diesel', params: {'p_id': id, 'p_nota': nota});
 
-  static Future<void> anularCargaDiesel(String id, String motivo) =>
-      _db.rpc('anular_carga_diesel', params: {'p_id': id, 'p_motivo': motivo});
 
   static Future<List<Fila>> pipas() async =>
       _lista(await _db.from('v_diesel_pipas').select().order('fecha', ascending: false).limit(200));

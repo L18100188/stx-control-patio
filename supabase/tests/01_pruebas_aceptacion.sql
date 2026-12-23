@@ -1361,26 +1361,23 @@ set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
 select pruebas.falla($q$ select revisar_carga_diesel((select id from diesel_cargas where folio = 6037), 'ok') $q$,
   'está retenida', 'DIESEL-11 Con la unidad retenida, la carga no se marca como revisada');
-select pruebas.falla($q$ select anular_carga_diesel((select id from diesel_cargas where folio = 6037), 'x') $q$,
-  'no se anula', 'DIESEL-11b Ni se anula');
+select pruebas.ok(to_regproc('anular_carga_diesel') is null,
+  'DIESEL-11b Las cargas ya no se anulan (se confirman antes de guardar)');
 select liberar_retencion_taller((select id from retenciones_taller where carga_id = (select id from diesel_cargas where folio = 6037)),
   'RH habló con el operador');
 select pruebas.ok((select not por_revisar and nota_revision = 'Unidad liberada: RH habló con el operador'
                      from v_diesel_cargas where folio = 6037), 'DIESEL-12 Al liberar la unidad, la carga queda revisada');
-select pruebas.falla($q$ select anular_carga_diesel((select id from diesel_cargas where folio = 6036), 'Error') $q$,
-  'Solo se anula la última carga de la unidad', 'DIESEL-13 Solo se anula la última carga de la unidad');
-select anular_carga_diesel((select id from diesel_cargas where folio = 6037), 'Galones mal capturados');
-select pruebas.ok((select (d->>'km_anterior')::numeric = 1134737 from datos_carga_diesel((select id from unidades where numero = '702')) d),
-  'DIESEL-14 Al anular, el km anterior vuelve al de la carga anterior');
+select pruebas.ok((select (d->>'km_anterior')::numeric = 1135237 from datos_carga_diesel((select id from unidades where numero = '702')) d),
+  'DIESEL-14 El km anterior es el de la última carga');
 -- Pipas y tanque
 select registrar_pipa(jsonb_build_object('litros', 10000, 'precio_litro', 24.5, 'factura', 'F-100'));
 select registrar_carga_diesel(jsonb_build_object('unidad_id', (select id from unidades where numero = '702'), 'km', 1136237, 'galones', 100));
 select pruebas.ok((select precio_litro = 24.5 and costo = round(378.5 * 24.5, 2) from v_diesel_cargas where folio = 6038),
   'DIESEL-15 La carga toma el precio de la última pipa');
-select pruebas.ok((select (t->>'litros_entrados')::numeric = 10000 and (t->>'litros_cargados')::numeric = 378.5 + 545.0 + 378.5
+select pruebas.ok((select (t->>'litros_entrados')::numeric = 10000 and (t->>'litros_cargados')::numeric = 378.5 + 545.0 + 189.3 + 378.5
                           and not t ? 'ultimo_totalizador'
                      from resumen_tanque_diesel() t), 'DIESEL-16 Tanque: entradas contra cargas, sin totalizador');
-select pruebas.ok((select cargas = 3 and rendimiento is not null
+select pruebas.ok((select cargas = 4 and rendimiento is not null
                      from reporte_diesel_unidades(current_date - 1, current_date + 1) where unidad_numero = '702'),
   'DIESEL-17 Reporte de rendimiento por unidad');
 -- Quién puede
@@ -1395,8 +1392,6 @@ select pruebas.ok((select (r->>'folio')::int = 6039 from registrar_carga_diesel(
   'km', 1137237, 'galones', 100)) r),
   'DIESEL-20 Con el módulo diésel, el guardia captura cargas');
 select pruebas.falla($q$ select registrar_pipa('{"litros": 100}') $q$, 'Solo taller', 'DIESEL-21 Pero no registra pipas');
-select pruebas.falla($q$ select anular_carga_diesel((select id from diesel_cargas where folio = 6039), 'x') $q$,
-  'Solo taller', 'DIESEL-22 Ni anula cargas');
 select pruebas.falla($q$ select reporte_diesel_unidades(current_date, current_date) $q$, 'Solo taller',
   'DIESEL-23 Ni ve los reportes');
 reset role;

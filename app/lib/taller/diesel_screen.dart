@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:excel/excel.dart' as xls;
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
@@ -166,6 +168,7 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
       avisar(context, _unidad == null ? 'Elige la unidad' : (_firma.vacia ? 'Falta la firma del operador' : 'Revisa los datos'));
       return;
     }
+    if (!await _confirmar()) return;
     setState(() => _enviando = true);
     try {
       final id = const Uuid().v4();
@@ -193,6 +196,32 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
         avisar(context, mensajeDeError(e));
       }
     }
+  }
+
+  /// Resumen antes de guardar: el botón se habilita a los 3 segundos.
+  /// Una carga guardada ya no se anula, por eso se revisa aquí.
+  Future<bool> _confirmar() async {
+    final kmAnt = (_info['km_anterior'] as num?) ?? _numero(_kmInicial.text);
+    final km = _numero(_km.text)!;
+    final galones = _numero(_galones.text)!;
+    final litros = galones * _galonALitro;
+    final rend = kmAnt == null || km <= kmAnt ? null : (km - kmAnt) / litros;
+    final minimo = (_info['rendimiento_minimo'] as num?) ?? 2.8;
+    final r = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ConfirmarCarga(datos: [
+        ('Unidad', '${_unidad!['numero']}'),
+        ('Operador', _operador == null ? '—' : '${_operador!['nombre']}'),
+        ('Km inicial', kmAnt == null ? '— (primer relleno)' : '${_dec(kmAnt, 0)} km'),
+        ('Km final', '${_dec(km, 0)} km'),
+        if (kmAnt != null) ('Km recorridos', '${_dec(km - kmAnt, 0)} km'),
+        ('Galones', '${_dec(galones)} gal'),
+        ('Litros', '${_dec(litros)} L'),
+        ('Rendimiento', rend == null ? '—' : '${_dec(rend, 2)} km/L'),
+      ], bajo: rend != null && rend < minimo),
+    );
+    return r == true;
   }
 
   Future<void> _mostrarResultado(Fila r) {
@@ -699,16 +728,6 @@ class _DetalleCarga extends StatelessWidget {
     }
   }
 
-  Future<void> _anular(BuildContext context) async {
-    final motivo = await pedirMotivo(context, 'Anular ${f['folio_texto']}',
-        ayuda: 'Motivo (solo se anula la última carga)');
-    if (motivo == null || !context.mounted) return;
-    if (await intentar(context, () => DatosTaller.anularCargaDiesel(f['id'] as String, motivo), exito: 'Carga anulada') &&
-        context.mounted) {
-      Navigator.pop(context, true);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final anulada = f['anulada_en'] != null;
@@ -778,16 +797,10 @@ class _DetalleCarga extends StatelessWidget {
                 icon: const Icon(Icons.fact_check_outlined),
                 label: const Text('Marcar como revisada'),
               ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () => _anular(context),
-              icon: const Icon(Icons.block),
-              label: const Text('Anular carga'),
-            ),
           ];
 }
 
-/// La carga retuvo la unidad: no se revisa ni se anula; RH revisa con el operador y taller la libera.
+/// La carga retuvo la unidad: no se marca revisada; RH revisa con el operador y taller la libera.
 class _AvisoRetenida extends StatelessWidget {
   final String unidad;
   const _AvisoRetenida({required this.unidad});
@@ -1633,6 +1646,75 @@ class _RetencionesScreenState extends State<RetencionesScreen> {
           ),
         ]),
       ),
+    );
+  }
+}
+
+class _ConfirmarCarga extends StatefulWidget {
+  final List<(String, String)> datos;
+  final bool bajo;
+  const _ConfirmarCarga({required this.datos, required this.bajo});
+
+  @override
+  State<_ConfirmarCarga> createState() => _ConfirmarCargaState();
+}
+
+class _ConfirmarCargaState extends State<_ConfirmarCarga> {
+  int _faltan = 3;
+  Timer? _reloj;
+
+  @override
+  void initState() {
+    super.initState();
+    _reloj = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return;
+      setState(() => _faltan--);
+      if (_faltan <= 0) t.cancel();
+    });
+  }
+
+  @override
+  void dispose() {
+    _reloj?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return AlertDialog(
+      icon: const Icon(Icons.fact_check_outlined, size: 40),
+      title: const Text('¿Todo está correcto?'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (e, v) in widget.datos)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                Expanded(child: Text(e, style: tema.textTheme.bodyMedium)),
+                Text(v,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: e == 'Rendimiento' && widget.bajo ? const Color(0xFFC62828) : null)),
+              ]),
+            ),
+          if (widget.bajo) ...[
+            const SizedBox(height: 8),
+            const Text('⚠ Rendimiento abajo del mínimo: la unidad quedará RETENIDA.',
+                style: TextStyle(color: Color(0xFFC62828), fontWeight: FontWeight.w600)),
+          ],
+          const SizedBox(height: 12),
+          Text('Revisa el km y los galones. Una vez guardada, la carga ya no se puede anular.',
+              style: tema.textTheme.bodySmall),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Corregir')),
+        FilledButton(
+          onPressed: _faltan > 0 ? null : () => Navigator.pop(context, true),
+          child: Text(_faltan > 0 ? 'Sí, guardar ($_faltan)' : 'Sí, guardar'),
+        ),
+      ],
     );
   }
 }

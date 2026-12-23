@@ -263,3 +263,11 @@ Dentro de cada OT aparecen tres tarjetas nuevas: **Cotizaciones**, **Facturas** 
 - *Ajustes de taller → Fotos y espacio*: días que se guardan las fotos de OT (después de cerrarla) y de diésel, y cuánto se ha usado de la base (500 MB) y de los archivos (1 GB).
 
 **Instalar:** ejecuta en orden `supabase/migrations/20270103000039_taller_patio_operadores.sql`, `20270104000040_reportes_avanzados.sql` y `20270105000041_permiso_operador_de.sql`, despliega la función `enviar-correo` (correo de diésel sin totalizador y borrado de miniaturas) y genera el APK y la web 2.8.0.
+
+### Versión 2.8.1: confirmar antes de guardar la carga
+
+- Se quitó **Anular carga** de diésel: chocaba con la retención por rendimiento bajo.
+- Antes de guardar, la app muestra el resumen (unidad, operador, km inicial y final, galones, litros y rendimiento) y pregunta **¿Todo está correcto?**. El botón *Sí, guardar* se habilita a los 3 segundos; *Corregir* regresa a la captura. Si el rendimiento sale bajo, avisa que la unidad quedará retenida.
+- Las cargas que ya estaban anuladas se quedan así. Las pipas sí se pueden anular.
+
+**Instalar:** ejecuta `supabase/migrations/20270106000042_sin_anular_cargas.sql` y genera el APK y la web 2.8.1.

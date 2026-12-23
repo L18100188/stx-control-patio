@@ -1,0 +1,11 @@
+-- =====================================================================
+-- STX Control de Patio — Las cargas de diésel ya no se anulan
+--
+-- Anular chocaba con la retención por rendimiento bajo (a veces salía
+-- "liberar la unidad" y a veces "anular"). Ahora, antes de guardar, la app
+-- muestra un resumen y pide confirmar (el botón se habilita a los 3
+-- segundos); una carga guardada queda firme.
+-- Las cargas que ya estaban anuladas se conservan como anuladas.
+-- Las pipas sí se siguen pudiendo anular.
+-- =====================================================================
+drop function if exists anular_carga_diesel(uuid, text);
