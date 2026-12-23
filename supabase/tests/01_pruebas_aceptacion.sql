@@ -966,7 +966,7 @@ select pruebas.ok((select propia and empresa_id is not null from unidades where 
   'TALLER-7c Y queda de STX con su línea');
 select pruebas.ok(guardar_unidad('{"tipo":"tractocamion","numero":"702"}') is not null, 'TALLER-8 Alta de segundo tracto');
 select pruebas.falla($q$ select guardar_unidad(jsonb_build_object('id', (select id from unidades where numero = '702'),
-  'tipo','tractocamion','numero','701')) $q$, 'Ya existe otra unidad', 'TALLER-9 No se repite el número económico');
+  'tipo','tractocamion','numero','701')) $q$, 'Ya existe la unidad', 'TALLER-9 No se repite el número económico');
 select pruebas.falla($q$ select guardar_unidad('{"tipo":"avion","numero":"9"}') $q$, 'tracto o caja', 'TALLER-10 Tipo inválido');
 select pruebas.falla($q$ select guardar_unidad('{"tipo":"caja","numero":"  "}') $q$, 'número económico', 'TALLER-11 Número obligatorio');
 
@@ -1112,8 +1112,9 @@ select pruebas.falla($q$ select guardar_personal_taller(jsonb_build_object('id',
   'ya está ligado', 'OT-0e Un usuario se liga a una sola persona');
 
 -- Las anomalías de caseta en unidades de otras líneas ya abrieron solicitudes de OT
-select pruebas.ok((select count(*) = 6 and bool_and(estado = 'solicitud' and origen = 'caseta' and cliente_empresa_id is not null)
-                     from ordenes_trabajo), 'CAS-1 Anomalías al entrar de unidades de otras líneas abren solicitud de OT (servicio a esa línea)');
+select pruebas.ok((select count(*) = 1 and bool_and(m.estado = 'confirmado')
+                     from ordenes_trabajo o join movimientos m on m.id = o.movimiento_origen_id),
+  'CAS-1 Una entrada con anomalía no abre OT al registrarse: primero se autoriza (solo abre la que no necesitaba autorización)');
 reset role;
 delete from ot_historial where ot_id in (select id from ordenes_trabajo);
 delete from ordenes_trabajo;
@@ -1644,18 +1645,24 @@ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
   'id', 'a0000000-0000-0000-0000-0000000c0001', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
   'tractocamion_numero', '702', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion', 3))));
 reset role;
+select pruebas.ok(not exists (select 1 from ordenes_trabajo o join unidades u on u.id = o.unidad_id where u.numero = '702'),
+  'CAS-0 Con anomalía queda por autorizar: todavía no va a taller');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.ok(fallas_de_movimiento('a0000000-0000-0000-0000-0000000c0001') like '702: %',
+  'CAS-0b Al autorizar, el despachador ve las fallas');
+select autorizar_movimiento('a0000000-0000-0000-0000-0000000c0001', 'Entra directo a taller', true);
+reset role;
 select set_config('pruebas.ot702', (select o.id::text from ordenes_trabajo o join unidades u on u.id = o.unidad_id
   where u.numero = '702' and o.origen = 'caseta'), false);
 select pruebas.ok((select count(*) = 1 from ordenes_trabajo o join unidades u on u.id = o.unidad_id
                     where u.numero = '702' and o.origen = 'caseta' and o.estado = 'solicitud'
                       and o.falla like 'Reportado en caseta al entrar:%'
                       and o.movimiento_origen_id = 'a0000000-0000-0000-0000-0000000c0001'),
-  'CAS-1 Falla anotada al entrar una unidad de STX abre sola la solicitud de OT');
+  'CAS-1 Al autorizar y decir que sí, se abre la solicitud de OT');
 select pruebas.ok(exists (select 1 from push_cola where titulo = '🔧 Solicitud de OT desde caseta: unidad 702'
                             and 'taller' = any (roles)), 'CAS-2 Taller recibe el aviso');
 set role authenticated;
-select pruebas.como('00000000-0000-0000-0000-00000000000d');
-select autorizar_movimiento('a0000000-0000-0000-0000-0000000c0001', 'Entra directo a taller');
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 select pruebas.ok(exists (select 1 from jsonb_array_elements(bloqueos_salida()) b
                            where b->>'motivo' like 'EN TALLER con la OT-%'), 'CAS-3 Caseta ve que la unidad está en taller');
@@ -1677,6 +1684,8 @@ select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object(
 select registrar_movimiento(pruebas.extra() || jsonb_build_object(
   'id', 'a0000000-0000-0000-0000-0000000c0002', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
   'tractocamion_numero', '702', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion', 4))));
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select autorizar_movimiento('a0000000-0000-0000-0000-0000000c0002', 'Entra', true);
 reset role;
 select pruebas.ok((select count(*) = 1 from ordenes_trabajo o join unidades u on u.id = o.unidad_id
                     where u.numero = '702' and o.estado not in ('cancelada', 'rechazada'))
@@ -1944,16 +1953,16 @@ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
   'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
   'tractocamion_numero', 'MIL-9', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))));
 reset role;
-select pruebas.ok((select propia from unidades where numero = 'MIL-9'),
-  'LIN-2 Una unidad de MILLENNIAL que entra por caseta queda como de casa (expediente, diésel, OT)');
+select pruebas.ok((select not propia from unidades where numero = 'MIL-9'),
+  'LIN-2 Una unidad que solo pasa por caseta no queda registrada (solo taller registra unidades)');
 set role authenticated;
 select registrar_movimiento(pruebas.extra() || jsonb_build_object(
-  'empresa_id', (select id from empresas where nombre = 'MILLENNIAL'),
+  'empresa_id', null,
   'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo',
   'tractocamion_numero', 'LIN-5', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))));
 reset role;
 select pruebas.ok((select count(*) = 1 from unidades where numero = 'LIN-5'),
-  'LIN-3 Aunque el guardia elija otra línea del grupo, caseta usa la unidad que dio de alta taller');
+  'LIN-3 Si el guardia no elige línea, caseta usa la unidad que dio de alta taller');
 set role authenticated;
 
 -- Unidad de otra línea (PURE): el despachador pide la OT, taller acepta
@@ -1971,8 +1980,11 @@ select pruebas.ok(exists (select 1 from push_cola where titulo = '🔧 Solicitud
   'SOLX-2 Taller recibe el aviso con la línea');
 set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.falla($q$ select responder_solicitud_ot((select o.id from ordenes_trabajo o join unidades u on u.id = o.unidad_id
+                                where u.numero = 'EXT-9'), true, null) $q$,
+  'Escribe quién de PURE autorizó', 'AUTL-1 Otra línea: para aceptar se anota quién de la línea autorizó');
 select responder_solicitud_ot((select o.id from ordenes_trabajo o join unidades u on u.id = o.unidad_id
-                                where u.numero = 'EXT-9'), true, null);
+                                where u.numero = 'EXT-9'), true, 'Juan de PURE por teléfono');
 select pruebas.ok((select ubicacion = 'taller' from v_unidades where numero = 'EXT-9'),
   'SOLX-3 Al aceptar, queda en taller en el inventario');
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
@@ -1994,7 +2006,7 @@ select pruebas.ok(guardar_operador('{"nombre":"Permi Sin Número","tipo_operador
 select pruebas.falla($q$ select guardar_operador('{"nombre":"X","numero_empleado":"OPE-X","rfc":"ABC"}') $q$,
   'RFC no es válido', 'OPE-2 El RFC se valida');
 select pruebas.falla($q$ select guardar_operador('{"nombre":"X","numero_empleado":"OPE-X","empresa_id":"10000000-0000-0000-0000-000000000002"}') $q$,
-  'una del grupo', 'OPE-3 La línea del operador es una del grupo');
+  'líneas de caseta', 'OPE-3 La línea del operador es una de las de caseta');
 select guardar_operador(jsonb_build_object('nombre', 'Transfer Uno', 'numero_empleado', 'OPE-T1', 'tipo_operador', 'transfer',
   'empresa_id', (select id from empresas where nombre = 'JIGSAW'), 'rfc', 'tuno800101ab1', 'direccion', 'Calle 1',
   'licencia', 'L1', 'licencia_vence', '2030-01-01', 'examen_medico_vence', '2030-01-01',
@@ -2011,7 +2023,7 @@ select pruebas.ok((select jsonb_array_length(documentos) = 2 and visa is null an
 
 -- Unidades: servicio, línea y documentos
 select pruebas.falla($q$ select guardar_unidad('{"tipo":"tractocamion","numero":"UNI-1","empresa_id":"10000000-0000-0000-0000-000000000002"}') $q$,
-  'una del grupo', 'UNI-1 La línea de la unidad es una del grupo');
+  'líneas de caseta', 'UNI-1 La línea de la unidad es una de las de caseta');
 select guardar_unidad(jsonb_build_object('tipo', 'tractocamion', 'numero', 'UNI-1', 'servicio', 'b1_transfer',
   'empresa_id', (select id from empresas where nombre = 'MILLENNIAL')));
 select pruebas.ok((select jsonb_array_length(documentos_faltantes) = 6 and linea = 'MILLENNIAL'
@@ -2062,11 +2074,13 @@ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
   'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
   'caja_numero', 'ASK-1', 'condicion_caja', 'vacia', 'inspecciones', jsonb_build_array(pruebas.insp('caja', 3))));
 reset role;
-select pruebas.ok(not exists (select 1 from ordenes_trabajo o join unidades u on u.id = o.unidad_id where u.numero = 'ASK-1'),
-  'ASK-1 Si el guardia dice que no, la anomalía no abre OT (solo el correo)');
 set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-00000000000d');
-select autorizar_movimiento((select m.id from movimientos m join unidades u on u.id = m.caja_id where u.numero = 'ASK-1'), 'Entra');
+select autorizar_movimiento((select m.id from movimientos m join unidades u on u.id = m.caja_id where u.numero = 'ASK-1'), 'Entra', false);
+reset role;
+select pruebas.ok(not exists (select 1 from ordenes_trabajo o join unidades u on u.id = o.unidad_id where u.numero = 'ASK-1'),
+  'ASK-1 Si al autorizar se dice que no, la anomalía no abre OT (solo el correo)');
+set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 -- Al salir encuentra otra anomalía y SÍ la manda a taller
 select registrar_movimiento(pruebas.extra() || jsonb_build_object(
@@ -2074,25 +2088,35 @@ select registrar_movimiento(pruebas.extra() || jsonb_build_object(
   'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'caja',
   'caja_id', (select id from unidades where numero = 'ASK-1'),
   'caja_numero', 'ASK-1', 'condicion_caja', 'vacia', 'inspecciones', jsonb_build_array(pruebas.insp('caja', 5))));
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select autorizar_movimiento((select m.id from movimientos m join unidades u on u.id = m.caja_id
+                              where u.numero = 'ASK-1' and m.tipo_movimiento = 'salida'), 'Sale', true);
 reset role;
 select pruebas.ok((select o.estado = 'solicitud' and o.falla like 'Reportado en caseta al salir:%'
                      from ordenes_trabajo o join unidades u on u.id = o.unidad_id where u.numero = 'ASK-1'),
-  'ASK-2 Si dice que sí (también al salir), se abre la solicitud de OT');
+  'ASK-2 Si al autorizar se dice que sí (también al salir), se abre la solicitud de OT');
 set role authenticated;
 
 -- La solicitud no se cancela; rechazada sigue visible en patio
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'linea_id', '10000000-0000-0000-0000-000000000002',
+  'id', 'a0000000-0000-0000-0000-0000000a5c03', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'ASK-3', 'condicion_caja', 'vacia', 'inspecciones', jsonb_build_array(pruebas.insp('caja', 2))));
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select autorizar_movimiento('a0000000-0000-0000-0000-0000000a5c03', 'Entra', true);
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
 select pruebas.falla(format('select cancelar_ot(%L, %L)',
-  (select o.id from ordenes_trabajo o join unidades u on u.id = o.unidad_id where u.numero = 'ASK-1'), 'x'),
+  (select o.id from ordenes_trabajo o join unidades u on u.id = o.unidad_id where u.numero = 'ASK-3'), 'x'),
   'no se cancela', 'CANC-1 Una OT en solicitud no se cancela: se acepta o se rechaza');
-select responder_solicitud_ot((select o.id from ordenes_trabajo o join unidades u on u.id = o.unidad_id where u.numero = 'ASK-1'),
+select responder_solicitud_ot((select o.id from ordenes_trabajo o join unidades u on u.id = o.unidad_id where u.numero = 'ASK-3'),
   false, 'Lo repara su línea');
 select pruebas.como('00000000-0000-0000-0000-00000000000d');
 select pruebas.ok((select t ->> 'ultima_estado' = 'rechazada' and t ->> 'ultima_motivo' = 'Lo repara su línea' and t ->> 'ot' is null
-                     from taller_de_unidad((select id from unidades where numero = 'ASK-1')) t),
+                     from taller_de_unidad((select id from unidades where numero = 'ASK-3')) t),
   'PAT-1 Rechazada: la ficha de la unidad sigue mostrando la OT y el motivo');
 select pruebas.ok(exists (select 1 from jsonb_array_elements(taller_en_patio()) x
-                           where x ->> 'unidad_id' = (select id::text from unidades where numero = 'ASK-1')
+                           where x ->> 'unidad_id' = (select id::text from unidades where numero = 'ASK-3')
                              and x ->> 'estado' = 'rechazada'),
   'PAT-2 Y la lista del patio la marca');
 select pruebas.ok(exists (select 1 from jsonb_array_elements(taller_en_patio()) x
@@ -2120,13 +2144,68 @@ select pruebas.ok((select e.nombre = 'TRANSPORTES DEL SUR' from unidades u join 
                   and (select count(*) = 1 from empresas where nombre = 'TRANSPORTES DEL SUR'),
   'LINC-2 Una línea escrita a mano (OTRA) se guarda en esa entrada sin duplicarse');
 set role authenticated;
-select pruebas.como('00000000-0000-0000-0000-00000000000a');
-select guardar_ajustes_taller(jsonb_build_object('lineas_caseta',
-  (select jsonb_agg(id) from empresas where nombre in ('STX', 'PURE'))));
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
-select pruebas.ok((select (c -> 'lineas') @> '[{"nombre":"PURE"}]' and not (c -> 'lineas') @> '[{"nombre":"JIGSAW"}]'
+select pruebas.falla($q$ select guardar_lineas_caseta('{}') $q$, 'Solo taller', 'LINC-3 El guardia no cambia las líneas');
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');  -- taller
+select pruebas.falla(format('select guardar_lineas_caseta(%L)', jsonb_build_object(
+  'excepciones', jsonb_build_array('10000000-0000-0000-0000-000000000002'),
+  'permisionarios', jsonb_build_array('10000000-0000-0000-0000-000000000002'))),
+  'solo puede estar en un grupo', 'LINC-4 Una línea va en un solo grupo');
+select guardar_lineas_caseta(jsonb_build_object(
+  'propias', '[]'::jsonb,
+  'excepciones', (select jsonb_agg(id) from empresas where nombre in ('MILLENNIAL', 'JIGSAW')),
+  'permisionarios', jsonb_build_array('10000000-0000-0000-0000-000000000002')));
+select pruebas.ok((select (c -> 'lineas') @> '[{"nombre":"PURE","grupo":"permisionario"},{"nombre":"MILLENNIAL","grupo":"excepcion"}]'
+                          and (c -> 'lineas') @> '[{"id":"10000000-0000-0000-0000-000000000001","grupo":"propia"}]'
+                          and not (c -> 'lineas') @> '[{"nombre":"TRANSPORTES DEL SUR"}]'
                      from catalogo_caseta() c),
-  'LINC-3 El administrador elige qué líneas ve caseta');
+  'LINC-5 Taller elige propias, excepciones y permisionarios; la principal siempre es propia');
+select agregar_linea_caseta('juan perez', 'permisionario');
+select renombrar_linea((select id from empresas where nombre = 'JUAN PEREZ'), 'Juan Pérez García');
+select pruebas.ok((select (c -> 'lineas') @> '[{"nombre":"JUAN PÉREZ GARCÍA","grupo":"permisionario"}]' from catalogo_caseta() c),
+  'LINC-6 Taller agrega un permisionario y le cambia el nombre');
+select pruebas.falla(format('select renombrar_linea(%L, %L)', (select id from empresas where nombre = 'JUAN PÉREZ GARCÍA'), 'pure'),
+  'Ya existe otra línea', 'LINC-7 No se repite el nombre');
+
+-- Taller: cuenta la línea transportista del viaje
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'empresa_id', '10000000-0000-0000-0000-000000000002', 'linea_id', '10000000-0000-0000-0000-000000000001',
+  'id', 'a0000000-0000-0000-0000-0000000a7101', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'VIA-1', 'condicion_caja', 'vacia', 'inspecciones', jsonb_build_array(pruebas.insp('caja', 2))));
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select autorizar_movimiento('a0000000-0000-0000-0000-0000000a7101', 'Entra', true);
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok((select autoriza_linea = 'PURE' and autoriza_grupo = 'permisionario'
+                     from v_ordenes_trabajo where unidad_numero = 'VIA-1'),
+  'VIAJE-1 Caja propia traída por un permisionario: la reparación la autoriza el permisionario');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'empresa_id', '10000000-0000-0000-0000-000000000001', 'linea_id', '10000000-0000-0000-0000-000000000002',
+  'id', 'a0000000-0000-0000-0000-0000000a7102', 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'VIA-2', 'condicion_caja', 'vacia', 'inspecciones', jsonb_build_array(pruebas.insp('caja', 2))));
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select autorizar_movimiento('a0000000-0000-0000-0000-0000000a7102', 'Entra', true);
+select solicitar_ot(jsonb_build_object('unidad_id', (select id from unidades where numero = 'VIA-1'), 'falla', 'Otra'));
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok((select autoriza_empresa_id is null and cliente_empresa_id is null
+                     from v_ordenes_trabajo where unidad_numero = 'VIA-2'),
+  'VIAJE-2 Caja de otra línea en viaje propio: taller decide, sin cobro');
+select responder_solicitud_ot((select id from v_ordenes_trabajo where unidad_numero = 'VIA-2'), true, null);
+select pruebas.ok((select estado = 'diagnostico' from v_ordenes_trabajo where unidad_numero = 'VIA-2'),
+  'VIAJE-3 Viaje propio: taller acepta sin pedir autorización a nadie');
+
+-- Unidades: solo las registra taller; se pueden quitar de la lista
+select guardar_unidad(jsonb_build_object('tipo', 'caja', 'numero', 'VIA-2',
+  'empresa_id', '10000000-0000-0000-0000-000000000002'));
+select pruebas.ok((select count(*) = 1 and bool_and(propia) from unidades where numero = 'VIA-2'),
+  'REG-1 Taller registra una caja que ya pasó por caseta (mismo registro)');
+select pruebas.falla(format('select quitar_unidad_registrada(%L)', (select id from unidades where numero = 'VIA-2')),
+  'OT abierta', 'REG-2 Con OT abierta no se quita');
+select quitar_unidad_registrada((select id from unidades where numero = 'UNI-1'));
+select pruebas.ok((select not propia from unidades where numero = 'UNI-1')
+                  and not (select (c -> 'unidades') @> '[{"numero":"UNI-1"}]' from catalogo_caseta() c),
+  'REG-3 Taller quita una unidad de la lista (su historial se conserva)');
 reset role;
 
 -- Resumen final del patio

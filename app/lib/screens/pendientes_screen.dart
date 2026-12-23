@@ -207,14 +207,43 @@ class _DetallePendienteState extends State<_DetallePendiente> {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
+
+    // Primero se autoriza; si hay fallas, se decide si van a taller
+    bool? enviarTaller;
+    if (accion == 'autorizar') {
+      final fallas = await _repo.fallasDeMovimiento(widget.p.id);
+      if (!mounted) return;
+      if (fallas != null) {
+        enviarTaller = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (c) => AlertDialog(
+            icon: const Icon(Icons.build_circle_outlined, color: Colors.deepOrange, size: 48),
+            title: const Text('¿Enviar reporte a taller?'),
+            content: SingleChildScrollView(
+              child: Text('Fallas anotadas por caseta:\n$fallas\n\n'
+                  'Sí: taller recibe una solicitud de OT.\n'
+                  'No: solo queda el correo (por ejemplo, si la línea es externa y ella la repara).'),
+            ),
+            actions: [
+              OutlinedButton(onPressed: () => Navigator.pop(c, false), child: const Text('No, solo correo')),
+              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sí, a taller')),
+            ],
+          ),
+        );
+        if (enviarTaller == null || !mounted) return;
+      }
+    }
 
     setState(() => _enviando = true);
     try {
       String mensaje;
       if (accion == 'autorizar') {
-        await _repo.autorizar(widget.p.id, _motivo.text.trim());
-        mensaje = 'Autorizado. La unidad quedó liberada.';
+        await _repo.autorizar(widget.p.id, _motivo.text.trim(), enviarTaller: enviarTaller);
+        mensaje = enviarTaller == true
+            ? 'Autorizado. La unidad quedó liberada y taller recibió la solicitud.'
+            : 'Autorizado. La unidad quedó liberada.';
       } else if (accion == 'rechazar') {
         await _repo.rechazar(widget.p.id, _motivo.text.trim());
         mensaje = widget.p.tipoMovimiento == 'entrada'

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'comun.dart';
 import 'datos_taller.dart';
+import 'lineas_screen.dart';
 
 /// Un campo numérico de ajustes.
 class _Campo {
@@ -62,9 +63,6 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
   late Future<(Fila, List<Fila>)> _datos = _cargar();
   final _form = GlobalKey<FormState>();
   final _c = <String, TextEditingController>{};
-  String? _empresa;
-  final _grupo = <String>{};
-  final _caseta = <String>{};
   bool _cargado = false;
   bool _enviando = false;
 
@@ -84,26 +82,11 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
     final p = <String, dynamic>{
       for (final g in _grupos)
         for (final c in g.campos) c.clave: num.tryParse(_c[c.clave]!.text.replaceAll(',', '').trim()),
-      'empresa_propia_id': _empresa,
-      'lineas_grupo': {..._grupo, ?_empresa}.toList(),
-      'lineas_caseta': _caseta.toList(),
     };
     final ok = await intentar(context, () => DatosTaller.guardarAjustes(p), exito: 'Ajustes guardados');
     if (!mounted) return;
     setState(() => _enviando = false);
     if (ok) Navigator.pop(context);
-  }
-
-  Future<void> _agregarLinea() async {
-    final nombre = await pedirMotivo(context, 'Agregar línea a la lista de caseta', ayuda: 'Nombre de la línea');
-    if (nombre == null || !mounted) return;
-    String? id;
-    if (await intentar(context, () async => id = await DatosTaller.agregarLineaCaseta(nombre), exito: 'Línea agregada')) {
-      setState(() {
-        _caseta.add(id!);
-        _datos = _cargar();
-      });
-    }
   }
 
   Widget _campo(_Campo c) => TextFormField(
@@ -162,7 +145,7 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
           if (!snap.hasData) {
             return EstadoCarga(snap: snap, reintentar: () => setState(() { _datos = _cargar(); }));
           }
-          final (ajustes, empresas) = snap.data!;
+          final (ajustes, _) = snap.data!;
           if (!_cargado) {
             _cargado = true;
             for (final g in _grupos) {
@@ -170,9 +153,6 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
                 _c[c.clave] = TextEditingController(text: '${ajustes[c.clave] ?? ''}');
               }
             }
-            _empresa = ajustes['empresa_propia_id'] as String?;
-            _grupo.addAll([for (final x in (ajustes['lineas_grupo'] as List? ?? const [])) '$x']);
-            _caseta.addAll([for (final x in (ajustes['lineas_caseta'] as List? ?? ajustes['lineas_grupo'] as List? ?? const [])) '$x']);
           }
           final tema = Theme.of(context);
           return Form(
@@ -185,57 +165,16 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
                   for (final g in _grupos)
                     _tarjeta(g.titulo, g.icono, g.color, [for (final c in g.campos) _campo(c)]),
                   const _EspacioUsado(),
-                  _tarjeta('Caseta', Icons.security_outlined, const Color(0xFF1E88E5), [
-                    DropdownButtonFormField<String?>(
-                      initialValue: empresas.any((e) => e['id'] == _empresa) ? _empresa : null,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Línea de STX',
-                        helperText: 'Las unidades y operadores nuevos quedan en esta línea',
-                        isDense: true,
-                      ),
-                      items: [
-                        const DropdownMenuItem<String?>(value: null, child: Text('Sin seleccionar')),
-                        for (final e in empresas)
-                          DropdownMenuItem<String?>(value: e['id'] as String, child: Text('${e['nombre']}')),
-                      ],
-                      onChanged: (v) => setState(() => _empresa = v),
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 16),
+                    child: ListTile(
+                      leading: const Icon(Icons.alt_route, color: Color(0xFF1E88E5)),
+                      title: const Text('Líneas de caseta'),
+                      subtitle: const Text('Propias, excepciones y permisionarios: lo administra taller'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const LineasCasetaScreen())),
                     ),
-                    const SizedBox(height: 16),
-                    Text('Líneas del grupo', style: tema.textTheme.titleSmall),
-                    Text('Sus unidades son de casa: expediente, diésel y OT sin cobro. '
-                        'Las de otras líneas que pasen por taller quedan como servicio a esa línea.',
-                        style: tema.textTheme.bodySmall),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, runSpacing: 4, children: [
-                      for (final e in empresas)
-                        FilterChip(
-                          label: Text('${e['nombre']}'),
-                          selected: _grupo.contains(e['id']) || e['id'] == _empresa,
-                          onSelected: e['id'] == _empresa
-                              ? null
-                              : (v) => setState(() => v ? _grupo.add(e['id'] as String) : _grupo.remove(e['id'])),
-                        ),
-                    ]),
-                    const SizedBox(height: 20),
-                    Text('Líneas en la lista de caseta', style: tema.textTheme.titleSmall),
-                    Text('Solo estas aparecen al guardia en entradas y salidas. Cualquier otra se escribe a mano con «OTRA».',
-                        style: tema.textTheme.bodySmall),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, runSpacing: 4, children: [
-                      for (final e in empresas)
-                        FilterChip(
-                          label: Text('${e['nombre']}'),
-                          selected: _caseta.contains(e['id']),
-                          onSelected: (v) => setState(() => v ? _caseta.add(e['id'] as String) : _caseta.remove(e['id'])),
-                        ),
-                      ActionChip(
-                        avatar: const Icon(Icons.add, size: 18),
-                        label: const Text('Agregar línea'),
-                        onPressed: _agregarLinea,
-                      ),
-                    ]),
-                  ]),
+                  ),
                   Text('Los cambios aplican a partir de ahora; no recalculan lo ya registrado.',
                       style: tema.textTheme.bodySmall, textAlign: TextAlign.center),
                 ],

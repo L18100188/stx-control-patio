@@ -8,7 +8,8 @@ class OpcionCaseta {
   final String nombre;
   final String? detalle;
   final String? empresaId;
-  const OpcionCaseta(this.id, this.nombre, {this.detalle, this.empresaId});
+  final String? seccion; // encabezado del grupo en la lista (ej. 'Permisionarios')
+  const OpcionCaseta(this.id, this.nombre, {this.detalle, this.empresaId, this.seccion});
 
   ItemCatalogo get item => ItemCatalogo(id, nombre, empresaId: empresaId);
 }
@@ -165,18 +166,30 @@ class _ListaState extends State<_Lista> {
           ),
           Expanded(
             child: ListView(children: [
-              for (final o in filtrada)
+              for (final (i, o) in filtrada.indexed) ...[
+                if (o.seccion != null && (i == 0 || filtrada[i - 1].seccion != o.seccion))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text(o.seccion!,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
+                  ),
                 ListTile(
                   title: Text(o.nombre),
                   subtitle: o.detalle == null ? null : Text(o.detalle!),
                   onTap: () => Navigator.pop(context, o.item),
                 ),
+              ],
               if (filtrada.isEmpty && q.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(16),
                   child: Text('No hay registrados. Usa la opción de escribir.', textAlign: TextAlign.center),
                 ),
               const Divider(),
+              if (!exacto && filtrada.any((o) => o.seccion != null))
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: Text('Otros'),
+                ),
               if (!exacto)
                 ListTile(
                   leading: const Icon(Icons.edit_outlined),

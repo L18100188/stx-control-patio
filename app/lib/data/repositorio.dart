@@ -381,8 +381,21 @@ class Repositorio {
     return lista;
   }
 
-  Future<void> autorizar(String movimientoId, String motivo) =>
-      _db.rpc('autorizar_movimiento', params: {'p_movimiento': movimientoId, 'p_motivo': motivo});
+  Future<void> autorizar(String movimientoId, String motivo, {bool? enviarTaller}) =>
+      _db.rpc('autorizar_movimiento', params: {
+        'p_movimiento': movimientoId,
+        'p_motivo': motivo,
+        'p_enviar_taller': ?enviarTaller,
+      });
+
+  /// Fallas que caseta anotó (para preguntar si va a taller al autorizar). Null si no hay.
+  Future<String?> fallasDeMovimiento(String movimientoId) async {
+    try {
+      return await _db.rpc('fallas_de_movimiento', params: {'p_mov': movimientoId}) as String?;
+    } catch (_) {
+      return null; // base sin actualizar
+    }
+  }
 
   Future<void> rechazar(String movimientoId, String motivo) =>
       _db.rpc('rechazar_movimiento', params: {'p_movimiento': movimientoId, 'p_motivo': motivo});

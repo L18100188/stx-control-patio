@@ -40,6 +40,28 @@ void main() {
     expect(find.text('Escrito a mano (no está en la lista)'), findsOneWidget);
   });
 
+  testWidgets('Selector de caseta: agrupa propias/excepciones, permisionarios y otros', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SelectorCaseta(
+          etiqueta: 'Empresa transportista',
+          opciones: const [
+            OpcionCaseta('1', 'STX', seccion: 'Propias y excepciones'),
+            OpcionCaseta('2', 'JUAN PEREZ', seccion: 'Permisionarios'),
+          ],
+          textoOtro: 'OTRA empresa (escribir el nombre)',
+          valor: null,
+          onCambio: (_) {},
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Empresa transportista'));
+    await tester.pumpAndSettle();
+    expect(find.text('Propias y excepciones'), findsOneWidget);
+    expect(find.text('Permisionarios'), findsOneWidget);
+    expect(find.text('Otros'), findsOneWidget);
+  });
+
   for (final tipo in TipoMovimiento.values) {
     testWidgets('Pantalla de ${tipo.name} se dibuja sin errores', (tester) async {
       tester.view.physicalSize = const Size(412, 900);

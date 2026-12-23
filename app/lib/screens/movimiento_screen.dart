@@ -81,7 +81,11 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   // El guardia decide si las anomalías van a taller
   bool _enviarTaller = false;
 
-  List<OpcionCaseta> get _lineas => [for (final l in _cat.lineas) OpcionCaseta(l['id'] as String, '${l['nombre']}')];
+  List<OpcionCaseta> get _lineas => [
+        for (final l in _cat.lineas)
+          OpcionCaseta(l['id'] as String, '${l['nombre']}',
+              seccion: l['grupo'] == 'permisionario' ? 'Permisionarios' : 'Propias y excepciones'),
+      ];
 
   List<OpcionCaseta> get _operadores => [
         for (final o in _cat.operadores)
@@ -173,6 +177,13 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   bool get _selloMal => _esEntrada && _cargada && _sellos.any((s) => s.condicion != 'integro');
 
   /// Hay anomalía o daño: se pide al menos una foto de evidencia.
+  /// Anomalías que dejan el registro pendiente de autorización (el servidor decide lo mismo)
+  bool get _requiereAutorizacion =>
+      _selloMal ||
+      (_inspCaja?.tieneAnomalia ?? false) ||
+      (_inspTracto?.tieneAnomalia ?? false) ||
+      _sellos.any((s) => s.condicion == 'danado' || s.condicion == 'violado');
+
   bool get _hayFalla =>
       _selloMal ||
       (_inspCaja?.tieneAnomalia ?? false) ||
@@ -306,8 +317,10 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       if (ok != true || !mounted) return;
     }
 
-    // Hay anomalías: el guardia decide si se manda a taller (hay líneas externas que reparan ellas)
-    if (_hayFalla) {
+    // Hay anomalías: si van a autorización, el que autoriza decide si va a taller.
+    // Si no (solo daños o llantas del intercambio), lo decide el guardia (hay líneas externas que reparan ellas).
+    _enviarTaller = false;
+    if (_hayFalla && !_requiereAutorizacion) {
       final r = await showDialog<bool>(
         context: context,
         barrierDismissible: false,

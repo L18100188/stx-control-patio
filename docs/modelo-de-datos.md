@@ -45,6 +45,7 @@ Base de datos en **Supabase (PostgreSQL)**. Todo el SQL está en `supabase/migra
 | `20270106000042_sin_anular_cargas.sql` | Las cargas de diésel ya no se anulan; la app pide confirmar el resumen antes de guardar |
 | `20270107000043_lineas_documentos_entrada.sql` | Líneas del grupo (STX, MILLENNIAL, JIGSAW); solicitud de OT para cualquier unidad (otras líneas = servicio); documentos de operadores por tipo y de unidades por servicio; entrada de taller con fecha; reporte avanzado sin datos dudosos |
 | `20270108000044_caseta_listas_preguntar_taller.sql` | OT visible en patio (también rechazada); la solicitud no se cancela; listas de caseta (líneas elegidas, operadores y unidades de taller, OTRA a mano); el guardia decide si la anomalía va a taller |
+| `20270109000045_lineas_taller_autoriza_linea.sql` | Taller administra las líneas de caseta (propias, excepciones, permisionarios); solo taller registra unidades (se quitan las marcadas solas); primero se autoriza y al autorizar se decide si va a taller; la línea transportista del viaje decide quién autoriza la reparación (`ordenes_trabajo.autoriza_empresa_id`) |
 | `20261219000024_avisos_caseta_director.sql` | La directora elige si recibe los avisos de caseta en su teléfono (apagados de inicio) |
 | `20261219000023_director_admin.sql` | Director(a) con los mismos permisos que el admin (`mi_rol()` la cuenta como admin) |
 | `20261218000022_taller_base.sql` | Taller Fase 0: permisos por módulo, unidades propias con documentos, operadores de STX, proveedores y ajustes de taller |
@@ -126,7 +127,7 @@ Los usuarios nuevos nacen **desactivados** (`activo = false`) y no ven nada. El 
 
 ## Pruebas
 
-`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 472 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
+`supabase/tests/correr_pruebas.sh` crea una base local, aplica las migraciones y corre 485 pruebas. Esas pruebas cubren todos los escenarios de aceptación de la sección 10 del plan, además de los de seguridad.
 
 ## Pendiente antes de producción
 

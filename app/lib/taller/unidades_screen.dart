@@ -234,6 +234,26 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
     }
   }
 
+  /// Unidad que no interesa tener registrada (solo pasa por caseta): sale de las listas, su historial se queda.
+  Future<void> _quitar(Fila u) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('¿Quitar ${u['numero']} de la lista?'),
+        content: const Text('Deja de aparecer en unidades, diésel y en las listas de caseta. '
+            'Su historial de entradas, salidas y OT se conserva. Si después la necesitas, dala de alta otra vez.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Quitar')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (await intentar(context, () => DatosTaller.quitarUnidadRegistrada(widget.id), exito: 'Unidad quitada de la lista')) {
+      if (mounted) Navigator.pop(context, true);
+    }
+  }
+
   Future<void> _documento({Fila? doc, String? tipo}) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -268,11 +288,20 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
               if (u != null && widget.puedeEditar) ...[
                 IconButton(tooltip: 'Editar datos', onPressed: _editar, icon: const Icon(Icons.edit_outlined)),
                 PopupMenuButton<String>(
-                  onSelected: (_) => _baja(u),
+                  onSelected: (v) => v == 'quitar' ? _quitar(u) : _baja(u),
                   itemBuilder: (_) => [
                     PopupMenuItem(
                       value: 'baja',
                       child: Text(u['activa'] == true ? 'Dar de baja' : 'Reactivar'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'quitar',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.playlist_remove),
+                        title: Text('Quitar de la lista'),
+                        subtitle: Text('No es nuestra: solo pasa por caseta'),
+                      ),
                     ),
                   ],
                 ),
@@ -678,7 +707,14 @@ class _UnidadFormScreenState extends State<UnidadFormScreen> {
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('La de STX (por omisión)')),
                         for (final l in lineas)
-                          DropdownMenuItem<String?>(value: l['id'] as String, child: Text('${l['nombre']}')),
+                          DropdownMenuItem<String?>(
+                            value: l['id'] as String,
+                            child: Text('${l['nombre']}${switch (l['grupo']) {
+                              'excepcion' => '  · excepción',
+                              'permisionario' => '  · permisionario',
+                              _ => '',
+                            }}'),
+                          ),
                       ],
                       onChanged: (v) => setState(() => _linea = v),
                     ),

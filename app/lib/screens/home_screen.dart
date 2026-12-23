@@ -317,6 +317,9 @@ class _HomeScreenState extends State<HomeScreen> {
           () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller, autoriza: perfil.esAdmin))),
       _Opcion('Operadores', Icons.groups_outlined, 'Altas y bajas de operadores', const Color(0xFF00838F),
           () => _abrirTaller(() => taller.OperadoresScreen(puedeEditar: perfil.administraTaller))),
+      if (perfil.administraTaller)
+        _Opcion('Líneas de caseta', Icons.alt_route, 'Propias, excepciones y permisionarios', const Color(0xFF1E88E5),
+            () => _abrirTaller(() => taller.LineasCasetaScreen())),
       _Opcion('Proveedores', Icons.storefront_outlined, 'Talleres, refacciones y llantas', const Color(0xFF6D4C41),
           () => _abrirTaller(() => taller.ProveedoresScreen(puedeEditar: perfil.administraTaller))),
     ],

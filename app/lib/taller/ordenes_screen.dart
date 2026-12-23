@@ -548,7 +548,13 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
   /// Solicitud de despacho o caseta: taller la acepta (pasa a taller) o la rechaza.
   Future<void> _responderSolicitud(Fila o, bool aceptar) async {
     String? motivo;
-    if (aceptar) {
+    final autoriza = o['autoriza_linea'] as String?;
+    if (aceptar && autoriza != null) {
+      // Viaje de otra línea: la reparación la autoriza esa línea
+      motivo = await pedirTexto(context, 'Aceptar la solicitud ${o['folio_texto']}',
+          etiqueta: '¿Quién de $autoriza autorizó la reparación?', obligatorio: true, boton: 'Aceptar');
+      if (motivo == null) return;
+    } else if (aceptar) {
       final ok = await showDialog<bool>(
         context: context,
         builder: (d) => AlertDialog(
@@ -823,6 +829,14 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                 if (o['cliente'] != null) ...[
                   const SizedBox(height: 6),
                   Etiqueta('Servicio a ${o['cliente']} (se cobra)', const Color(0xFF6A1B9A), icono: Icons.handshake_outlined),
+                ],
+                if (o['autoriza_linea'] != null) ...[
+                  const SizedBox(height: 6),
+                  Etiqueta(
+                      'Viaje de ${o['autoriza_linea']}${o['autoriza_grupo'] == 'permisionario' ? ' (permisionario)' : ''}: '
+                      'la reparación la autoriza esa línea',
+                      const Color(0xFFEF6C00),
+                      icono: Icons.verified_user_outlined),
                 ],
                 if (o['operador_asignado'] != null) ...[
                   const SizedBox(height: 6),

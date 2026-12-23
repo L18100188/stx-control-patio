@@ -307,3 +307,21 @@ Dentro de cada OT aparecen tres tarjetas nuevas: **Cotizaciones**, **Facturas** 
 **Incidencias**: con *Falla mecánica*, al enviar pregunta si va a taller. Sí: elige la unidad, abre la misma solicitud que usa el despachador y además manda el correo. No: solo el correo.
 
 **Instalar:** ejecuta `supabase/migrations/20270108000044_caseta_listas_preguntar_taller.sql`, genera el APK y la web 2.10.0 y elige en *Ajustes de taller › Caseta* las líneas que verá el guardia (al principio están STX, MILLENNIAL y JIGSAW).
+
+### Versión 2.11.0: líneas de caseta en taller y quién autoriza la reparación
+
+**Líneas de caseta** (menú de taller): cada línea va en un grupo. Al tocarla se cambia de grupo o de nombre; con *Agregar línea* se da de alta una nueva o un permisionario.
+- *Propias*: viaje propio, taller decide la reparación. La línea principal (STX) siempre es propia.
+- *Excepciones*: aparecen en caseta; la reparación la autoriza su línea (al principio MILLENNIAL y JIGSAW).
+- *Permisionarios*: aparecen en caseta en su propio grupo; la reparación la autoriza el permisionario.
+- *No aparecen*: el guardia las escribe a mano con «OTRA».
+
+Esto vale para la empresa transportista y para la línea dueña de la caja. Ya no existe el campo *Línea de STX* en Ajustes.
+
+**Unidades**: solo las que da de alta taller aparecen en las listas. Las que se habían marcado solas al pasar por caseta (sin datos ni documentos) se quitaron. En el expediente, *⋮ › Quitar de la lista* saca una unidad que no interesa (su historial se conserva).
+
+**Anomalías en entradas y salidas**: si el registro queda por autorizar, el guardia ya no pregunta. Al autorizar, el despachador ve las fallas y decide *¿Enviar reporte a taller?*. Si solo hay daños o llantas del intercambio (no necesita autorización), pregunta el guardia.
+
+**Quién autoriza en taller**: cuenta la línea transportista del viaje. Si es propia, taller acepta como siempre. Si es otra, la OT lo indica y para aceptar la solicitud se anota quién de esa línea autorizó.
+
+**Instalar:** ejecuta `supabase/migrations/20270109000045_lineas_taller_autoriza_linea.sql`, instala la app 2.11.0 y revisa en *Líneas de caseta* los grupos.

@@ -336,8 +336,22 @@ class DatosTaller {
       [for (final m in (await _db.rpc('lineas_grupo') as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
 
   /// Agrega una línea (empresa) para la lista de caseta; regresa su id.
-  static Future<String> agregarLineaCaseta(String nombre) async =>
-      await _db.rpc('agregar_linea_caseta', params: {'p_nombre': nombre}) as String;
+  static Future<String> agregarLineaCaseta(String nombre, String grupo) async =>
+      await _db.rpc('agregar_linea_caseta', params: {'p_nombre': nombre, 'p_grupo': grupo}) as String;
+
+  /// Todas las líneas con su grupo (propia, excepcion, permisionario u otra).
+  static Future<List<Fila>> lineasTaller() async =>
+      [for (final m in (await _db.rpc('lineas_taller') as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
+
+  static Future<void> guardarLineasCaseta(List<String> propias, List<String> excepciones, List<String> permisionarios) =>
+      _db.rpc('guardar_lineas_caseta', params: {
+        'p': {'propias': propias, 'excepciones': excepciones, 'permisionarios': permisionarios},
+      });
+
+  static Future<void> renombrarLinea(String id, String nombre) =>
+      _db.rpc('renombrar_linea', params: {'p_id': id, 'p_nombre': nombre});
+
+  static Future<void> quitarUnidadRegistrada(String id) => _db.rpc('quitar_unidad_registrada', params: {'p_id': id});
 
   static Future<List<Fila>> empresas() async =>
       _lista(await _db.from('empresas').select('id, nombre').eq('activo', true).order('nombre'));
