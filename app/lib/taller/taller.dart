@@ -3,7 +3,9 @@
 library;
 
 export 'ajustes_taller_screen.dart';
+export 'analisis_screen.dart';
 export 'diesel_screen.dart';
+export 'entrada_taller_screen.dart';
 export 'gastos_screen.dart';
 export 'operadores_screen.dart';
 export 'ordenes_screen.dart';

@@ -37,10 +37,11 @@ const _grupos = [
   _Grupo('Rendimiento de diésel', Icons.speed, Color(0xFF2E7D32), [
     _Campo('rendimiento_minimo', 'Mínimo aceptable', sufijo: 'km/L', ayuda: 'Abajo se marca para revisar'),
     _Campo('rendimiento_maximo', 'Máximo creíble', sufijo: 'km/L', ayuda: 'Arriba, el km o el llenado están mal'),
-    _Campo('diesel_tolerancia_galones', 'Diferencia aceptada', sufijo: 'gal',
-        ayuda: 'Entre la pantalla y el totalizador'),
     _Campo('diesel_folio_inicial', 'Primer folio de diésel', ayuda: 'El papel llegó a D-6034'),
-    _Campo('diesel_dias_imagenes', 'Guardar fotos y firma', sufijo: 'días', ayuda: 'Después se borran'),
+  ]),
+  _Grupo('Fotos y espacio', Icons.photo_library_outlined, Color(0xFF00897B), [
+    _Campo('dias_fotos_ot', 'Fotos de las OT', sufijo: 'días', ayuda: 'Después de cerrar la OT se borran (las facturas no)'),
+    _Campo('diesel_dias_imagenes', 'Fotos y firma de diésel', sufijo: 'días', ayuda: 'Después se borran'),
   ]),
   _Grupo('Tanque de diésel', Icons.propane_tank_outlined, Color(0xFF6D4C41), [
     _Campo('tanque_capacidad_l', 'Capacidad del tanque', sufijo: 'L', opcional: true,
@@ -58,20 +59,14 @@ class AjustesTallerScreen extends StatefulWidget {
 }
 
 class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
-  late Future<(Fila, List<Fila>, num?)> _datos = _cargar();
+  late Future<(Fila, List<Fila>)> _datos = _cargar();
   final _form = GlobalKey<FormState>();
   final _c = <String, TextEditingController>{};
   String? _empresa;
-  num? _totalizador;
   bool _cargado = false;
   bool _enviando = false;
 
-  Future<(Fila, List<Fila>, num?)> _cargar() async {
-    final ajustes = await DatosTaller.ajustes();
-    final empresas = await DatosTaller.empresas();
-    final diesel = await DatosTaller.datosCargaDiesel(null);
-    return (ajustes, empresas, diesel['totalizador_inicial'] as num?);
-  }
+  Future<(Fila, List<Fila>)> _cargar() async => (await DatosTaller.ajustes(), await DatosTaller.empresas());
 
   @override
   void dispose() {
@@ -93,14 +88,6 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
     if (!mounted) return;
     setState(() => _enviando = false);
     if (ok) Navigator.pop(context);
-  }
-
-  Future<void> _cambiarTotalizador() async {
-    final nuevo = await showDialog<num>(
-      context: context,
-      builder: (_) => _DialogoTotalizador(actual: _totalizador),
-    );
-    if (nuevo != null && mounted) setState(() => _totalizador = nuevo);
   }
 
   Widget _campo(_Campo c) => TextFormField(
@@ -153,13 +140,13 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Ajustes de taller')),
-      body: FutureBuilder<(Fila, List<Fila>, num?)>(
+      body: FutureBuilder<(Fila, List<Fila>)>(
         future: _datos,
         builder: (context, snap) {
           if (!snap.hasData) {
             return EstadoCarga(snap: snap, reintentar: () => setState(() { _datos = _cargar(); }));
           }
-          final (ajustes, empresas, totalizador) = snap.data!;
+          final (ajustes, empresas) = snap.data!;
           if (!_cargado) {
             _cargado = true;
             for (final g in _grupos) {
@@ -168,7 +155,6 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
               }
             }
             _empresa = ajustes['empresa_propia_id'] as String?;
-            _totalizador = totalizador;
           }
           final tema = Theme.of(context);
           return Form(
@@ -180,25 +166,7 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
                 children: [
                   for (final g in _grupos)
                     _tarjeta(g.titulo, g.icono, g.color, [for (final c in g.campos) _campo(c)]),
-                  // Bomba: el totalizador se cambia aparte, con confirmación
-                  Card(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-                      leading: CircleAvatar(
-                        backgroundColor: const Color(0xFF1565C0).withValues(alpha: 0.15),
-                        child: const Icon(Icons.local_gas_station_outlined, color: Color(0xFF1565C0)),
-                      ),
-                      title: const Text('Totalizador de la bomba'),
-                      subtitle: Text(_totalizador == null
-                          ? 'Sin capturar. Captúralo antes de la primera carga (el contador de abajo).'
-                          : '${miles(_totalizador!.floor())}${_decimales(_totalizador!)} gal antes de la siguiente carga'),
-                      trailing: FilledButton.tonal(
-                        onPressed: _cambiarTotalizador,
-                        child: Text(_totalizador == null ? 'Capturar' : 'Cambiar'),
-                      ),
-                    ),
-                  ),
+                  const _EspacioUsado(),
                   _tarjeta('Caseta', Icons.security_outlined, const Color(0xFF1E88E5), [
                     DropdownButtonFormField<String?>(
                       initialValue: empresas.any((e) => e['id'] == _empresa) ? _empresa : null,
@@ -231,104 +199,6 @@ class _AjustesTallerScreenState extends State<AjustesTallerScreen> {
             : const Icon(Icons.save_outlined),
         label: const Text('Guardar'),
       ),
-    );
-  }
-}
-
-String _decimales(num n) {
-  final d = (n - n.floor()).toStringAsFixed(1);
-  return d == '0.0' ? '' : d.substring(1);
-}
-
-/// Pide la lectura nueva y confirma con 3 segundos de espera.
-class _DialogoTotalizador extends StatefulWidget {
-  final num? actual;
-  const _DialogoTotalizador({required this.actual});
-
-  @override
-  State<_DialogoTotalizador> createState() => _DialogoTotalizadorState();
-}
-
-class _DialogoTotalizadorState extends State<_DialogoTotalizador> {
-  final _valor = TextEditingController();
-  final _motivo = TextEditingController();
-  String? _error;
-  bool _enviando = false;
-
-  @override
-  void dispose() {
-    _valor.dispose();
-    _motivo.dispose();
-    super.dispose();
-  }
-
-  Future<void> _continuar() async {
-    final n = num.tryParse(_valor.text.replaceAll(',', '').trim());
-    if (n == null || n < 0) {
-      setState(() => _error = 'Captura la lectura del contador de abajo');
-      return;
-    }
-    if (widget.actual != null && _motivo.text.trim().isEmpty) {
-      setState(() => _error = 'Escribe por qué se cambia');
-      return;
-    }
-    final seguro = await confirmarConEspera(
-      context,
-      titulo: '¿Seguro que quieres cambiar el totalizador?',
-      mensaje: widget.actual == null
-          ? 'La primera carga se comparará contra $n galones.'
-          : 'Pasa de ${widget.actual} a $n galones. La siguiente carga se comparará contra la lectura nueva, '
-              'y el cambio queda registrado con tu nombre.',
-      boton: 'Sí, cambiar',
-    );
-    if (!seguro || !mounted) return;
-    setState(() => _enviando = true);
-    final ok = await intentar(context, () => DatosTaller.cambiarTotalizador(n, _motivo.text.trim()),
-        exito: 'Totalizador actualizado');
-    if (!mounted) return;
-    if (ok) {
-      Navigator.pop(context, n);
-    } else {
-      setState(() => _enviando = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.actual == null ? 'Capturar totalizador' : 'Cambiar totalizador'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(
-          'El contador de abajo de la bomba Fill-Rite, el que nunca se reinicia. '
-          'Cámbialo solo si se cambió o se reinició la bomba, o si se capturó mal.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _valor,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: 'Lectura nueva',
-            suffixText: 'gal',
-            helperText: widget.actual == null ? null : 'Actual: ${widget.actual} gal',
-          ),
-        ),
-        if (widget.actual != null)
-          TextField(
-            controller: _motivo,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(labelText: 'Motivo *'),
-          ),
-        if (_error != null) ...[
-          const SizedBox(height: 8),
-          Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        ],
-      ]),
-      actions: [
-        TextButton(onPressed: _enviando ? null : () => Navigator.pop(context), child: const Text('Cancelar')),
-        FilledButton(onPressed: _enviando ? null : _continuar, child: const Text('Continuar')),
-      ],
     );
   }
 }
@@ -387,6 +257,108 @@ class _ConfirmarConEsperaState extends State<_ConfirmarConEspera> {
           child: Text(_faltan > 0 ? '${widget.boton} ($_faltan)' : widget.boton),
         ),
       ],
+    );
+  }
+}
+
+/// Cuánto se ha usado del plan gratis de Supabase.
+class _EspacioUsado extends StatefulWidget {
+  const _EspacioUsado();
+
+  @override
+  State<_EspacioUsado> createState() => _EspacioUsadoState();
+}
+
+class _EspacioUsadoState extends State<_EspacioUsado> {
+  late final Future<Fila> _uso = DatosTaller.usoAlmacenamiento();
+
+  static String _mb(num b) {
+    final mb = b / (1024 * 1024);
+    return mb >= 1000 ? '${(mb / 1024).toStringAsFixed(2)} GB' : '${mb.toStringAsFixed(mb < 10 ? 1 : 0)} MB';
+  }
+
+  static const _nombres = {
+    'evidencias': 'Caseta y diésel (fotos y firmas)',
+    'taller': 'Taller (facturas, cotizaciones y fotos)',
+    'respaldos': 'Respaldos',
+  };
+
+  Widget _barra(BuildContext context, String titulo, num usado, num limite) {
+    final tema = Theme.of(context);
+    final p = limite <= 0 ? 0.0 : (usado / limite).clamp(0, 1).toDouble();
+    final (color, icono) = p >= 0.85
+        ? (const Color(0xFFDC3C3D), Icons.error_outline)
+        : p >= 0.6
+            ? (const Color(0xFFFBB315), Icons.warning_amber_rounded)
+            : (const Color(0xFF0AAC23), Icons.check_circle_outline);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text(titulo, style: tema.textTheme.titleSmall)),
+          Icon(icono, size: 16, color: color),
+          const SizedBox(width: 4),
+          Text('${_mb(usado)} de ${_mb(limite)} (${(p * 100).round()} %)', style: tema.textTheme.bodySmall),
+        ]),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: p,
+            minHeight: 10,
+            color: color,
+            backgroundColor: tema.colorScheme.surfaceContainerHighest,
+          ),
+        ),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: FutureBuilder<Fila>(
+          future: _uso,
+          builder: (context, snap) {
+            final u = snap.data;
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                const Icon(Icons.storage_outlined, color: Color(0xFF00897B)),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Espacio usado (plan gratis)', style: tema.textTheme.titleMedium)),
+              ]),
+              const SizedBox(height: 12),
+              if (snap.hasError)
+                Text('No se pudo leer el espacio usado.', style: tema.textTheme.bodySmall)
+              else if (u == null)
+                const LinearProgressIndicator()
+              else ...[
+                _barra(context, 'Base de datos', u['base_bytes'] as num, u['base_limite'] as num),
+                _barra(context, 'Archivos (fotos, PDF, XML)', u['archivos_bytes'] as num, u['archivos_limite'] as num),
+                for (final b in (u['buckets'] as List? ?? const []))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(children: [
+                      Expanded(child: Text(_nombres[b['bucket']] ?? '${b['bucket']}', style: tema.textTheme.bodySmall)),
+                      Text('${b['archivos']} archivos · ${_mb(b['bytes'] as num)}', style: tema.textTheme.bodySmall),
+                    ]),
+                  ),
+                const SizedBox(height: 8),
+                Text(
+                  'Para no pasar el límite: las fotos se reducen antes de subirse, las listas muestran miniaturas '
+                  'y las fotos viejas se borran solas (días arriba). Las facturas y los XML se conservan.',
+                  style: tema.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+              ],
+            ]);
+          },
+        ),
+      ),
     );
   }
 }

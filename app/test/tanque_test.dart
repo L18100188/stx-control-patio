@@ -13,7 +13,6 @@ void main() {
     'entradas_desde': 6000,
     'salidas_desde': 3500,
     'cargas_desde': 7,
-    'ultimo_totalizador': 197264,
     'precio_litro': 24.5,
   };
 

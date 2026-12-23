@@ -224,3 +224,42 @@ Dentro de cada OT aparecen tres tarjetas nuevas: **Cotizaciones**, **Facturas** 
 - Capacidad del tanque de diésel: 25,000 L.
 
 **Instalar:** ejecuta `supabase/migrations/20270102000038_caseta_taller_reportes.sql` y genera el APK y la web 2.7.0. No hay funciones que desplegar.
+
+### Versión 2.8.0: patio, operadores, análisis y espacio
+
+**Totalizador fuera**
+- Se quitó el totalizador (odómetro de abajo de la bomba) de todo el sistema: captura, notas, Excel, tanque, ajustes y correo. Las lecturas guardadas se borraron y la auditoría ya no las muestra. La directora lo lleva en su propio sistema.
+- Ahora se anula la **última carga de cada unidad** (antes, solo la última de todas).
+
+**Unidades y patio**
+- Al dar de alta una unidad, taller elige si **ya está en el patio**:
+  - *Sí*: se abre la **entrada al patio de taller** (km, operador, fila/cajón; para caja, vacía o cargada). Queda en el inventario en vivo. Con *Entra directo a taller* se abre su OT y queda "En taller".
+  - *No*: queda en el catálogo. Cuando llegue, el guardia le da entrada normal y caseta la reconoce (no se duplica).
+- La misma pantalla está en *Unidades de STX → icono de entrada* y en el expediente de cada unidad que esté fuera.
+
+**Solicitud de OT desde el inventario**
+- En *Patio*, a una unidad de STX ya no se le pone "En taller" a mano: el despachador, el guardia o el admin tocan **Solicitar OT a taller** (falla, prioridad, si puede rodar).
+- Taller recibe el aviso. En la OT toca **Aceptar solicitud** (la unidad pasa a "En taller" en el inventario y no sale hasta liberarla) o **Rechazar** (con motivo; quien la pidió recibe la respuesta).
+- Al cerrar la OT (liberada o cancelada) la unidad regresa sola a "En patio". Las unidades de otras líneas siguen con el botón *Enviar a taller*.
+
+**Operador asignado**
+- Cada tracto puede tener su operador: *Unidad 017 - Fernando Alvarado*. Se asigna desde el expediente de la unidad (*Asignar / Cambiar*) o desde *Operadores* (*Asignar unidad*).
+- Si la unidad entra a taller, se le da otra al operador y la anterior queda sin operador. Queda el historial de quién trajo cada unidad.
+- El relleno de diésel, la entrada de taller y la OT ponen solos al operador asignado.
+
+**Nueva OT**
+- Se elige **Tracto o Caja** con su icono. La caja no lleva kilometraje y sus sistemas no incluyen motor ni cabina. Al buscar la unidad se ve su operador y si ya tiene una OT abierta.
+
+**Análisis y gráficas** (menú de taller)
+- *Resumen*: rendimiento de la flota, costo de diésel por km, disponibilidad de tractos, días promedio en taller, fallas, costo de mantenimiento, litros y rellenos bajos; **hallazgos** automáticos con qué atender primero; gráfica de rendimiento por mes y de costo por mes (diésel + mantenimiento).
+- *Rendimiento*: mejores y peores unidades, km/L por unidad contra el mínimo y costo de diésel por km.
+- *Fallas*: unidades que más fallan (y cada cuántos días), tractos sin fallas, fallas por sistema, días parada y costo por unidad.
+- *Operadores*: mejores y por mejorar, km/L por operador y rellenos bajos.
+- Periodo de 30 días a 1 año o fechas libres; Excel con todas las tablas.
+
+**Fotos y archivos (plan gratis)**
+- Las imágenes de facturas, cotizaciones y fotos de OT se reducen a 1600 px en JPG antes de subirse.
+- Las fotos de OT guardan una **miniatura**; la lista descarga solo miniaturas y la foto completa se baja al abrirla. Las ligas se reutilizan una hora para no volver a descargar.
+- *Ajustes de taller → Fotos y espacio*: días que se guardan las fotos de OT (después de cerrarla) y de diésel, y cuánto se ha usado de la base (500 MB) y de los archivos (1 GB).
+
+**Instalar:** ejecuta en orden `supabase/migrations/20270103000039_taller_patio_operadores.sql` y `20270104000040_reportes_avanzados.sql`, despliega la función `enviar-correo` (correo de diésel sin totalizador y borrado de miniaturas) y genera el APK y la web 2.8.0.

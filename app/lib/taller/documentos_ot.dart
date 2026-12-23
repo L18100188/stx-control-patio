@@ -85,7 +85,7 @@ class _DocumentosOtState extends State<DocumentosOt> {
     ];
     Map<String, String> urls = const {};
     try {
-      urls = await DatosTaller.urlsArchivosOt(fotos);
+      urls = await DatosTaller.urlsMiniaturasOt(fotos);
     } catch (_) {}
     return (d, urls);
   }
@@ -184,13 +184,30 @@ class _DocumentosOtState extends State<DocumentosOt> {
     );
   }
 
-  void _verFoto(Fila d, String url) {
+  /// Abre la foto completa (en la lista solo se descarga la miniatura).
+  Future<void> _verFoto(Fila d, String miniatura) async {
+    String url = miniatura;
+    try {
+      url = await DatosTaller.urlArchivoOt('${d['archivo']}');
+    } catch (_) {}
+    if (!mounted) return;
     showDialog<void>(
       context: context,
       builder: (c) => Dialog(
         insetPadding: const EdgeInsets.all(12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Flexible(child: InteractiveViewer(child: Image.network(url, fit: BoxFit.contain))),
+          Flexible(
+            child: InteractiveViewer(
+              child: Image.network(url,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (_, w, p) => p == null
+                      ? w
+                      : Stack(alignment: Alignment.center, children: [
+                          Image.network(miniatura, fit: BoxFit.contain),
+                          const CircularProgressIndicator(),
+                        ])),
+            ),
+          ),
           ListTile(
             title: Text([
               if (d['momento'] != null) _momentos[d['momento']] ?? '',

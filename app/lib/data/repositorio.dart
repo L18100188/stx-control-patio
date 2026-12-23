@@ -265,6 +265,14 @@ class Repositorio {
     return {for (final f in filas) '${f['unidad_id']}': '${f['motivo']}'};
   }
 
+  /// Si la unidad es de STX y su OT abierta (si tiene): propia, ot_id, ot, ot_estado, ot_falla, operador.
+  Future<Map<String, dynamic>> tallerDeUnidad(String unidadId) async =>
+      Map<String, dynamic>.from(await _db.rpc('taller_de_unidad', params: {'p_unidad': unidadId}) as Map? ?? const {});
+
+  /// Pide a taller una OT para una unidad de STX (taller la acepta o la rechaza).
+  Future<Map<String, dynamic>> solicitarOt(Map<String, dynamic> p) async =>
+      Map<String, dynamic>.from(await _db.rpc('solicitar_ot', params: {'p': p}) as Map);
+
   /// Manda una notificación de prueba a los teléfonos de este usuario.
   Future<void> probarPush() => _db.rpc('probar_push');
 

@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../data/imagenes.dart';
+
 typedef Fila = Map<String, dynamic>;
 
 /// Acceso a los datos del módulo de taller. Todo cambio pasa por funciones
@@ -154,13 +156,13 @@ class DatosTaller {
   // Diésel (Fase 2)
   static Future<List<Fila>> tractos() async => _lista(await _db
       .from('v_unidades_propias')
-      .select('id, numero, km_actual')
+      .select('id, numero, km_actual, operador_id, operador_asignado, ubicacion, ot_abierta')
       .eq('tipo', 'tractocamion')
       .eq('activa', true)
       .order('numero'));
 
   static Future<List<Fila>> operadoresActivos() async =>
-      _lista(await _db.from('v_operadores_propios').select('id, nombre').eq('activo', true).order('nombre'));
+      _lista(await _db.from('v_operadores_propios').select('id, nombre, unidad_id, unidad_asignada').eq('activo', true).order('nombre'));
 
   static Future<Fila> datosCargaDiesel(String? unidadId) async =>
       Map<String, dynamic>.from(await _db.rpc('datos_carga_diesel', params: {'p_unidad': unidadId}) as Map);
@@ -203,8 +205,6 @@ class DatosTaller {
 
   static Future<void> anularPipa(String id) => _db.rpc('anular_pipa', params: {'p_id': id});
 
-  static Future<void> cambiarTotalizador(num valor, String motivo) =>
-      _db.rpc('cambiar_totalizador_diesel', params: {'p_valor': valor, 'p_motivo': motivo});
 
   static Future<Fila> registrarMedicion(num litros, String nota) async => Map<String, dynamic>.from(
       await _db.rpc('registrar_medicion_tanque', params: {'p_litros': litros, 'p_nota': nota}) as Map);
@@ -220,7 +220,15 @@ class DatosTaller {
       Map<String, dynamic>.from(await _db.rpc('agregar_documento_ot', params: {'p': p}) as Map);
 
   /// Sube un PDF o imagen al bucket privado 'taller' y regresa la ruta.
+  /// Las imágenes se reducen (1600 px, JPG 70) y las fotos llevan además una miniatura.
   static Future<String> subirArchivoOt(String otId, String id, Uint8List bytes, String tipo, {bool foto = false}) async {
+    if (tipo.startsWith('image/') && esImagen(bytes)) {
+      final optimizada = optimizarImagen(bytes);
+      if (!identical(optimizada, bytes)) {
+        bytes = optimizada;
+        tipo = 'image/jpeg';
+      }
+    }
     final ext = switch (tipo) {
       'application/pdf' => 'pdf',
       'image/png' => 'png',
@@ -228,17 +236,61 @@ class DatosTaller {
       _ => 'jpg',
     };
     final ruta = 'ot/$otId/${foto ? 'fotos/' : ''}$id.$ext';
-    await _db.storage.from('taller').uploadBinary(ruta, bytes, fileOptions: FileOptions(contentType: tipo));
+    final st = _db.storage.from('taller');
+    await st.uploadBinary(ruta, bytes, fileOptions: FileOptions(contentType: tipo, cacheControl: '31536000'));
+    if (foto) {
+      final m = miniatura(bytes);
+      if (m != null) {
+        try {
+          await st.uploadBinary(rutaMiniatura(ruta), m,
+              fileOptions: const FileOptions(contentType: 'image/jpeg', cacheControl: '31536000'));
+        } catch (_) {} // sin miniatura se muestra la foto completa
+      }
+    }
     return ruta;
   }
 
-  static Future<String> urlArchivoOt(String ruta) => _db.storage.from('taller').createSignedUrl(ruta, 600);
+  // Ligas firmadas guardadas 50 min: al volver a abrir la OT no se generan
+  // otras y el navegador o el teléfono reutiliza la imagen ya descargada.
+  static final _ligas = <String, (String, DateTime)>{};
+
+  static Future<String> urlArchivoOt(String ruta) async {
+    final g = _ligas[ruta];
+    if (g != null && g.$2.isAfter(DateTime.now())) return g.$1;
+    final url = await _db.storage.from('taller').createSignedUrl(ruta, 3600);
+    _ligas[ruta] = (url, DateTime.now().add(const Duration(minutes: 50)));
+    return url;
+  }
 
   static Future<Map<String, String>> urlsArchivosOt(List<String> rutas) async {
-    if (rutas.isEmpty) return {};
-    final r = await _db.storage.from('taller').createSignedUrlsResult(rutas, 600);
-    return {for (final u in r) if (u is SignedUrlSuccess) u.path: u.signedUrl};
+    final ahora = DateTime.now();
+    final salida = <String, String>{
+      for (final r in rutas)
+        if (_ligas[r] case final g? when g.$2.isAfter(ahora)) r: g.$1,
+    };
+    final faltan = rutas.where((r) => !salida.containsKey(r)).toList();
+    if (faltan.isEmpty) return salida;
+    final r = await _db.storage.from('taller').createSignedUrlsResult(faltan, 3600);
+    for (final u in r) {
+      if (u is SignedUrlSuccess) {
+        salida[u.path] = u.signedUrl;
+        _ligas[u.path] = (u.signedUrl, ahora.add(const Duration(minutes: 50)));
+      }
+    }
+    return salida;
   }
+
+  /// Ligas de las miniaturas de las fotos (ruta de la foto → liga de su miniatura).
+  /// Las fotos subidas antes de la 2.8 no tienen miniatura: se usa la foto.
+  static Future<Map<String, String>> urlsMiniaturasOt(List<String> fotos) async {
+    final mini = await urlsArchivosOt([for (final f in fotos) rutaMiniatura(f)]);
+    final sinMini = [for (final f in fotos) if (!mini.containsKey(rutaMiniatura(f))) f];
+    final completas = sinMini.isEmpty ? const <String, String>{} : await urlsArchivosOt(sinMini);
+    return {for (final f in fotos) f: ?(mini[rutaMiniatura(f)] ?? completas[f])};
+  }
+
+  static Future<Fila> usoAlmacenamiento() async =>
+      Map<String, dynamic>.from(await _db.rpc('uso_almacenamiento') as Map);
 
   /// Líneas (empresas transportistas) activas, para OT de otras líneas.
   static Future<List<Fila>> lineas() async =>
@@ -277,6 +329,9 @@ class DatosTaller {
 
   static String get miId => _db.auth.currentUser?.id ?? '';
 
+  static Future<List<Fila>> clientes() async =>
+      _lista(await _db.from('clientes').select('id, nombre').eq('activo', true).order('nombre'));
+
   static Future<List<Fila>> empresas() async =>
       _lista(await _db.from('empresas').select('id, nombre').eq('activo', true).order('nombre'));
 
@@ -284,6 +339,27 @@ class DatosTaller {
 
   static Future<void> permitirSalidaOt(String id, bool permite, String? nota) =>
       _db.rpc('permitir_salida_ot', params: {'p_id': id, 'p_permite': permite, 'p_nota': nota});
+
+  // Operador asignado a cada tracto
+  static Future<Fila> asignarOperador(String unidadId, String? operadorId, [String? nota]) async =>
+      Map<String, dynamic>.from(await _db.rpc('asignar_operador',
+          params: {'p_unidad': unidadId, 'p_operador': operadorId, 'p_nota': nota}) as Map);
+  static Future<List<Fila>> historialAsignaciones({String? unidadId, String? operadorId}) async =>
+      _lista(await _db.rpc('historial_asignaciones', params: {'p_unidad': unidadId, 'p_operador': operadorId}) as List);
+
+  // Solicitud de OT desde el inventario y entrada registrada por taller
+  static Future<Fila> solicitarOt(Fila p) async =>
+      Map<String, dynamic>.from(await _db.rpc('solicitar_ot', params: {'p': p}) as Map);
+  static Future<void> responderSolicitudOt(String id, bool aceptar, [String? motivo]) =>
+      _db.rpc('responder_solicitud_ot', params: {'p_id': id, 'p_aceptar': aceptar, 'p_motivo': motivo});
+  static Future<Fila> entradaTaller(Fila p) async =>
+      Map<String, dynamic>.from(await _db.rpc('entrada_taller', params: {'p': p}) as Map);
+  static Future<List<Fila>> unidadesFueraDePatio() async => _lista(await _db.rpc('unidades_fuera_de_patio') as List);
+  static Future<Fila> tallerDeUnidad(String unidadId) async =>
+      Map<String, dynamic>.from(await _db.rpc('taller_de_unidad', params: {'p_unidad': unidadId}) as Map? ?? const {});
+
+  static Future<Fila> reporteAvanzado(DateTime desde, DateTime hasta) async => Map<String, dynamic>.from(await _db
+      .rpc('reporte_taller_avanzado', params: {'p_desde': fechaIso(desde), 'p_hasta': fechaIso(hasta)}) as Map);
 
   static Future<List<Fila>> _rpcLista(String fn, Map<String, dynamic> p) async =>
       [for (final m in (await _db.rpc(fn, params: p) as List? ?? const [])) Map<String, dynamic>.from(m as Map)];

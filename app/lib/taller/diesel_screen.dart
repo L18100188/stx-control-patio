@@ -10,9 +10,8 @@ import 'comun.dart';
 import 'datos_taller.dart';
 import 'ordenes_screen.dart' show fechaHora;
 
-// Fase 2 — Diésel. La bomba Fill-Rite tiene dos contadores: la pantalla de
-// arriba (galones de esta carga, se reinicia) y el totalizador de abajo (nunca
-// se reinicia). Con los dos se detecta diésel que salió sin registrar.
+// Fase 2 — Diésel. Se teclean el km del tablero y los galones de la pantalla
+// de la bomba; el sistema calcula km recorridos, litros y rendimiento.
 
 const _galonALitro = 3.785;
 
@@ -107,7 +106,6 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
   final _km = TextEditingController();
   final _kmInicial = TextEditingController();
   final _galones = TextEditingController();
-  final _totalizador = TextEditingController();
   final _nota = TextEditingController();
   final _fotoBomba = FotosCtrl(maximo: 1);
   final _fotoOdometro = FotosCtrl(maximo: 1);
@@ -124,14 +122,14 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
   @override
   void initState() {
     super.initState();
-    for (final c in [_km, _kmInicial, _galones, _totalizador]) {
+    for (final c in [_km, _kmInicial, _galones]) {
       c.addListener(() => setState(() {}));
     }
   }
 
   @override
   void dispose() {
-    for (final c in [_km, _kmInicial, _galones, _totalizador, _nota]) {
+    for (final c in [_km, _kmInicial, _galones, _nota]) {
       c.dispose();
     }
     _fotoBomba.dispose();
@@ -149,7 +147,13 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
     });
     try {
       final info = await DatosTaller.datosCargaDiesel(u['id'] as String);
-      if (mounted && _unidad?['id'] == u['id']) setState(() => _info = info);
+      if (mounted && _unidad?['id'] == u['id']) {
+        setState(() {
+          _info = info;
+          // El operador asignado a la unidad se pone solo (se puede cambiar)
+          if (info['operador_id'] != null) _operador = {'id': info['operador_id'], 'nombre': info['operador']};
+        });
+      }
     } catch (e) {
       if (mounted) avisar(context, mensajeDeError(e));
     }
@@ -177,7 +181,6 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
         'km': _numero(_km.text),
         'galones': _numero(_galones.text),
         if (_numero(_kmInicial.text) != null) 'km_inicial': _numero(_kmInicial.text),
-        if (_numero(_totalizador.text) != null) 'totalizador_final': _numero(_totalizador.text),
         'nota': _nota.text.trim(),
         'imagenes': rutas,
       });
@@ -268,19 +271,6 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
           }
           final (tractos, operadores, general) = snap.data!;
           final info = {...general, ..._info};
-          final tIni = info['totalizador_inicial'] as num?;
-          if (tIni == null) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Antes del primer relleno, el administrador captura la lectura actual del totalizador de la bomba '
-                  '(el contador de abajo) en Admin › Ajustes de taller › Totalizador de la bomba.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
-          }
           final kmAnt = info['km_anterior'] as num?;
           final primerRelleno = _unidad != null && kmAnt == null;
           final kmIni = kmAnt ?? _numero(_kmInicial.text);
@@ -371,35 +361,6 @@ class _CargaDieselScreenState extends State<CargaDieselScreen> {
                     kmInicial: kmIni,
                     km: _numero(_km.text),
                     galones: _numero(_galones.text),
-                    totalizador: _numero(_totalizador.text),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    margin: EdgeInsets.zero,
-                    child: ExpansionTile(
-                      leading: const Icon(Icons.fact_check_outlined),
-                      title: const Text('Verificar con el totalizador'),
-                      subtitle: const Text('Opcional: detecta diésel que salió sin registrar'),
-                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      children: [
-                        TextFormField(
-                          controller: _totalizador,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: InputDecoration(
-                            labelText: 'Odómetro final de la bomba',
-                            suffixText: 'gal',
-                            helperText: 'El contador de abajo, después de cargar. Inicial: ${_dec(tIni)} gal',
-                          ),
-                          validator: (v) {
-                            if ((v ?? '').trim().isEmpty) return null;
-                            final n = _numero(v!);
-                            if (n == null) return 'Número no válido';
-                            if (n <= tIni) return 'Debe ser mayor a ${_dec(tIni)}';
-                            return null;
-                          },
-                        ),
-                      ],
-                    ),
                   ),
                   const SizedBox(height: 8),
                   Card(
@@ -451,19 +412,14 @@ class _NotaCalculada extends StatelessWidget {
   final num? kmInicial;
   final num? km;
   final num? galones;
-  final num? totalizador;
-  const _NotaCalculada({required this.info, this.kmInicial, this.km, this.galones, this.totalizador});
+  const _NotaCalculada({required this.info, this.kmInicial, this.km, this.galones});
 
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    final tIni = info['totalizador_inicial'] as num;
-    final tol = (info['tolerancia_galones'] as num?) ?? 0.5;
     final minimo = (info['rendimiento_minimo'] as num?) ?? 2.8;
     final maximo = (info['rendimiento_maximo'] as num?) ?? 4;
     final litros = galones == null ? null : galones! * _galonALitro;
-    final tFin = totalizador ?? (galones == null ? null : tIni + galones!);
-    final dif = galones == null || totalizador == null ? null : totalizador! - tIni - galones!;
     final recorridos = km == null || kmInicial == null ? null : km! - kmInicial!;
     final rend = recorridos == null || litros == null || litros == 0 || recorridos <= 0 ? null : recorridos / litros;
     final colorRend = colorRendimiento(rend, minimo, maximo);
@@ -491,17 +447,6 @@ class _NotaCalculada extends StatelessWidget {
           const Divider(height: 14),
           fila('Galones', galones == null ? '—' : '${_dec(galones, 1)} gal', auto: false),
           fila('Litros (× 3.785)', litros == null ? '—' : '${_dec(litros, 1)} L'),
-          fila('Odómetro inicial (bomba)', '${_dec(tIni, 1)} gal'),
-          fila('Odómetro final (bomba)',
-              tFin == null ? '—' : '${_dec(tFin, 1)} gal${totalizador == null ? ' (calculado)' : ''}'),
-          if (dif != null)
-            fila(
-              'Totalizador contra pantalla',
-              dif.abs() <= tol
-                  ? 'Cuadra'
-                  : (dif > 0 ? '${_dec(dif)} gal sin registrar' : 'Pantalla marca ${_dec(-dif)} gal de más'),
-              color: dif.abs() <= tol ? const Color(0xFF2E7D32) : const Color(0xFFC62828),
-            ),
           const Divider(height: 14),
           Row(children: [
             Expanded(child: Text('Rendimiento', style: tema.textTheme.titleMedium)),
@@ -577,7 +522,7 @@ class _CargasDieselScreenState extends State<CargasDieselScreen> {
     }
     const columnas = [
       'Folio', 'Fecha', 'Unidad', 'Operador', 'Km', 'Km anterior', 'Km recorridos', 'Galones', 'Litros',
-      'Totalizador inicial', 'Totalizador final', 'Diferencia (gal)', 'Rendimiento (km/L)', 'Precio litro', 'Costo',
+      'Rendimiento (km/L)', 'Precio litro', 'Costo',
       'Alertas', 'Revisión', 'Anulada', 'Registró',
     ];
     hoja.appendRow([for (final c in columnas) xls.TextCellValue(c)]);
@@ -587,7 +532,7 @@ class _CargasDieselScreenState extends State<CargasDieselScreen> {
       hoja.appendRow([
         v(f['folio_texto']), v(fechaHora(f['creado_en'] as String?)), v(f['unidad_numero']), v(f['operador']),
         v(f['km']), v(f['km_anterior']), v(f['km_recorridos']), v(f['galones']), v(f['litros']),
-        v(f['totalizador_inicial']), v(f['totalizador_final']), v(f['diferencia_galones']), v(f['rendimiento']),
+        v(f['rendimiento']),
         v(f['precio_litro']), v(f['costo']), v((f['alertas'] as List? ?? const []).join('. ')),
         v(f['nota_revision']), v(f['anulada_en'] == null ? '' : 'Sí: ${f['motivo_anulacion']}'), v(f['registrado_por']),
       ]);
@@ -776,8 +721,6 @@ class _DetalleCarga extends StatelessWidget {
       ('Km recorridos', _dec(f['km_recorridos'] as num?, 0)),
       ('Galones (pantalla)', _dec(f['galones'] as num?)),
       ('Litros', _dec(f['litros'] as num?)),
-      ('Totalizador', '${_dec(f['totalizador_inicial'] as num?)} → ${_dec(f['totalizador_final'] as num?)}'),
-      ('Diferencia', '${_dec(f['diferencia_galones'] as num?)} gal'),
       ('Rendimiento', f['rendimiento'] == null ? '— (primer relleno)' : '${_dec(f['rendimiento'] as num, 2)} km/L'),
       ('Costo', f['costo'] == null ? '— (sin precio de pipa)' : _pesos(f['costo'] as num)),
       ('Registró', '${f['registrado_por'] ?? '—'}'),
@@ -1228,7 +1171,6 @@ class TarjetaTanque extends StatelessWidget {
         Text('Mide el tanque una vez (con la regla o el medidor) para empezar a calcular el nivel.',
             style: tema.textTheme.bodySmall),
       if (minimo != null) _dato(context, 'Mínimo', '${_dec(minimo, 0)} L'),
-      _dato(context, 'Totalizador de la bomba', '${_dec(t['ultimo_totalizador'] as num?)} gal'),
       _dato(context, 'Precio por litro', _pesos(t['precio_litro'] as num?)),
       if (cap == null)
         Padding(

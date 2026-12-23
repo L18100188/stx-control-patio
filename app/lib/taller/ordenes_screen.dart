@@ -73,12 +73,26 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
                             .any((x) => (x ?? '').toString().toUpperCase().contains(q))))
                 .toList();
             final porAutorizar = (todas ?? const <Fila>[]).where((o) => o['estado'] == 'por_autorizar').length;
+            final solicitudes = widget.permisos.administra
+                ? (todas ?? const <Fila>[]).where((o) => o['estado'] == 'solicitud').length
+                : 0;
             return Angosto(
               ancho: 860,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
                 children: [
+                  if (solicitudes > 0 && _vista == 'abiertas')
+                    Card(
+                      color: Colors.orange.withValues(alpha: 0.12),
+                      child: ListTile(
+                        leading: Icon(Icons.inbox_outlined, color: Colors.orange.shade800),
+                        title: Text(solicitudes == 1
+                            ? '1 solicitud de OT por aceptar o rechazar'
+                            : '$solicitudes solicitudes de OT por aceptar o rechazar'),
+                        subtitle: const Text('Ábrelas para aceptarlas (la unidad pasa a taller) o rechazarlas.'),
+                      ),
+                    ),
                   if (!widget.soloAbiertas) ...[
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -191,6 +205,8 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
   String? _linea;
   String _tipoUnidad = 'tractocamion';
   final _falla = TextEditingController();
+  final _buscar = TextEditingController();
+  String _tipoStx = 'tractocamion';
   Fila? _unidad;
   String _prioridad = 'normal';
   String _tipo = 'correctiva';
@@ -203,8 +219,23 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
     _km.dispose();
     _falla.dispose();
     _numero.dispose();
+    _buscar.dispose();
     super.dispose();
   }
+
+  String get _tipoActual => _externa ? _tipoUnidad : _tipoStx;
+
+  void _cambiarTipo(String t) => setState(() {
+        if (_externa) {
+          _tipoUnidad = t;
+        } else if (_tipoStx != t) {
+          _tipoStx = t;
+          _unidad = null;
+          _buscar.clear();
+          _km.clear();
+        }
+        if (t == 'caja' && _sistema != null && !sistemasCaja.contains(_sistema)) _sistema = null;
+      });
 
   Future<void> _guardar() async {
     if (_externa) {
@@ -223,7 +254,7 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
           'numero_unidad': _numero.text.trim(),
         } else
           'unidad_id': _unidad!['id'],
-        'km': num.tryParse(_km.text.replaceAll(',', '').trim()),
+        if (_tipoActual == 'tractocamion') 'km': num.tryParse(_km.text.replaceAll(',', '').trim()),
         'prioridad': _prioridad,
         'tipo': _tipo,
         'sistema': _sistema,
@@ -247,19 +278,38 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
         future: _unidades,
         builder: (context, snap) {
           if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: () => setState(() {}));
-          final activas = snap.data!.where((u) => u['activa'] == true).toList();
+          final caja = _tipoActual == 'caja';
+          final color = colorUnidad(_tipoActual);
+          final activas = snap.data!.where((u) => u['activa'] == true && u['tipo'] == _tipoStx).toList();
+          final tema = Theme.of(context);
           return Angosto(
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 SegmentedButton<bool>(
                   segments: const [
-                    ButtonSegment(value: false, label: Text('Unidad de STX'), icon: Icon(Icons.local_shipping)),
+                    ButtonSegment(value: false, label: Text('Unidad de STX'), icon: Icon(Icons.business)),
                     ButtonSegment(value: true, label: Text('Otra línea'), icon: Icon(Icons.handshake_outlined)),
                   ],
                   selected: {_externa},
                   onSelectionChanged: (v) => setState(() => _externa = v.first),
                 ),
+                const SizedBox(height: 12),
+                // Tracto o caja: cambia el ícono, los sistemas y si lleva km
+                Row(children: [
+                  for (final t in const [('tractocamion', 'Tracto'), ('caja', 'Caja')])
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(right: t.$1 == 'tractocamion' ? 6 : 0, left: t.$1 == 'caja' ? 6 : 0),
+                        child: _TipoUnidadBoton(
+                          tipo: t.$1,
+                          texto: t.$2,
+                          elegido: _tipoActual == t.$1,
+                          onTap: () => _cambiarTipo(t.$1),
+                        ),
+                      ),
+                    ),
+                ]),
                 const SizedBox(height: 12),
                 if (_externa) ...[
                   const Text('Servicio a otra línea: solo se guarda la línea y el número de la unidad, para cobrarle.'),
@@ -278,53 +328,84 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Row(children: [
-                    SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'tractocamion', label: Text('Tracto')),
-                        ButtonSegment(value: 'caja', label: Text('Caja')),
-                      ],
-                      selected: {_tipoUnidad},
-                      onSelectionChanged: (v) => setState(() => _tipoUnidad = v.first),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _numero,
-                        textCapitalization: TextCapitalization.characters,
-                        decoration: const InputDecoration(labelText: 'Número *'),
+                  TextField(
+                    controller: _numero,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: InputDecoration(
+                        labelText: caja ? 'Número de la caja *' : 'Número del tracto *',
+                        prefixIcon: Icon(iconoUnidad(_tipoActual), color: color)),
+                  ),
+                ] else ...[
+                  Autocomplete<Fila>(
+                    key: ValueKey(_tipoStx),
+                    displayStringForOption: unidadTexto2,
+                    optionsBuilder: (v) {
+                      final q = v.text.trim().toUpperCase();
+                      return activas.where((u) => q.isEmpty || '${u['numero']}'.toUpperCase().contains(q)).take(30);
+                    },
+                    optionsViewBuilder: (context, elegir, opciones) => Align(
+                      alignment: Alignment.topLeft,
+                      child: Material(
+                        elevation: 4,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 300, maxWidth: 560),
+                          child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
+                            for (final u in opciones)
+                              ListTile(
+                                dense: true,
+                                leading: Icon(iconoUnidad(u['tipo'] as String?), color: colorUnidad(u['tipo'] as String?)),
+                                title: Text(unidadTexto2(u)),
+                                subtitle: Text([
+                                  if (u['operador_asignado'] != null) '${u['operador_asignado']}',
+                                  if (u['ot_abierta'] != null) 'Ya tiene la ${u['ot_abierta']}',
+                                  if (u['km_actual'] != null) '${miles((u['km_actual'] as num).round())} km',
+                                ].join(' · ')),
+                                onTap: () => elegir(u),
+                              ),
+                          ]),
+                        ),
                       ),
                     ),
-                  ]),
-                ] else ...[
-                Autocomplete<Fila>(
-                  displayStringForOption: unidadTexto2,
-                  optionsBuilder: (v) {
-                    final q = v.text.trim().toUpperCase();
-                    return activas.where((u) => q.isEmpty || unidadTexto2(u).toUpperCase().contains(q)).take(30);
-                  },
-                  onSelected: (u) => setState(() {
-                    _unidad = u;
-                    if (_km.text.isEmpty && u['km_actual'] != null) _km.text = '${(u['km_actual'] as num).round()}';
-                  }),
-                  fieldViewBuilder: (context, c, foco, enviar) => TextField(
-                    controller: c,
-                    focusNode: foco,
-                    decoration: const InputDecoration(
-                        labelText: 'Unidad *', hintText: 'Número económico', prefixIcon: Icon(Icons.local_shipping)),
+                    onSelected: (u) => setState(() {
+                      _unidad = u;
+                      if (!caja && u['km_actual'] != null) _km.text = '${(u['km_actual'] as num).round()}';
+                    }),
+                    fieldViewBuilder: (context, c, foco, enviar) => TextField(
+                      controller: c,
+                      focusNode: foco,
+                      decoration: InputDecoration(
+                          labelText: caja ? 'Caja *' : 'Tracto *',
+                          hintText: 'Número económico',
+                          prefixIcon: Icon(iconoUnidad(_tipoStx), color: color)),
+                    ),
                   ),
-                ),
-                if (activas.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text('Primero da de alta las unidades de STX en "Unidades de STX".'),
-                  ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _km,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Kilometraje', suffixText: 'km'),
-                ),
+                  if (activas.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text('No hay ${caja ? 'cajas' : 'tractos'} de STX dados de alta (Unidades de STX).'),
+                    ),
+                  if (_unidad != null && (_unidad!['ot_abierta'] != null || _unidad!['operador_asignado'] != null))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Wrap(spacing: 6, runSpacing: 4, children: [
+                        if (_unidad!['operador_asignado'] != null)
+                          Etiqueta('${_unidad!['operador_asignado']}', const Color(0xFF455A64), icono: Icons.person_outline),
+                        if (_unidad!['ot_abierta'] != null)
+                          Etiqueta('Ya tiene la ${_unidad!['ot_abierta']}', const Color(0xFFC62828), icono: Icons.warning_amber),
+                      ]),
+                    ),
+                  if (!caja) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _km,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Kilometraje', suffixText: 'km', prefixIcon: Icon(Icons.speed)),
+                    ),
+                  ] else
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text('Las cajas no llevan kilometraje.', style: tema.textTheme.bodySmall),
+                    ),
                 ],
                 const SizedBox(height: 16),
                 const Text('Prioridad'),
@@ -347,7 +428,7 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
                 DropdownButtonFormField<String>(
                   initialValue: _sistema,
                   decoration: const InputDecoration(labelText: 'Sistema'),
-                  items: [for (final s in sistemas) DropdownMenuItem(value: s, child: Text(s))],
+                  items: [for (final s in caja ? sistemasCaja : sistemas) DropdownMenuItem(value: s, child: Text(s))],
                   onChanged: (v) => setState(() => _sistema = v),
                 ),
                 const SizedBox(height: 12),
@@ -356,10 +437,13 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
                   minLines: 2,
                   maxLines: 5,
                   textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(labelText: 'Falla o trabajo a realizar *'),
+                  decoration: InputDecoration(
+                    labelText: 'Falla o trabajo a realizar *',
+                    hintText: caja ? 'Ej. piso roto, luces, puertas, frenos' : 'Ej. ruido en motor, fuga de aire',
+                  ),
                 ),
                 const SizedBox(height: 16),
-                const Text('¿La unidad puede rodar?'),
+                Text(caja ? '¿La caja puede rodar?' : '¿La unidad puede rodar?'),
                 const SizedBox(height: 6),
                 SegmentedButton<bool?>(
                   segments: const [
@@ -380,6 +464,39 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _TipoUnidadBoton extends StatelessWidget {
+  final String tipo;
+  final String texto;
+  final bool elegido;
+  final VoidCallback onTap;
+  const _TipoUnidadBoton({required this.tipo, required this.texto, required this.elegido, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = colorUnidad(tipo);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        color: elegido ? color.withValues(alpha: 0.14) : null,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: elegido ? color : Colors.grey.shade400, width: elegido ? 2 : 1),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(children: [
+            Icon(iconoUnidad(tipo), size: 34, color: elegido ? color : Colors.grey),
+            const SizedBox(height: 4),
+            Text(texto, style: TextStyle(fontWeight: FontWeight.w700, color: elegido ? color : null)),
+          ]),
+        ),
       ),
     );
   }
@@ -426,6 +543,35 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
   Future<void> _editar(Fila o) async {
     final ok = await showDialog<bool>(context: context, builder: (_) => _DialogoDiagnostico(o: o));
     if (ok == true) _recargar();
+  }
+
+  /// Solicitud de despacho o caseta: taller la acepta (pasa a taller) o la rechaza.
+  Future<void> _responderSolicitud(Fila o, bool aceptar) async {
+    String? motivo;
+    if (aceptar) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('Aceptar la solicitud ${o['folio_texto']}'),
+          content: Text('La unidad ${o['unidad_numero']} pasa a "En taller" en el inventario y caseta no le da salida '
+              'hasta que taller la libere.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Aceptar')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    } else {
+      motivo = await pedirTexto(context, 'Rechazar la solicitud',
+          etiqueta: '¿Por qué se rechaza?', obligatorio: true, boton: 'Rechazar');
+      if (motivo == null) return;
+    }
+    if (!mounted) return;
+    if (await intentar(context, () => DatosTaller.responderSolicitudOt(widget.id, aceptar, motivo),
+        exito: aceptar ? 'Solicitud aceptada: la unidad está en taller' : 'Solicitud rechazada')) {
+      _recargar();
+    }
   }
 
   Future<void> _autorizarTaller(Fila o) async {
@@ -579,7 +725,20 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
     final aprobadas = tareas.where((t) => t['estado'] == 'aprobada').toList();
 
     final acciones = <Widget>[
-      if (adm && (estado == 'solicitud' || estado == 'diagnostico'))
+      if (adm && estado == 'solicitud') ...[
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32)),
+          onPressed: () => _responderSolicitud(o, true),
+          icon: const Icon(Icons.check),
+          label: const Text('Aceptar solicitud'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _responderSolicitud(o, false),
+          icon: const Icon(Icons.close),
+          label: const Text('Rechazar'),
+        ),
+      ],
+      if (adm && estado == 'diagnostico')
         FilledButton.icon(
           onPressed: () => _autorizarTaller(o),
           icon: const Icon(Icons.verified_outlined),
@@ -660,6 +819,14 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                   const SizedBox(height: 6),
                   Etiqueta('Servicio a ${o['cliente']} (se cobra)', const Color(0xFF6A1B9A), icono: Icons.handshake_outlined),
                 ],
+                if (o['operador_asignado'] != null) ...[
+                  const SizedBox(height: 6),
+                  Etiqueta('Operador: ${o['operador_asignado']}', const Color(0xFF455A64), icono: Icons.person_outline),
+                ],
+                if (o['origen'] == 'despacho') ...[
+                  const SizedBox(height: 6),
+                  const Etiqueta('Pedida por despacho', Color(0xFF455A64), icono: Icons.support_agent),
+                ],
                 if (o['origen'] == 'caseta') ...[
                   const SizedBox(height: 6),
                   const Etiqueta('Reportada en caseta al entrar', Color(0xFF455A64), icono: Icons.security),
@@ -685,7 +852,16 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Wrap(spacing: 8, runSpacing: 8, children: acciones),
             ),
-          if (adm && (estado == 'solicitud' || estado == 'diagnostico'))
+          if (adm && estado == 'solicitud')
+            Card(
+              color: Colors.orange.withValues(alpha: 0.10),
+              child: ListTile(
+                leading: Icon(Icons.inbox_outlined, color: Colors.orange.shade800),
+                title: Text('Solicitud de ${o['creado_por_nombre'] ?? 'despacho'}'),
+                subtitle: const Text('Si la aceptas, la unidad pasa a taller en el inventario y no sale hasta que la liberes.'),
+              ),
+            ),
+          if (adm && estado == 'diagnostico')
             const Card(
               child: ListTile(
                 leading: Icon(Icons.info_outline, color: Color(0xFF1565C0)),

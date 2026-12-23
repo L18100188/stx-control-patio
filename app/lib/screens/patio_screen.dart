@@ -433,7 +433,72 @@ class _DetalleUnidad extends StatefulWidget {
 class _DetalleUnidadState extends State<_DetalleUnidad> {
   final _repo = Repositorio();
   late final _intercambio = widget.u.tipo == 'caja' ? _repo.intercambioAbierto(widget.u.numero) : null;
+  late final Future<Map<String, dynamic>> _taller = _repo.tallerDeUnidad(widget.u.id).catchError((_) => <String, dynamic>{});
   bool _enviando = false;
+
+  /// Unidades de STX: se pide la OT y taller decide si la acepta.
+  Future<void> _solicitarOt(Map<String, dynamic> t) async {
+    final p = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _DialogoSolicitudOt(numero: widget.u.numero, otAbierta: t['ot'] as String?),
+    );
+    if (p == null || !mounted) return;
+    setState(() => _enviando = true);
+    try {
+      final r = await _repo.solicitarOt({'unidad_id': widget.u.id, ...p});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(r['nueva'] == true
+            ? 'Solicitud ${r['folio_texto']} enviada. La unidad pasa a taller cuando taller la acepte.'
+            : 'Falla agregada a la ${r['folio_texto']} y se avisó a taller.'),
+      ));
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+    }
+  }
+
+  Widget _botonTaller(UnidadDentro u, Map<String, dynamic> t) {
+    final propia = t['propia'] == true;
+    final ot = t['ot'] as String?;
+    if (!propia || (u.ubicacion == 'taller' && ot == null)) {
+      return OutlinedButton.icon(
+        onPressed: _enviando
+            ? null
+            : () => u.ubicacion == 'taller'
+                ? _cambio({'tipo': 'cambio_ubicacion', 'ubicacion_destino': 'patio'},
+                    '¿Regresar ${u.numero} al patio?', 'Regresó al patio')
+                : _cambio({'tipo': 'cambio_ubicacion', 'ubicacion_destino': 'taller'},
+                    '¿Enviar ${u.numero} a taller?', 'Enviada a taller'),
+        icon: Icon(u.ubicacion == 'taller' ? Icons.u_turn_left : Icons.build_outlined),
+        label: Text(u.ubicacion == 'taller' ? 'Regresar al patio' : 'Enviar a taller'),
+      );
+    }
+    final estado = t['ot_estado'] as String?;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (ot != null)
+        Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          color: (estado == 'solicitud' ? Colors.orange : Colors.blue).withValues(alpha: 0.10),
+          child: ListTile(
+            leading: Icon(estado == 'solicitud' ? Icons.hourglass_top : Icons.build_circle_outlined,
+                color: estado == 'solicitud' ? Colors.orange.shade800 : Colors.blue.shade700),
+            title: Text(estado == 'solicitud' ? '$ot: esperando respuesta de taller' : '$ot en taller'),
+            subtitle: Text([
+              if (t['ot_falla'] != null) '${t['ot_falla']}',
+              if (estado != 'solicitud' && t['permite_salida'] != true) 'No puede salir hasta que taller la libere.',
+            ].join('\n')),
+          ),
+        ),
+      OutlinedButton.icon(
+        onPressed: _enviando ? null : () => _solicitarOt(t),
+        icon: const Icon(Icons.build_outlined),
+        label: Text(ot == null ? 'Solicitar OT a taller' : 'Reportar otra falla a taller'),
+      ),
+    ]);
+  }
 
   Future<void> _cambio(Map<String, dynamic> datos, String pregunta, String exito) async {
     final obs = TextEditingController();
@@ -574,18 +639,13 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
             ),
             const SizedBox(height: 8),
           ],
-          // Guardia, admin y despachador pueden mandar a taller
+          // Guardia, admin y despachador: las unidades de STX pasan a taller con una solicitud de OT
           if (p.puedeOperar || p.puedeSupervisar)
-            OutlinedButton.icon(
-              onPressed: _enviando
-                  ? null
-                  : () => u.ubicacion == 'taller'
-                      ? _cambio({'tipo': 'cambio_ubicacion', 'ubicacion_destino': 'patio'},
-                          '¿Regresar ${u.numero} al patio?', 'Regresó al patio')
-                      : _cambio({'tipo': 'cambio_ubicacion', 'ubicacion_destino': 'taller'},
-                          '¿Enviar ${u.numero} a taller?', 'Enviada a taller'),
-              icon: Icon(u.ubicacion == 'taller' ? Icons.u_turn_left : Icons.build_outlined),
-              label: Text(u.ubicacion == 'taller' ? 'Regresar al patio' : 'Enviar a taller'),
+            FutureBuilder<Map<String, dynamic>>(
+              future: _taller,
+              builder: (context, snap) => snap.connectionState != ConnectionState.done
+                  ? const LinearProgressIndicator()
+                  : _botonTaller(u, snap.data ?? const {}),
             ),
           if (p.puedeSupervisar) ...[
             const SizedBox(height: 8),
@@ -610,6 +670,99 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
           const SizedBox(height: 8),
         ],
       ),
+    );
+  }
+}
+
+/// Solicitud de OT: qué tiene la unidad, prioridad y si puede rodar.
+class _DialogoSolicitudOt extends StatefulWidget {
+  final String numero;
+  final String? otAbierta;
+  const _DialogoSolicitudOt({required this.numero, this.otAbierta});
+
+  @override
+  State<_DialogoSolicitudOt> createState() => _DialogoSolicitudOtState();
+}
+
+class _DialogoSolicitudOtState extends State<_DialogoSolicitudOt> {
+  final _falla = TextEditingController();
+  String _prioridad = 'normal';
+  bool? _puedeRodar;
+  bool _intento = false;
+
+  @override
+  void dispose() {
+    _falla.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      icon: const Icon(Icons.build_circle_outlined, size: 40),
+      title: Text(widget.otAbierta == null ? 'Solicitar OT para ${widget.numero}' : 'Otra falla en ${widget.numero}'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(
+            widget.otAbierta == null
+                ? 'Taller revisa la solicitud. Si la acepta, la unidad pasa a taller en el inventario y no sale hasta que taller la libere.'
+                : 'La unidad ya tiene la ${widget.otAbierta}. Lo que escribas se agrega a esa OT y se avisa a taller.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _falla,
+            autofocus: true,
+            minLines: 2,
+            maxLines: 4,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: '¿Qué tiene la unidad? *',
+              errorText: _intento && _falla.text.trim().isEmpty ? 'Describe la falla' : null,
+            ),
+          ),
+          if (widget.otAbierta == null) ...[
+            const SizedBox(height: 12),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'normal', label: Text('Normal')),
+                ButtonSegment(value: 'urgente', label: Text('Urgente'), icon: Icon(Icons.priority_high)),
+              ],
+              selected: {_prioridad},
+              onSelectionChanged: (v) => setState(() => _prioridad = v.first),
+            ),
+            const SizedBox(height: 12),
+            const Text('¿Puede rodar?'),
+            const SizedBox(height: 4),
+            SegmentedButton<bool?>(
+              segments: const [
+                ButtonSegment(value: true, label: Text('Sí')),
+                ButtonSegment(value: false, label: Text('No')),
+                ButtonSegment(value: null, label: Text('No sé')),
+              ],
+              selected: {_puedeRodar},
+              onSelectionChanged: (v) => setState(() => _puedeRodar = v.first),
+            ),
+          ],
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(
+          onPressed: () {
+            if (_falla.text.trim().isEmpty) {
+              setState(() => _intento = true);
+              return;
+            }
+            Navigator.pop(context, <String, dynamic>{
+              'falla': _falla.text.trim(),
+              'prioridad': _prioridad,
+              'puede_rodar': _puedeRodar,
+            });
+          },
+          child: Text(widget.otAbierta == null ? 'Enviar solicitud' : 'Avisar a taller'),
+        ),
+      ],
     );
   }
 }

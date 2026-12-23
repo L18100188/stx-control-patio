@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'asignacion.dart';
 import 'comun.dart';
+import 'entrada_taller_screen.dart';
 import 'datos_taller.dart';
 import 'ordenes_screen.dart';
 import 'reportes_screen.dart';
@@ -28,16 +30,33 @@ class _UnidadesTallerScreenState extends State<UnidadesTallerScreen> {
     if (mounted) _recargar();
   }
 
+  /// Alta: al guardar pregunta si la unidad ya está en el patio.
+  Future<void> _nueva() async {
+    final id = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const UnidadFormScreen()));
+    if (!mounted) return;
+    _recargar();
+    if (id != null) await preguntarSiEstaEnPatio(context, id);
+    if (mounted) _recargar();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Unidades de STX'),
-        actions: [IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh))],
+        actions: [
+          if (widget.puedeEditar)
+            IconButton(
+              tooltip: 'Registrar entrada al patio',
+              icon: const Icon(Icons.login),
+              onPressed: () => _abrir(const EntradaTallerScreen()),
+            ),
+          IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh)),
+        ],
       ),
       floatingActionButton: widget.puedeEditar
           ? FloatingActionButton.extended(
-              onPressed: () => _abrir(const UnidadFormScreen()),
+              onPressed: _nueva,
               icon: const Icon(Icons.add),
               label: const Text('Nueva unidad'),
             )
@@ -151,6 +170,10 @@ class _TarjetaUnidad extends StatelessWidget {
             if (u['placas'] != null) Text('· ${u['placas']}'),
             if (!activa) const Etiqueta('BAJA', Colors.grey),
             if (activa) Etiqueta(textoUbicacion(u['ubicacion'] as String?), const Color(0xFF455A64)),
+            if (activa && u['operador_asignado'] != null)
+              Etiqueta('${u['operador_asignado']}', const Color(0xFF00838F), icono: Icons.person_outline),
+            if (activa && u['ot_abierta'] != null)
+              Etiqueta('${u['ot_abierta']}', const Color(0xFFE65100), icono: Icons.build_outlined),
             if (vencidos > 0)
               Etiqueta('$vencidos doc. vencido${vencidos == 1 ? '' : 's'}', colorEstadoDocumento('vencido'),
                   icono: Icons.error_outline),
@@ -292,11 +315,39 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
                 dato('Ubicación', textoUbicacion(u['ubicacion'] as String?)),
                 if (u['ultimo_movimiento_fecha'] != null)
                   dato('Último movimiento', fechaCorta(u['ultimo_movimiento_fecha'] as String?)),
-                dato('Último operador', u['ultimo_operador']),
+                if (u['tipo'] == 'tractocamion')
+                  Row(children: [
+                    Expanded(child: dato('Operador asignado', u['operador_asignado'] ?? 'Sin operador')),
+                    if (widget.puedeEditar && u['activa'] == true)
+                      TextButton.icon(
+                        onPressed: () async {
+                          if (await cambiarOperadorDeUnidad(context, u)) _recargar();
+                        },
+                        icon: const Icon(Icons.swap_horiz),
+                        label: Text(u['operador_asignado'] == null ? 'Asignar' : 'Cambiar'),
+                      ),
+                    IconButton(
+                      tooltip: 'Historial de operadores',
+                      icon: const Icon(Icons.history, size: 20),
+                      onPressed: () => verHistorialAsignaciones(context,
+                          unidadId: widget.id, titulo: 'Operadores de la unidad ${u['numero']}'),
+                    ),
+                  ]),
+                dato('Último operador en caseta', u['ultimo_operador']),
+                if (u['ot_abierta'] != null) dato('OT abierta', u['ot_abierta']),
                 dato('Kilometraje', u['km_actual'] == null ? null : '${miles(u['km_actual'] as num)} km'),
-                const SizedBox(height: 4),
-                Text('Las órdenes de trabajo y el costo de mantenimiento aparecerán aquí en la Fase 1.',
-                    style: t.bodySmall?.copyWith(color: Colors.grey.shade600)),
+                if (widget.puedeEditar && u['activa'] == true && (u['ubicacion'] == null || u['ubicacion'] == 'fuera')) ...[
+                  const SizedBox(height: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: () async {
+                      await Navigator.push<bool>(context,
+                          MaterialPageRoute(builder: (_) => EntradaTallerScreen(unidadId: widget.id)));
+                      if (mounted) _recargar();
+                    },
+                    icon: const Icon(Icons.login),
+                    label: const Text('Registrar entrada al patio'),
+                  ),
+                ],
               ]),
             ),
           ),
@@ -516,10 +567,11 @@ class _UnidadFormScreenState extends State<UnidadFormScreen> {
       'km_actual': _numero('km_actual'),
       'fecha_compra': _fechaCompra,
     };
-    final ok = await intentar(context, () => DatosTaller.guardarUnidad(p), exito: 'Unidad guardada');
+    String? id;
+    final ok = await intentar(context, () async => id = await DatosTaller.guardarUnidad(p), exito: 'Unidad guardada');
     if (!mounted) return;
     if (ok) {
-      Navigator.pop(context, true);
+      Navigator.pop(context, widget.datos == null ? id : true);
     } else {
       setState(() => _enviando = false);
     }

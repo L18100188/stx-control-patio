@@ -39,6 +39,15 @@ const sistemas = [
   'Frenos y aire', 'Eléctrico y luces', 'Motor', 'Tren motriz', 'Dirección y suspensión', 'Llantas', 'Cabina',
   'Carrocería y caja', 'Seguridad', 'Otro',
 ];
+/// Sistemas que aplican a una caja (sin motor ni cabina).
+const sistemasCaja = [
+  'Frenos y aire', 'Eléctrico y luces', 'Dirección y suspensión', 'Llantas', 'Carrocería y caja', 'Seguridad', 'Otro',
+];
+
+/// Ícono y color por tipo de unidad.
+IconData iconoUnidad(String? tipo) => tipo == 'caja' ? Icons.rv_hookup : Icons.local_shipping;
+Color colorUnidad(String? tipo) => tipo == 'caja' ? const Color(0xFF6D4C41) : const Color(0xFF1565C0);
+
 const motivosPausa = ['Esperando refacción', 'Comida', 'Fin de turno', 'Se le pidió otra cosa', 'Otro'];
 
 /// ¿Ya se puede trabajar? (OT autorizada, en reparación o en espera de refacción)

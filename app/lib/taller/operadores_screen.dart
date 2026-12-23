@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'asignacion.dart';
 import 'comun.dart';
 import 'datos_taller.dart';
 
@@ -42,6 +43,16 @@ class _OperadoresScreenState extends State<OperadoresScreen> {
       useSafeArea: true,
       builder: (s) => Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(title: Text('${o['nombre']}', style: Theme.of(context).textTheme.titleMedium)),
+        if (activo)
+          ListTile(
+            leading: const Icon(Icons.local_shipping_outlined),
+            title: Text(o['unidad_asignada'] == null ? 'Asignar unidad' : 'Cambiar unidad (tiene la ${o['unidad_asignada']})'),
+            onTap: () => Navigator.pop(s, 'unidad'),
+          ),
+        ListTile(
+            leading: const Icon(Icons.history),
+            title: const Text('Historial de unidades'),
+            onTap: () => Navigator.pop(s, 'historial')),
         ListTile(
             leading: const Icon(Icons.edit_outlined),
             title: const Text('Editar datos'),
@@ -57,6 +68,13 @@ class _OperadoresScreenState extends State<OperadoresScreen> {
     );
     if (!mounted || accion == null) return;
     if (accion == 'editar') return _formulario(o);
+    if (accion == 'unidad') {
+      if (await cambiarUnidadDeOperador(context, o)) _recargar();
+      return;
+    }
+    if (accion == 'historial') {
+      return verHistorialAsignaciones(context, operadorId: o['id'] as String, titulo: 'Unidades de ${o['nombre']}');
+    }
     final id = o['id'] as String;
     if (activo) {
       final motivo = await pedirMotivo(context, 'Dar de baja a ${o['nombre']}', ayuda: 'Motivo (renuncia, despido…)');
@@ -128,6 +146,10 @@ class _OperadoresScreenState extends State<OperadoresScreen> {
                       subtitle: Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Wrap(spacing: 6, runSpacing: 4, children: [
+                          if (o['unidad_asignada'] != null)
+                            Etiqueta('Unidad ${o['unidad_asignada']}', const Color(0xFF1565C0), icono: Icons.local_shipping)
+                          else if (o['activo'] == true)
+                            const Etiqueta('Sin unidad', Colors.grey, icono: Icons.link_off),
                           Text('No. ${o['numero_empleado'] ?? '—'}'),
                           if (o['telefono'] != null) Text('· ${o['telefono']}'),
                           if (o['activo'] != true) Etiqueta('BAJA: ${o['baja_motivo'] ?? ''}', Colors.grey),
@@ -139,7 +161,7 @@ class _OperadoresScreenState extends State<OperadoresScreen> {
                               colorEstadoDocumento(o['estado_licencia'] as String?),
                               icono: Icons.badge_outlined,
                             ),
-                          if (o['ultima_unidad'] != null)
+                          if (o['ultima_unidad'] != null && o['unidad_asignada'] == null)
                             Text('· Última unidad ${o['ultima_unidad']} (${fechaCorta(o['ultimo_movimiento_fecha'] as String?)})'),
                         ]),
                       ),

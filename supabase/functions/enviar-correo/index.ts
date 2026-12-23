@@ -987,8 +987,7 @@ export function correoConteoFaltante(horaLimite: string): { asunto: string; html
 export interface CargaDiesel {
   folio_texto: string; unidad_numero: string; operador: string | null; creado_en: string;
   km: number; km_anterior: number | null; km_recorridos: number | null; galones: number; litros: number;
-  rendimiento: number | null; rendimiento_minimo: number; diferencia_galones: number | null;
-  totalizador_inicial: number; totalizador_final: number; totalizador_capturado: boolean;
+  rendimiento: number | null; rendimiento_minimo: number;
   alertas: string[]; registrado_por: string | null; costo: number | null;
 }
 
@@ -1015,8 +1014,6 @@ export function correoDiesel(c: CargaDiesel): { asunto: string; html: string } {
     ${fila('Galones', numMx(c.galones, 1))}
     ${fila('Litros', numMx(c.litros, 1))}
     ${fila('Rendimiento', c.rendimiento == null ? '—' : `${numMx(c.rendimiento, 2)} km/L (mínimo ${numMx(c.rendimiento_minimo, 1)})`, bajo ? '#c62828' : undefined)}
-    ${fila('Totalizador de la bomba', `${numMx(c.totalizador_inicial, 1)} → ${numMx(c.totalizador_final, 1)}${c.totalizador_capturado ? '' : ' (calculado)'}`)}
-    ${c.diferencia_galones != null && c.totalizador_capturado ? fila('Diferencia contra la pantalla', `${numMx(c.diferencia_galones, 1)} gal`) : ''}
     ${c.costo != null ? fila('Costo aproximado', `$${numMx(c.costo, 2)}`) : ''}
     ${fila('Registró', esc(c.registrado_por ?? '—'))}
   </table>
@@ -1481,7 +1478,9 @@ async function limpiarImagenes(db: SupabaseClient): Promise<Json> {
   if (e10) throw new Error(e10.message);
   const lf = (ft ?? []) as { id: string; ruta: string }[];
   if (lf.length) {
-    const { error: e11 } = await db.storage.from('taller').remove(lf.map((d) => d.ruta));
+    // con su miniatura (ot/x/fotos/id_m.jpg), si la tiene
+    const miniatura = (r: string) => `${r.includes('.') ? r.slice(0, r.lastIndexOf('.')) : r}_m.jpg`;
+    const { error: e11 } = await db.storage.from('taller').remove(lf.flatMap((d) => [d.ruta, miniatura(d.ruta)]));
     if (e11) throw new Error(e11.message);
     const { error: e12 } = await db.rpc('marcar_taller_fotos_borradas', { p_ids: lf.map((d) => d.id) });
     if (e12) throw new Error(e12.message);
