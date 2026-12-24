@@ -325,3 +325,9 @@ Esto vale para la empresa transportista y para la línea dueña de la caja. Ya n
 **Quién autoriza en taller**: cuenta la línea transportista del viaje. Si es propia, taller acepta como siempre. Si es otra, la OT lo indica y para aceptar la solicitud se anota quién de esa línea autorizó.
 
 **Instalar:** ejecuta `supabase/migrations/20270109000045_lineas_taller_autoriza_linea.sql`, instala la app 2.11.0 y revisa en *Líneas de caseta* los grupos.
+
+### Versión 2.11.1: número tecleado y línea fija
+
+- En la entrada, al teclear el número de caja o tracto salen abajo las unidades registradas parecidas (puede haber varias con el mismo número en distintas líneas). Solo si el guardia toca una se toma como registrada: su línea queda fija con candado (en el tracto, también la transportista) y se llena su operador asignado.
+- Si no toca ninguna, es de paso aunque tenga el mismo número, y la línea se elige libre. Al cambiar el número se suelta la registrada.
+- Expediente de unidad: botón *Editar* visible en el recuadro Datos; si algo falla al abrir o guardar, sale el mensaje del error.

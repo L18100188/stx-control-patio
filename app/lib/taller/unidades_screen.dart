@@ -214,7 +214,8 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
   void _recargar() => setState(() { _datos = _cargar(); });
 
   Future<void> _editar() async {
-    final completa = await DatosTaller.unidadCompleta(widget.id);
+    Fila? completa;
+    if (!await intentar(context, () async => completa = await DatosTaller.unidadCompleta(widget.id))) return;
     if (!mounted) return;
     final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => UnidadFormScreen(datos: completa)));
     if (ok == true) _recargar();
@@ -389,7 +390,11 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Datos', style: t.titleMedium),
+                Row(children: [
+                  Expanded(child: Text('Datos', style: t.titleMedium)),
+                  if (widget.puedeEditar)
+                    TextButton.icon(onPressed: _editar, icon: const Icon(Icons.edit_outlined), label: const Text('Editar')),
+                ]),
                 const SizedBox(height: 8),
                 dato('Línea', u['linea']),
                 dato('Servicio', serviciosUnidad[u['servicio']] ?? 'Nacional'),
@@ -619,7 +624,10 @@ class _UnidadFormScreenState extends State<UnidadFormScreen> {
   }
 
   Future<void> _guardar() async {
-    if (!_form.currentState!.validate()) return;
+    if (!_form.currentState!.validate()) {
+      avisar(context, 'Revisa los campos marcados en rojo');
+      return;
+    }
     setState(() => _enviando = true);
     final p = <String, dynamic>{
       if (widget.datos != null) 'id': widget.datos!['id'],

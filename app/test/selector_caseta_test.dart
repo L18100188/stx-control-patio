@@ -62,6 +62,25 @@ void main() {
     expect(find.text('Otros'), findsOneWidget);
   });
 
+  testWidgets('Selector de caseta bloqueado: no abre la lista', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: SelectorCaseta(
+          etiqueta: 'Línea (dueña) de la caja',
+          opciones: [OpcionCaseta('1', 'STX'), OpcionCaseta('2', 'PURE')],
+          textoOtro: 'OTRA',
+          valor: ItemCatalogo('1', 'STX'),
+          onCambio: _nada,
+          bloqueadoPor: 'Fija: es la caja registrada por taller',
+        ),
+      ),
+    ));
+    expect(find.text('Fija: es la caja registrada por taller'), findsOneWidget);
+    await tester.tap(find.text('STX'));
+    await tester.pumpAndSettle();
+    expect(find.text('PURE'), findsNothing);
+  });
+
   for (final tipo in TipoMovimiento.values) {
     testWidgets('Pantalla de ${tipo.name} se dibuja sin errores', (tester) async {
       tester.view.physicalSize = const Size(412, 900);
@@ -82,3 +101,5 @@ void main() {
     });
   }
 }
+
+void _nada(ItemCatalogo? _) {}

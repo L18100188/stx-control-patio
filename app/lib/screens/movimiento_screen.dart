@@ -98,10 +98,18 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
               ].join(' · ')),
       ];
 
-  /// Unidad registrada por taller con ese número (para avisar y llenar la línea)
-  Map<String, dynamic>? _registrada(String tipo, String numero) => _norm(numero).isEmpty
-      ? null
-      : _cat.unidades.where((u) => u['tipo'] == tipo && '${u['numero']}'.toUpperCase() == _norm(numero)).firstOrNull;
+  // Unidad registrada por taller que el guardia ELIGIÓ (solo así se toma como nuestra)
+  Map<String, dynamic>? _cajaReg;
+  Map<String, dynamic>? _tractoReg;
+
+  /// Registradas que se parecen a lo tecleado (puede haber varias con el mismo número en distintas líneas)
+  List<Map<String, dynamic>> _parecidas(String tipo, String texto) {
+    final q = _norm(texto);
+    if (q.isEmpty) return const [];
+    final l = _cat.unidades.where((u) => u['tipo'] == tipo && '${u['numero']}'.toUpperCase().contains(q)).toList()
+      ..sort((a, b) => ('${a['numero']}'.toUpperCase() == q ? 0 : 1).compareTo('${b['numero']}'.toUpperCase() == q ? 0 : 1));
+    return l.take(6).toList();
+  }
 
   String _norm(String t) => t.trim().toUpperCase();
   List<UnidadDentro> _mismoNumero(String tipo, String numero) => _dentro
@@ -449,7 +457,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   Future<void> _elegirRegistrada(String tipo) async {
     final opciones = [
       for (final u in _cat.unidades)
-        if (u['tipo'] == tipo) OpcionCaseta(u['id'] as String, '${u['numero']}', detalle: u['empresa'] as String?)
+        if (u['tipo'] == tipo) OpcionCaseta(u['id'] as String, '${u['numero']}', detalle: u['empresa'] as String? ?? 'Sin línea')
     ];
     final elegida = await showModalBottomSheet<ItemCatalogo>(
       context: context,
@@ -481,25 +489,38 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
       ),
     );
     if (elegida == null) return;
-    setState(() {
-      (tipo == 'caja' ? _caja : _tracto).text = elegida.nombre;
-      _llenarDeRegistrada(tipo);
-    });
+    final u = _cat.unidades.where((u) => u['id'] == elegida.id).firstOrNull;
+    if (u != null) setState(() => _tomarRegistrada(tipo, u));
   }
 
-  /// Si el número es de una unidad registrada, toma su línea y su operador asignado.
-  void _llenarDeRegistrada(String tipo) {
-    final u = _registrada(tipo, (tipo == 'caja' ? _caja : _tracto).text);
-    if (u == null) return;
+  /// El guardia eligió una unidad registrada: su número y su línea quedan fijos; en el tracto, también su operador.
+  void _tomarRegistrada(String tipo, Map<String, dynamic> u) {
     final linea = u['empresa_id'] == null ? null : ItemCatalogo(u['empresa_id'] as String, '${u['empresa']}');
-    if (tipo == 'caja' && linea != null) _linea = linea;
-    if (tipo == 'tractocamion') {
-      if (linea != null && _empresa == null) _empresa = linea;
+    if (tipo == 'caja') {
+      _caja.text = '${u['numero']}';
+      _cajaReg = u;
+      _linea = linea;
+    } else {
+      _tracto.text = '${u['numero']}';
+      _tractoReg = u;
+      if (linea != null) _empresa = linea;
       final op = _operadores.where((o) => o.id == u['operador_id']).firstOrNull;
       if (op != null && _operador == null) {
         _operador = op.item;
         _nombreOperador.text = op.nombre;
       }
+    }
+  }
+
+  /// Al teclear otro número se suelta la registrada (y su línea, que vuelve a elegirse)
+  void _soltarRegistrada(String tipo) {
+    if (tipo == 'caja' && _cajaReg != null && _norm(_caja.text) != '${_cajaReg!['numero']}'.toUpperCase()) {
+      _cajaReg = null;
+      _linea = null;
+    }
+    if (tipo == 'tractocamion' && _tractoReg != null && _norm(_tracto.text) != '${_tractoReg!['numero']}'.toUpperCase()) {
+      _tractoReg = null;
+      _empresa = null;
     }
   }
 
@@ -532,30 +553,50 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
 
     // Entrada: el número se escribe
     Widget campoNumero(TextEditingController c, String etiqueta, {String? tipo}) {
-      final reg = tipo == null ? null : _registrada(tipo, c.text);
-      return TextField(
-        controller: c,
-        textCapitalization: TextCapitalization.characters,
-        decoration: InputDecoration(
-          labelText: '$etiqueta *',
-          errorText: err && c.text.trim().isEmpty ? 'Obligatorio' : null,
-          helperText: tipo == null || c.text.trim().isEmpty
-              ? null
-              : reg != null
-                  ? '✓ Registrada por taller${reg['empresa'] != null ? ' · ${reg['empresa']}' : ''}'
-                  : 'No está registrada por taller (de paso)',
-          suffixIcon: tipo == null
-              ? null
-              : IconButton(
-                  tooltip: 'Elegir de las registradas por taller',
-                  icon: const Icon(Icons.list_alt),
-                  onPressed: () => _elegirRegistrada(tipo),
-                ),
+      final reg = tipo == null ? null : (tipo == 'caja' ? _cajaReg : _tractoReg);
+      final parecidas = tipo == null || reg != null ? const <Map<String, dynamic>>[] : _parecidas(tipo, c.text);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TextField(
+          controller: c,
+          textCapitalization: TextCapitalization.characters,
+          decoration: InputDecoration(
+            labelText: '$etiqueta *',
+            errorText: err && c.text.trim().isEmpty ? 'Obligatorio' : null,
+            helperText: tipo == null || c.text.trim().isEmpty
+                ? null
+                : reg != null
+                    ? '✓ Registrada por taller · ${reg['empresa'] ?? 'sin línea'} (línea fija)'
+                    : parecidas.isEmpty
+                        ? 'No está registrada por taller: es de paso, elige su línea'
+                        : 'Si es una de estas, tócala. Si no, es de paso aunque tenga el mismo número',
+            suffixIcon: tipo == null
+                ? null
+                : IconButton(
+                    tooltip: 'Elegir de las registradas por taller',
+                    icon: const Icon(Icons.list_alt),
+                    onPressed: () => _elegirRegistrada(tipo),
+                  ),
+          ),
+          onChanged: (_) => setState(() {
+            if (tipo != null) _soltarRegistrada(tipo);
+          }),
         ),
-        onChanged: (_) => setState(() {
-          if (tipo != null) _llenarDeRegistrada(tipo);
-        }),
-      );
+        if (parecidas.isNotEmpty)
+          Card(
+            margin: const EdgeInsets.only(top: 6),
+            child: Column(children: [
+              for (final u in parecidas)
+                ListTile(
+                  dense: true,
+                  leading: Icon(tipo == 'caja' ? Icons.rv_hookup : Icons.local_shipping_outlined),
+                  title: Text('${u['numero']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('${u['empresa'] ?? 'Sin línea'} · registrada por taller'),
+                  trailing: const Icon(Icons.touch_app_outlined),
+                  onTap: () => setState(() => _tomarRegistrada(tipo!, u)),
+                ),
+            ]),
+          ),
+      ]);
     }
 
     // Salida: la unidad SOLO se elige de la lista de lo que está en patio
@@ -647,6 +688,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                       textoOtro: 'OTRA línea (escribir el nombre)',
                       obligatorio: true,
                       valor: _linea,
+                      bloqueadoPor: _cajaReg != null ? 'Fija: es la caja registrada por taller' : null,
                       errorTexto: err && _linea == null
                           ? 'Obligatorio: una caja se identifica por número y línea'
                           : null,
@@ -718,6 +760,9 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                   opciones: _lineas,
                   textoOtro: 'OTRA empresa (escribir el nombre)',
                   valor: _empresa,
+                  bloqueadoPor: _esEntrada && _llevaTracto && _tractoReg != null && _tractoReg!['empresa_id'] != null
+                      ? 'Fija: es la línea del tracto registrado por taller'
+                      : null,
                   onCambio: (v) => setState(() {
                     _empresa = v;
                     if (_esEntrada && _llevaCaja && _linea == null) _linea = v;

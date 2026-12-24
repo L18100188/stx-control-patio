@@ -30,6 +30,7 @@ class SelectorCaseta extends StatelessWidget {
   final String ayudaOtro; // ej. 'Se escribe solo en este registro'
   final String? primeroEmpresaId; // ordena primero las opciones de esa empresa
   final IconData icono;
+  final String? bloqueadoPor; // si trae texto, el campo queda fijo con esa explicación
 
   const SelectorCaseta({
     super.key,
@@ -43,10 +44,23 @@ class SelectorCaseta extends StatelessWidget {
     this.errorTexto,
     this.primeroEmpresaId,
     this.icono = Icons.arrow_drop_down,
+    this.bloqueadoPor,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (bloqueadoPor != null) {
+      return InputDecorator(
+        decoration: InputDecoration(
+          labelText: '$etiqueta${obligatorio ? ' *' : ''}',
+          helperText: bloqueadoPor,
+          suffixIcon: const Icon(Icons.lock_outline),
+          enabled: false,
+        ),
+        isEmpty: valor == null,
+        child: valor == null ? null : Text(valor!.nombre),
+      );
+    }
     return InkWell(
       onTap: () async {
         final elegido = await showModalBottomSheet<ItemCatalogo>(
