@@ -98,6 +98,12 @@ erDiagram
 
 Los ejemplos de payload están comentados en `20261201000002_funciones.sql`.
 
+## Panel, flota y baja (2.12.0)
+
+- `unidades.baja_tipo`: venta, siniestro, robo, chatarra, devolucion u otro (con `baja_en` y `baja_motivo`).
+- `panel_taller()`, `flota_taller()` y `reporte_diesel(desde, hasta)` devuelven JSON; los ven admin, taller
+  y dirección con el módulo de taller.
+
 ## Vistas para el panel del despachador
 
 - `v_resumen_patio`: cajas en patio (cargadas y vacías), tractos, taller, retenidas, pendientes y conflictos.

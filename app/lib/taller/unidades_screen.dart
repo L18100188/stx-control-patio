@@ -223,12 +223,33 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
 
   Future<void> _baja(Fila u) async {
     if (u['activa'] == true) {
-      final motivo = await pedirMotivo(context, 'Dar de baja la unidad ${u['numero']}', ayuda: 'Motivo (venta, siniestro…)');
-      if (motivo == null || !mounted) return;
-      if (await intentar(context, () => DatosTaller.bajaUnidad(widget.id, motivo), exito: 'Unidad dada de baja')) {
+      if (u['ot_abierta'] != null) {
+        avisar(context, 'Tiene abierta la ${u['ot_abierta']}. Ciérrala o cancélala antes de darla de baja.');
+        return;
+      }
+      final r = await showDialog<(String, DateTime, String)>(
+        context: context,
+        builder: (_) => _DialogoBaja(unidad: u),
+      );
+      if (r == null || !mounted) return;
+      if (await intentar(context, () => DatosTaller.bajaUnidad(widget.id, r.$3, tipo: r.$1, fecha: r.$2),
+          exito: 'Unidad dada de baja')) {
         _recargar();
       }
     } else {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('¿Reactivar ${u['numero']}?'),
+          content: const Text('Vuelve a aparecer en unidades, diésel y en las listas de caseta. '
+              'El operador no se asigna solo: asígnalo otra vez si hace falta.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Reactivar')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
       if (await intentar(context, () => DatosTaller.reactivarUnidad(widget.id), exito: 'Unidad reactivada')) {
         _recargar();
       }
@@ -334,11 +355,16 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
         children: [
           if (u['activa'] != true)
             Card(
-              color: Colors.grey.shade200,
+              color: const Color(0xFFC62828).withValues(alpha: 0.08),
               child: ListTile(
-                leading: const Icon(Icons.block),
-                title: const Text('Unidad dada de baja'),
-                subtitle: Text('${fechaCorta(u['baja_en'] as String?)} · ${u['baja_motivo'] ?? ''}'),
+                leading: const Icon(Icons.block, color: Color(0xFFC62828)),
+                title: Text('Dada de baja${tiposBaja[u['baja_tipo']] == null ? '' : ': ${tiposBaja[u['baja_tipo']]}'}'),
+                subtitle: Text('${fechaCorta(u['baja_en'] as String?)} · ${u['baja_motivo'] ?? ''}\n'
+                    'No aparece en caseta, diésel ni para abrir OT.'),
+                isThreeLine: true,
+                trailing: widget.puedeEditar
+                    ? TextButton(onPressed: () => _baja(u), child: const Text('Reactivar'))
+                    : null,
               ),
             ),
           Card(
@@ -458,8 +484,112 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
               ]),
             ),
           ),
+          if (widget.puedeEditar && u['activa'] == true) ...[
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFC62828)),
+                onPressed: () => _baja(u),
+                icon: const Icon(Icons.block),
+                label: const Text('Dar de baja la unidad'),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 4, left: 4),
+              child: Text('Venta, siniestro, robo o chatarra. Su historial se conserva y se puede reactivar.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey)),
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+const tiposBaja = {
+  'venta': 'Venta',
+  'siniestro': 'Siniestro',
+  'robo': 'Robo',
+  'chatarra': 'Chatarra / desecho',
+  'devolucion': 'Devolución (arrendamiento)',
+  'otro': 'Otro',
+};
+
+/// Baja formal: tipo, fecha y motivo.
+class _DialogoBaja extends StatefulWidget {
+  final Fila unidad;
+  const _DialogoBaja({required this.unidad});
+
+  @override
+  State<_DialogoBaja> createState() => _DialogoBajaState();
+}
+
+class _DialogoBajaState extends State<_DialogoBaja> {
+  String? _tipo;
+  DateTime _fecha = DateUtils.dateOnly(DateTime.now());
+  final _motivo = TextEditingController();
+
+  @override
+  void dispose() {
+    _motivo.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.unidad;
+    final avisos = [
+      if (u['operador_asignado'] != null) 'Se quita el operador asignado (${u['operador_asignado']}).',
+      if (u['ubicacion'] == 'patio' || u['ubicacion'] == 'taller') 'La unidad sigue en el patio: caseta podrá darle salida.',
+    ];
+    final listo = _tipo != null && _motivo.text.trim().isNotEmpty;
+    return AlertDialog(
+      title: Text('Dar de baja ${u['tipo'] == 'caja' ? 'la caja' : 'el tracto'} ${u['numero']}'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          DropdownButtonFormField<String>(
+            initialValue: _tipo,
+            decoration: const InputDecoration(labelText: 'Tipo de baja *'),
+            items: [for (final e in tiposBaja.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+            onChanged: (v) => setState(() => _tipo = v),
+          ),
+          const SizedBox(height: 12),
+          CampoFecha(
+            etiqueta: 'Fecha de baja',
+            valor: fechaIso(_fecha),
+            alCambiar: (v) {
+              final d = v == null ? null : DateTime.tryParse(v);
+              if (d != null && !d.isAfter(DateTime.now())) setState(() => _fecha = d);
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _motivo,
+            textCapitalization: TextCapitalization.sentences,
+            maxLines: 2,
+            decoration: const InputDecoration(labelText: 'Detalle *', hintText: 'A quién se vendió, número de siniestro…'),
+            onChanged: (_) => setState(() {}),
+          ),
+          for (final a in avisos)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.info_outline, size: 18, color: Color(0xFFEF6C00)),
+                const SizedBox(width: 6),
+                Expanded(child: Text(a, style: const TextStyle(fontSize: 13))),
+              ]),
+            ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC62828)),
+          onPressed: listo ? () => Navigator.pop(context, (_tipo!, _fecha, _motivo.text.trim())) : null,
+          child: const Text('Dar de baja'),
+        ),
+      ],
     );
   }
 }

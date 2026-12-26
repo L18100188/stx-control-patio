@@ -291,6 +291,12 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion('Órdenes abiertas', Icons.assignment_outlined, 'Unidades en taller', const Color(0xFF1565C0),
           () => _abrirTaller(() => taller.OtAbiertasMecanicoScreen())),
     ] else ...[
+    if (perfil.administraTaller)
+      _Opcion('Panel de taller', Icons.space_dashboard_outlined, 'Lo urgente, unidades en taller y pendientes',
+          const Color(0xFFD84315), () => _abrirTaller(() => taller.PanelTallerScreen(permisos: _permisosOt))),
+    if (perfil.administraTaller)
+      _Opcion('Unidades y asignaciones', Icons.format_list_bulleted, 'Operador y si está en taller, externo o libre',
+          const Color(0xFF3949AB), () => _abrirTaller(() => taller.FlotaScreen(permisos: _permisosOt))),
     if (perfil.tieneTaller)
       _Opcion('Órdenes de trabajo', Icons.assignment_outlined, 'OT, autorización y tareas', const Color(0xFFEF6C00),
           () => _abrirTaller(() => taller.OrdenesScreen(permisos: _permisosOt))),
@@ -342,6 +348,8 @@ class _HomeScreenState extends State<HomeScreen> {
           () => _abrirTaller(() => taller.RendimientoDieselScreen())),
       _Opcion('Tanque y pipas', Icons.propane_tank_outlined, 'Entradas contra cargas', const Color(0xFF6D4C41),
           () => _abrirTaller(() => taller.TanqueDieselScreen())),
+      _Opcion('Reportes de diésel', Icons.bar_chart, 'Pipas, rellenos, unidades y operadores', const Color(0xFF283593),
+          () => _abrirTaller(() => taller.ReportesDieselScreen())),
     ],
   ];
 

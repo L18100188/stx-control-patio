@@ -2206,6 +2206,44 @@ select quitar_unidad_registrada((select id from unidades where numero = 'UNI-1')
 select pruebas.ok((select not propia from unidades where numero = 'UNI-1')
                   and not (select (c -> 'unidades') @> '[{"numero":"UNI-1"}]' from catalogo_caseta() c),
   'REG-3 Taller quita una unidad de la lista (su historial se conserva)');
+-- 2.12.0: panel, flota, baja formal y reporte de diésel
+select pruebas.ok((select (p -> 'cifras') ? 'en_taller' and jsonb_typeof(p -> 'urgentes') = 'array'
+                          and (p -> 'en_taller') @> '[{"unidad":"VIA-2"}]'
+                     from panel_taller() p),
+  'PANEL-1 Taller ve el panel con cifras, lo urgente y las unidades en taller');
+select pruebas.ok((select (f) @> '[{"numero":"VIA-2","estado":"taller"}]' from flota_taller() f),
+  'FLOTA-1 La flota marca la unidad con OT aceptada como en taller');
+select pruebas.ok((select not (f) @> '[{"numero":"UNI-1"}]' from flota_taller() f),
+  'FLOTA-2 La flota no incluye unidades quitadas de la lista');
+select pruebas.falla(format('select baja_unidad(%L, %L, %L)', (select id from unidades where numero = 'VIA-2'), 'Vendida', 'venta'),
+  'Ciérrala o cancélala', 'BAJA-1 No se da de baja con OT abierta');
+select pruebas.falla(format('select baja_unidad(%L, %L, %L)', (select id from unidades where numero = '702'), 'X', 'regalo'),
+  'tipo de baja', 'BAJA-2 El tipo de baja es obligatorio y de la lista');
+select pruebas.falla(format('select baja_unidad(%L, %L, %L, %L)', (select id from unidades where numero = '702'), 'Vendida', 'venta',
+  current_date + 5), 'futura', 'BAJA-3 La fecha de baja no puede ser futura');
+select baja_unidad((select id from unidades where numero = '702'), 'Vendida a Transportes X', 'venta', current_date - 2);
+select pruebas.ok((select not activa and baja_tipo = 'venta' and operador_id is null from v_unidades_propias where numero = '702')
+                  and not (select (c -> 'unidades') @> '[{"numero":"702"}]' from catalogo_caseta() c)
+                  and not (select (f) @> '[{"numero":"702"}]' from flota_taller() f)
+                  and not exists (select 1 from retenciones_taller r join unidades u on u.id = r.unidad_id
+                                   where u.numero = '702' and r.liberada_en is null),
+  'BAJA-4 Baja con tipo y fecha: suelta al operador, libera retención y sale de caseta y flota');
+select pruebas.falla(format('select baja_unidad(%L, %L, %L)', (select id from unidades where numero = '702'), 'Otra', 'venta'),
+  'ya está dada de baja', 'BAJA-5 No se da de baja dos veces');
+select reactivar_unidad((select id from unidades where numero = '702'));
+select pruebas.ok((select activa and baja_tipo is null from v_unidades_propias where numero = '702'),
+  'BAJA-6 Reactivar limpia el tipo de baja');
+select pruebas.ok((select (r -> 'resumen' ->> 'cargas')::int >= 1 and (r -> 'resumen' ->> 'litros_pipas')::numeric >= 10000
+                          and jsonb_array_length(r -> 'pipas') >= 1 and jsonb_array_length(r -> 'unidades') >= 1
+                          and jsonb_array_length(r -> 'operadores') >= 1
+                          and jsonb_array_length(r -> 'por_dia') = 31
+                     from reporte_diesel(current_date - 30, current_date) r),
+  'DREP-1 Reporte de diésel: resumen, pipas, rellenos por unidad y operador, y por día');
+select pruebas.falla('select reporte_diesel(current_date, current_date - 1)', 'después de la inicial',
+  'DREP-2 Rango de fechas al revés');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla('select panel_taller()', 'permiso', 'PANEL-2 El despachador no ve el panel de taller');
+select pruebas.falla('select reporte_diesel(current_date - 1, current_date)', 'Solo taller', 'DREP-3 El despachador no ve el reporte de diésel');
 reset role;
 
 -- Resumen final del patio

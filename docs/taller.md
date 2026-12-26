@@ -331,3 +331,24 @@ Esto vale para la empresa transportista y para la línea dueña de la caja. Ya n
 - En la entrada, al teclear el número de caja o tracto salen abajo las unidades registradas parecidas (puede haber varias con el mismo número en distintas líneas). Solo si el guardia toca una se toma como registrada: su línea queda fija con candado (en el tracto, también la transportista) y se llena su operador asignado.
 - Si no toca ninguna, es de paso aunque tenga el mismo número, y la línea se elige libre. Al cambiar el número se suelta la registrada.
 - Expediente de unidad: botón *Editar* visible en el recuadro Datos; si algo falla al abrir o guardar, sale el mensaje del error.
+
+### Versión 2.12.0: panel de taller, flota, baja formal y reportes de diésel
+
+Migración `20270110000046_panel_flota_baja_diesel.sql`.
+
+- **Panel de taller** (menú Taller, arriba): cifras de unidades en taller, taller externo, solicitudes,
+  por autorizar, espera de refacción, por liberar, retenidas por diésel y tractos disponibles; lista de
+  **lo más urgente** (urgente, no puede rodar, espera autorización, solicitud sin responder, terminada sin
+  liberar, muchos días); **unidades en taller** con mecánico trabajando y avance de tareas; pendientes
+  (tareas por revisar o sin asignar, tractos sin operador, documentos, rellenos por revisar, gasto del mes,
+  tanque). RPC `panel_taller()`.
+- **Unidades y asignaciones**: todas las unidades registradas con su operador asignado y si están
+  **en taller**, **en taller externo** o **libres**; filtros, búsqueda y Excel (web). RPC `flota_taller()`.
+- **Baja formal**: botón visible al final del expediente. Pide tipo (venta, siniestro, robo, chatarra,
+  devolución, otro), fecha (no futura) y detalle. No se permite con OT abierta. Suelta al operador asignado,
+  libera la retención de diésel y la unidad sale de caseta, diésel, flota y OT. Se puede reactivar.
+  `baja_unidad(p_id, p_motivo, p_tipo, p_fecha)`; columna `unidades.baja_tipo`.
+- **Reportes de diésel** (menú Diésel): resumen del periodo (pipas, litros entrados y cargados, costo,
+  rendimiento, costo por km, rellenos bajos, retenciones) con gráfica por día; pipas y total por proveedor;
+  todos los rellenos; por unidad (con costo por km) y por operador. Excel con una hoja por sección.
+  RPC `reporte_diesel(p_desde, p_hasta)`.

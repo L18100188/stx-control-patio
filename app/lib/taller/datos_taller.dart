@@ -28,8 +28,23 @@ class DatosTaller {
 
   static Future<String> guardarUnidad(Fila p) async => await _db.rpc('guardar_unidad', params: {'p': p}) as String;
 
-  static Future<void> bajaUnidad(String id, String motivo) =>
-      _db.rpc('baja_unidad', params: {'p_id': id, 'p_motivo': motivo});
+  static Future<void> bajaUnidad(String id, String motivo, {String tipo = 'otro', DateTime? fecha}) =>
+      _db.rpc('baja_unidad', params: {
+        'p_id': id,
+        'p_motivo': motivo,
+        'p_tipo': tipo,
+        if (fecha != null) 'p_fecha': fechaIso(fecha),
+      });
+
+  /// Panel de taller: cifras, lo urgente y las unidades en taller.
+  static Future<Fila> panelTaller() async => Map<String, dynamic>.from(await _db.rpc('panel_taller') as Map);
+
+  /// Unidades registradas con operador asignado y estado (taller, externo o libre).
+  static Future<List<Fila>> flotaTaller() async => _lista(await _db.rpc('flota_taller'));
+
+  /// Reporte de diésel del periodo: resumen, pipas, rellenos, unidades, operadores y por día.
+  static Future<Fila> reporteDieselPeriodo(DateTime d, DateTime h) async => Map<String, dynamic>.from(
+      await _db.rpc('reporte_diesel', params: {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)}) as Map);
 
   static Future<void> reactivarUnidad(String id) => _db.rpc('reactivar_unidad', params: {'p_id': id});
 
