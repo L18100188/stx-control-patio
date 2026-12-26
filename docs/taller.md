@@ -444,3 +444,25 @@ Migración `20270113000049_inventario_seccion.sql`. El inventario sale de Taller
   Por comprar. Excel con todas las hojas.
 - RPCs nuevas: `entrada_compra`, `salida_vale`, `conteo_inventario`, `movimientos_inventario`,
   `panel_inventario`. `reporte_inventario`, `kardex_refaccion` e `inventario_lista` traen más datos.
+
+### Versión 2.16.0: facturas de OT y almacén sin contar doble
+
+Migración `20270114000050_facturas_almacen.sql`. Una factura se captura **una sola vez**:
+
+- **Compra para una reparación**: la factura (XML) va en la OT, como siempre. En su detalle,
+  *Mandar al almacén* lista los conceptos: se marca lo que sobró o se compró de más, cuántos de la
+  factura y a qué refacción entran (si la clave coincide ya viene sugerida; también se puede dar de alta
+  ahí). Entra al almacén a su costo sin IVA y la OT baja ese concepto con su parte de IVA. En
+  *Refacciones del almacén* de la OT sale en verde como descuento. Si fue un error, *Regresar* lo saca
+  del almacén mientras no se haya usado. Una factura con conceptos en el almacén no se puede quitar.
+- **Compra para tener en stock**: *Entrada de compra* acepta el XML. Llena proveedor (lo da de alta si
+  no existe), folio y renglones con costo sin IVA. Los conceptos sin refacción se ligan (*Elegir* o
+  *Nueva*); los que se dejan así (flete, mano de obra) no entran al almacén. El sistema **aprende** qué
+  refacción es cada clave de cada proveedor (y la equivalencia, p. ej. 1 cubeta = 19 litros) y la
+  sugiere la siguiente vez.
+- **Candado**: el mismo folio fiscal no se registra en una OT y en una entrada de compra; dice dónde está.
+- Tablas nuevas: `inventario_facturas` (XML de las entradas de compra) y `refaccion_equivalencias`.
+  `inventario_movimientos` gana `documento_id`, `concepto` e `importe_ot`.
+- RPCs nuevas: `sugerir_refacciones`, `almacen_de_factura`, `factura_al_almacen`, `regresar_del_almacen`,
+  `xml_factura_compra`. Cambian `entrada_compra` (XML), `leer_cfdi` (descuento por concepto y candado),
+  `documentos_ot` (`al_almacen`, `con_conceptos`) y `refacciones_de_ot` (renglones de origen factura).

@@ -73,6 +73,15 @@ class DatosTaller {
       _rpcFila('reporte_inventario', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});
 
   static Future<String> entradaCompra(Fila p) async => await _db.rpc('entrada_compra', params: {'p': p}) as String;
+  static Future<List<Fila>> sugerirRefacciones(String? proveedor, List conceptos, {num tipoCambio = 1}) async => [
+        for (final m in (await _db.rpc('sugerir_refacciones',
+                params: {'p_proveedor': proveedor, 'p_conceptos': conceptos, 'p_tipo_cambio': tipoCambio}) as List? ?? const []))
+          Map<String, dynamic>.from(m as Map)
+      ];
+  static Future<Fila> almacenDeFactura(String documento) => _rpcFila('almacen_de_factura', {'p_documento': documento});
+  static Future<String> facturaAlAlmacen(Fila p) async => await _db.rpc('factura_al_almacen', params: {'p': p}) as String;
+  static Future<void> regresarDelAlmacen(String documento, int concepto) =>
+      _db.rpc('regresar_del_almacen', params: {'p_documento': documento, 'p_concepto': concepto});
   static Future<String> salidaVale(Fila p) async => await _db.rpc('salida_vale', params: {'p': p}) as String;
   static Future<Fila> conteoInventario(Fila p) => _rpcFila('conteo_inventario', {'p': p});
   static Future<Fila> panelInventario() => _rpcFila('panel_inventario');

@@ -10,6 +10,7 @@ import '../data/elegir_archivo.dart';
 import '../data/repositorio.dart';
 import 'comun.dart';
 import 'datos_taller.dart';
+import 'inventario_ops.dart' show FacturaAlmacenScreen;
 
 const _maxBytes = 5 * 1024 * 1024;
 
@@ -168,6 +169,16 @@ class _DocumentosOtState extends State<DocumentosOt> {
       useSafeArea: true,
       builder: (_) => _DetalleFactura(
         d: d,
+        onAlmacen: widget.administra && _admiteDocumentos && d['con_conceptos'] == true
+            ? () async {
+                Navigator.pop(context);
+                final cambio = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(builder: (_) => FacturaAlmacenScreen(documentoId: d['id'] as String)),
+                );
+                if (cambio == true && mounted) widget.alCambiarOt();
+              }
+            : null,
         onEditar: widget.administra && _admiteDocumentos
             ? () {
                 Navigator.pop(context);
@@ -445,7 +456,8 @@ class _DetalleFactura extends StatelessWidget {
   final Fila d;
   final VoidCallback? onQuitar;
   final VoidCallback? onEditar;
-  const _DetalleFactura({required this.d, this.onQuitar, this.onEditar});
+  final VoidCallback? onAlmacen;
+  const _DetalleFactura({required this.d, this.onQuitar, this.onEditar, this.onAlmacen});
 
   Future<void> _descargarXml(BuildContext context) async {
     try {
@@ -484,6 +496,8 @@ class _DetalleFactura extends StatelessWidget {
         fila('IVA', d['iva'] == null ? null : _pesos(d['iva'] as num, moneda)),
         fila('Total', _pesos(d['total'] as num?, moneda)),
         if (moneda != 'MXN') fila('En pesos', _pesos(d['total_mxn'] as num?)),
+        if (((d['al_almacen'] as num?) ?? 0) != 0)
+          fila('Al almacén', '${_pesos(d['al_almacen'] as num?)} (se descuenta del costo de la OT)'),
         fila('Tarea', d['tarea'] as String?),
         fila('Concepto', d['concepto'] as String?),
         fila('Folio fiscal', d['uuid_cfdi'] as String?),
@@ -518,6 +532,12 @@ class _DetalleFactura extends StatelessWidget {
               onPressed: () => _descargarXml(context),
               icon: const Icon(Icons.download),
               label: const Text('Descargar XML'),
+            ),
+          if (onAlmacen != null)
+            FilledButton.tonalIcon(
+              onPressed: onAlmacen,
+              icon: const Icon(Icons.move_to_inbox_outlined),
+              label: const Text('Mandar al almacén'),
             ),
           if (onEditar != null)
             OutlinedButton.icon(onPressed: onEditar, icon: const Icon(Icons.edit_outlined), label: const Text('Editar')),

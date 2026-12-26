@@ -2453,6 +2453,69 @@ select pruebas.como('00000000-0000-0000-0000-00000000000d');
 select pruebas.falla('select panel_inventario()', 'permiso', 'INV-27 El despachador no ve el panel del inventario');
 reset role;
 
+-- =====================================================================
+-- Facturas: OT y almacén sin contar doble (2.16.0)
+-- =====================================================================
+create temp table cfdi_alm as select n, replace(replace($x$<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Serie="R" Folio="XFOL" Fecha="2026-12-22T09:00:00" SubTotal="1200.00" Total="1392.00" Moneda="MXN" TipoDeComprobante="I">
+<cfdi:Emisor Rfc="RFA020202CD2" Nombre="REFACCIONES FRONTERA"/><cfdi:Receptor Rfc="SFI990101XX1" Nombre="STX FREIGHT"/>
+<cfdi:Conceptos><cfdi:Concepto NoIdentificacion="FL-77" Cantidad="3" Unidad="PZA" Descripcion="Filtro de aceite" Importe="900.00"/><cfdi:Concepto Cantidad="1" Descripcion="Mano de obra" Importe="300.00"/></cfdi:Conceptos>
+<cfdi:Impuestos TotalImpuestosTrasladados="192.00"/>
+<cfdi:Complemento><tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" UUID="1a2b3c4d-0000-4000-8000-000000000XNUM"/></cfdi:Complemento>
+</cfdi:Comprobante>$x$, 'XFOL', n::text), 'XNUM', n::text) as xml from (values (982), (983)) v(n);
+grant select on cfdi_alm to authenticated;
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select guardar_refaccion('{"codigo":"FL-77","descripcion":"Filtro de aceite","unidad_medida":"pieza"}');
+select set_config('stx.t0', (select r ->> 'total' from refacciones_de_ot((select id from ordenes_trabajo where folio = 17)) r), false);
+select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 17), 'tipo', 'factura',
+  'xml', (select xml from cfdi_alm where n = 982)));
+select set_config('stx.doc', (select id::text from ot_documentos where folio = 'R-982'), false);
+select pruebas.ok((select jsonb_array_length(a -> 'conceptos') = 2 and (a ->> 'factor_ot')::numeric = 1.16
+                          and a -> 'conceptos' -> 0 ->> 'importe_ot' = '1044.00'
+                     from almacen_de_factura(current_setting('stx.doc')::uuid) a),
+  'FAC-1 Detalle de la factura para mandar al almacén: conceptos con su costo con IVA');
+select pruebas.ok((select factura_al_almacen(jsonb_build_object('documento_id', current_setting('stx.doc'), 'lineas', jsonb_build_array(
+    jsonb_build_object('concepto', 0, 'refaccion_id', (select id from refacciones where codigo = 'FL-77'), 'cantidad_factura', 1))))
+  like 'E-%'), 'FAC-2 Un filtro que sobró de la factura de la OT se manda al almacén');
+select pruebas.ok((select existencia = 1 and costo_promedio = 300 from refacciones where codigo = 'FL-77')
+              and (select (r ->> 'total')::numeric = current_setting('stx.t0')::numeric - 348
+                     from refacciones_de_ot((select id from ordenes_trabajo where folio = 17)) r),
+  'FAC-3 Entra al almacén a costo sin IVA y la OT descuenta su parte con IVA');
+select pruebas.falla(format($q$ select factura_al_almacen('{"documento_id":"%s","lineas":[{"concepto":0,"refaccion_id":"%s"}]}') $q$,
+    current_setting('stx.doc'), (select id from refacciones where codigo = 'FL-77')),
+  'ya se mandó al almacén', 'FAC-4 Un concepto no se manda dos veces');
+select pruebas.falla(format($q$ select anular_documento_ot('%s', 'error') $q$, current_setting('stx.doc')),
+  'conceptos en el almacén', 'FAC-5 No se quita una factura con conceptos en el almacén');
+select pruebas.ok((select s -> 0 ->> 'codigo' = 'FL-77' and (s -> 0 ->> 'aprendida')::boolean and s -> 1 ->> 'refaccion_id' is null
+                     from sugerir_refacciones((select proveedor_id from ot_documentos where id = current_setting('stx.doc')::uuid),
+                                              (select conceptos from ot_documentos where id = current_setting('stx.doc')::uuid)) s),
+  'FAC-6 La siguiente vez sugiere la refacción por proveedor y clave');
+select regresar_del_almacen(current_setting('stx.doc')::uuid, 0);
+select pruebas.ok((select existencia = 0 from refacciones where codigo = 'FL-77')
+              and (select (r ->> 'total')::numeric = current_setting('stx.t0')::numeric
+                     from refacciones_de_ot((select id from ordenes_trabajo where folio = 17)) r),
+  'FAC-7 Regresar el concepto: sale del almacén y la OT vuelve a su costo');
+select pruebas.falla(format($q$ select entrada_compra(jsonb_build_object('xml', (select xml from cfdi_alm where n = 982),
+    'lineas', '[{"refaccion_id":"%s","cantidad":1,"costo_unitario":300}]'::jsonb)) $q$, (select id from refacciones where codigo = 'FL-77')),
+  'ya está registrada en OT-', 'FAC-8 Una factura de OT no se registra también como compra');
+select pruebas.ok((select entrada_compra(jsonb_build_object('xml', (select xml from cfdi_alm where n = 983),
+    'lineas', jsonb_build_array(jsonb_build_object('concepto', 0, 'refaccion_id', (select id from refacciones where codigo = 'FL-77'),
+                                                   'cantidad', 3, 'costo_unitario', 300)))) like 'E-%'),
+  'FAC-9 Entrada de compra con XML');
+select pruebas.ok((select f.folio_factura = 'R-983' and p.rfc = 'RFA020202CD2' and m.factura = 'R-983'
+                     from inventario_facturas f join proveedores p on p.id = f.proveedor_id
+                     join inventario_movimientos m on m.folio = f.folio
+                    where f.uuid_cfdi = '1A2B3C4D-0000-4000-8000-000000000983'),
+  'FAC-9b La compra guarda la factura, su proveedor y el folio en el movimiento');
+select pruebas.falla($q$ select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 17),
+    'tipo', 'factura', 'xml', (select xml from cfdi_alm where n = 983))) $q$,
+  'ya está registrada en la entrada de compra E-', 'FAC-10 Una factura de compra no se registra también en una OT');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla(format($q$ select almacen_de_factura('%s') $q$, current_setting('stx.doc')), 'permiso',
+  'FAC-11 El despachador no manda facturas al almacén');
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off

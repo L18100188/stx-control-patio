@@ -56,7 +56,8 @@ String cant(num? n) {
 String pesos(num? n) {
   if (n == null) return '—';
   final c = (n * 100).round();
-  return '\$${miles(c ~/ 100)}.${(c.abs() % 100).toString().padLeft(2, '0')}';
+  final a = c.abs();
+  return '${c < 0 ? '-' : ''}\$${miles(a ~/ 100)}.${(a % 100).toString().padLeft(2, '0')}';
 }
 
 num? _num(String t) => num.tryParse(t.replaceAll(',', '').replaceAll(r'$', '').trim());
@@ -483,7 +484,10 @@ String _fechaHora(String? iso) {
 // =====================================================================
 class DialogoRefaccion extends StatefulWidget {
   final Fila? refaccion;
-  const DialogoRefaccion({super.key, this.refaccion});
+
+  /// Alta desde un concepto de factura: clave y descripción ya llenas. Al guardar regresa el id.
+  final Fila? sugerida;
+  const DialogoRefaccion({super.key, this.refaccion, this.sugerida});
 
   @override
   State<DialogoRefaccion> createState() => _DialogoRefaccionState();
@@ -491,8 +495,8 @@ class DialogoRefaccion extends StatefulWidget {
 
 class _DialogoRefaccionState extends State<DialogoRefaccion> {
   Fila? get _r => widget.refaccion;
-  late final _codigo = TextEditingController(text: _r?['codigo'] as String?);
-  late final _desc = TextEditingController(text: _r?['descripcion'] as String?);
+  late final _codigo = TextEditingController(text: (_r ?? widget.sugerida)?['codigo'] as String?);
+  late final _desc = TextEditingController(text: (_r ?? widget.sugerida)?['descripcion'] as String?);
   late final _marca = TextEditingController(text: _r?['marca'] as String?);
   late final _ubic = TextEditingController(text: _r?['ubicacion'] as String?);
   late final _min = TextEditingController(text: _r == null ? '' : cant(_r!['minimo'] as num?).replaceAll(',', ''));
@@ -538,9 +542,10 @@ class _DialogoRefaccionState extends State<DialogoRefaccion> {
       if (ok != true || !mounted) return;
     }
     setState(() => _enviando = true);
+    String? id;
     final ok = await intentar(
       context,
-      () => DatosTaller.guardarRefaccion({
+      () async => id = await DatosTaller.guardarRefaccion({
         if (_r != null) 'id': _r!['id'],
         'codigo': _codigo.text,
         'descripcion': _desc.text,
@@ -561,7 +566,7 @@ class _DialogoRefaccionState extends State<DialogoRefaccion> {
     );
     if (!mounted) return;
     if (ok) {
-      Navigator.pop(context, true);
+      Navigator.pop(context, widget.sugerida != null ? id : true);
     } else {
       setState(() => _enviando = false);
     }
@@ -1164,13 +1169,17 @@ class _RefaccionesOtState extends State<RefaccionesOt> {
                 for (final l in lineas)
                   ListTile(
                     dense: true,
-                    leading: const Icon(Icons.settings_outlined),
+                    leading: Icon(l['origen'] == 'factura' ? Icons.move_to_inbox_outlined : Icons.settings_outlined),
                     title: Text('${l['descripcion']}'),
-                    subtitle: Text('${l['codigo']} · ${cant(l['cantidad'] as num?)} '
-                        '${(unidadesMedida[l['unidad_medida']] ?? '').toLowerCase()}'),
+                    subtitle: Text(l['origen'] == 'factura'
+                        ? '${l['codigo']} · ${cant(l['cantidad'] as num?)} '
+                            '${(unidadesMedida[l['unidad_medida']] ?? '').toLowerCase()} de una factura de esta OT que se mandaron al almacén'
+                        : '${l['codigo']} · ${cant(l['cantidad'] as num?)} '
+                            '${(unidadesMedida[l['unidad_medida']] ?? '').toLowerCase()}'),
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(pesos(l['importe'] as num?)),
-                      if (widget.administra)
+                      Text(pesos(l['importe'] as num?),
+                          style: TextStyle(color: ((l['importe'] as num?) ?? 0) < 0 ? const Color(0xFF2E7D32) : null)),
+                      if (widget.administra && l['origen'] != 'factura')
                         IconButton(
                           tooltip: 'Devolver al almacén',
                           icon: const Icon(Icons.undo),
@@ -1182,7 +1191,7 @@ class _RefaccionesOtState extends State<RefaccionesOt> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                   child: Row(children: [
-                    const Expanded(child: Text('Total refacciones (sin IVA)')),
+                    const Expanded(child: Text('Total refacciones')),
                     Text(pesos(d['total'] as num?), style: const TextStyle(fontWeight: FontWeight.bold)),
                   ]),
                 ),

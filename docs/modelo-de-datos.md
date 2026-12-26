@@ -120,6 +120,11 @@ Los ejemplos de payload están comentados en `20261201000002_funciones.sql`.
   forman el costo de refacciones de la OT.
 - 2.15.0: `inventario_movimientos.folio` (los renglones de una compra, vale o conteo comparten folio;
   se muestra como E-, S-, D- o A- con 6 dígitos) y `recibe`; `refacciones.ultimo_conteo`.
+- 2.16.0: `inventario_facturas` (factura con XML de cada entrada de compra, UUID único) y
+  `refaccion_equivalencias` (proveedor + clave del concepto → refacción y factor). En
+  `inventario_movimientos`, `documento_id` + `concepto` marcan lo que entró desde una factura de OT e
+  `importe_ot` lo que eso descuenta al costo de la OT (con IVA). Un folio fiscal no puede estar en una OT y en
+  una entrada de compra a la vez.
 
 ## Vistas para el panel del despachador
 

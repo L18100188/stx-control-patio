@@ -1,0 +1,45 @@
+{
+    "total": 4932.0,
+    "lineas": [
+        {
+            "codigo": "ACE-01",
+            "origen": "almacen",
+            "ultima": "2026-12-26T20:29:49.34876+00:00",
+            "importe": 3420.0,
+            "cantidad": 38,
+            "descripcion": "Aceite 15W40",
+            "refaccion_id": "f0be92ee-ca9f-410d-a6f5-699239335541",
+            "unidad_medida": "litro"
+        },
+        {
+            "codigo": "BAL-01",
+            "origen": "almacen",
+            "ultima": "2026-12-26T20:29:49.34876+00:00",
+            "importe": 1200.0,
+            "cantidad": 1,
+            "descripcion": "Balata delantera",
+            "refaccion_id": "a8d7d63f-864a-48c8-88da-869fd0fb258a",
+            "unidad_medida": "juego"
+        },
+        {
+            "codigo": "FL-2016",
+            "origen": "almacen",
+            "ultima": "2026-12-26T20:29:49.317991+00:00",
+            "importe": 660.0,
+            "cantidad": 2,
+            "descripcion": "Filtro de aceite Fleetguard",
+            "refaccion_id": "c590a97f-d1f4-4ec5-8468-a076943f785d",
+            "unidad_medida": "pieza"
+        },
+        {
+            "codigo": "FL-77",
+            "origen": "factura",
+            "ultima": "2026-12-26T20:29:49.429384+00:00",
+            "importe": -348.0,
+            "cantidad": 1,
+            "descripcion": "Filtro de aceite",
+            "refaccion_id": "88293c76-923a-4637-877d-9c63e35e679a",
+            "unidad_medida": "pieza"
+        }
+    ]
+}

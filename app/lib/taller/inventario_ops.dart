@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:excel/excel.dart' as xls;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../data/descarga.dart';
+import '../data/elegir_archivo.dart';
+import '../data/repositorio.dart' show mensajeDeError;
 import 'comun.dart';
 import 'datos_taller.dart';
 import 'inventario_screen.dart';
@@ -10,6 +14,13 @@ import 'inventario_screen.dart';
 num? _num(String t) => num.tryParse(t.replaceAll(',', '').replaceAll(r'$', '').trim());
 
 String _um(Fila r) => (unidadesMedida[r['unidad_medida']] ?? '').toLowerCase();
+
+/// Número para un campo de texto, sin ceros de más.
+String _txt(num? n) {
+  if (n == null) return '';
+  if (n == n.roundToDouble()) return n.toInt().toString();
+  return double.parse(n.toStringAsFixed(4)).toString();
+}
 
 /// Busca y elige una refacción del almacén.
 Future<Fila?> elegirRefaccion(BuildContext context, List<Fila> refacciones,
@@ -96,6 +107,8 @@ class _Renglon {
   final Fila r;
   final cantidad = TextEditingController();
   final costo = TextEditingController();
+  int? concepto; // concepto del XML de donde viene
+  String? conceptoTexto;
   _Renglon(this.r, {num? costoInicial}) {
     if (costoInicial != null) costo.text = costoInicial.toDouble().toStringAsFixed(2);
   }
@@ -116,13 +129,107 @@ class CompraScreen extends StatefulWidget {
 }
 
 class _CompraScreenState extends State<CompraScreen> {
-  late final Future<List<Fila>> _refacciones = DatosTaller.inventario();
+  late Future<List<Fila>> _refacciones = DatosTaller.inventario();
   late final Future<List<Fila>> _proveedores = DatosTaller.proveedores().catchError((_) => <Fila>[]);
   final _factura = TextEditingController();
   final _nota = TextEditingController();
   String? _proveedor;
   final List<_Renglon> _renglones = [];
   bool _enviando = false;
+
+  // Factura con XML
+  String? _xml;
+  Fila? _cfdi;
+  final List<Fila> _sinLigar = []; // conceptos del XML que no están ligados a una refacción
+  bool _leyendo = false;
+
+  Future<void> _cargarXml() async {
+    final a = await elegirArchivo(['xml']);
+    if (a == null || !mounted) return;
+    setState(() => _leyendo = true);
+    try {
+      final xml = utf8.decode(a.bytes, allowMalformed: true);
+      final c = await DatosTaller.leerCfdi(xml);
+      if (c['duplicada_en'] != null) {
+        if (mounted) avisar(context, 'Esta factura ya está registrada en ${c['duplicada_en']}');
+        return;
+      }
+      final sug = await DatosTaller.sugerirRefacciones(c['proveedor_id'] as String?, c['conceptos'] as List? ?? const [],
+          tipoCambio: (c['tipo_cambio'] as num?) ?? 1);
+      final todas = await _refacciones;
+      if (!mounted) return;
+      setState(() {
+        for (final r in _renglones) {
+          r.dispose();
+        }
+        _renglones.clear();
+        _sinLigar.clear();
+        _xml = xml;
+        _cfdi = c;
+        _factura.text = '${c['folio'] ?? ''}';
+        _proveedor = c['proveedor_id'] as String?;
+        for (final x in sug) {
+          final r = todas.where((t) => t['id'] == x['refaccion_id']).firstOrNull;
+          if (r == null) {
+            _sinLigar.add(x);
+          } else {
+            _renglones.add(_deConcepto(r, x, (x['cantidad_almacen'] as num?) ?? (x['cantidad'] as num?) ?? 1));
+          }
+        }
+      });
+    } catch (e) {
+      if (mounted) avisar(context, mensajeDeError(e));
+    } finally {
+      if (mounted) setState(() => _leyendo = false);
+    }
+  }
+
+  _Renglon _deConcepto(Fila r, Fila x, num cantidad) {
+    final neto = (x['neto_mxn'] as num?) ?? 0;
+    return _Renglon(r, costoInicial: cantidad > 0 ? neto / cantidad : 0)
+      ..concepto = x['indice'] as int?
+      ..conceptoTexto = x['descripcion'] as String?
+      ..cantidad.text = _txt(cantidad);
+  }
+
+  void _quitarXml() {
+    setState(() {
+      _xml = null;
+      _cfdi = null;
+      _sinLigar.clear();
+      _proveedor = null;
+      _factura.clear();
+      for (final r in _renglones) {
+        r.dispose();
+      }
+      _renglones.clear();
+    });
+  }
+
+  /// Liga un concepto del XML a una refacción existente o a una nueva.
+  Future<void> _ligar(Fila x, {bool nueva = false}) async {
+    Fila? r;
+    if (nueva) {
+      final id = await showDialog<Object?>(
+        context: context,
+        builder: (_) => DialogoRefaccion(sugerida: {'codigo': x['clave'], 'descripcion': x['descripcion']}),
+      );
+      if (id is! String) return;
+      final todas = await DatosTaller.inventario();
+      _refacciones = Future.value(todas);
+      r = todas.where((t) => t['id'] == id).firstOrNull;
+    } else {
+      final todas = await _refacciones;
+      if (!mounted) return;
+      r = await elegirRefaccion(context, todas, yaElegidas: {for (final y in _renglones) y.r['id'] as String});
+    }
+    if (r == null || !mounted) return;
+    final rr = r;
+    setState(() {
+      _sinLigar.remove(x);
+      _renglones.add(_deConcepto(rr, x, (x['cantidad'] as num?) ?? 1));
+    });
+  }
 
   @override
   void dispose() {
@@ -156,9 +263,15 @@ class _CompraScreenState extends State<CompraScreen> {
         'proveedor_id': _proveedor,
         'factura': _factura.text,
         'nota': _nota.text,
+        if (_xml != null) 'xml': _xml,
         'lineas': [
           for (final x in _renglones)
-            {'refaccion_id': x.r['id'], 'cantidad': _num(x.cantidad.text), 'costo_unitario': _num(x.costo.text)},
+            {
+              'refaccion_id': x.r['id'],
+              'cantidad': _num(x.cantidad.text),
+              'costo_unitario': _num(x.costo.text),
+              if (x.concepto != null) 'concepto': x.concepto,
+            },
         ],
       });
     });
@@ -199,7 +312,36 @@ class _CompraScreenState extends State<CompraScreen> {
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(children: [
-                FutureBuilder<List<Fila>>(
+                if (_cfdi == null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: _leyendo ? null : _cargarXml,
+                      icon: _leyendo
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.upload_file),
+                      label: const Text('Cargar XML de la factura'),
+                    ),
+                  )
+                else
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.receipt_long, color: Color(0xFF2E7D32)),
+                    title: Text('${_cfdi!['proveedor'] ?? _cfdi!['nombre_emisor'] ?? '—'}'),
+                    subtitle: Text([
+                      'Factura ${_cfdi!['folio'] ?? '—'}',
+                      'Total ${pesos(_cfdi!['total'] as num?)}${_cfdi!['moneda'] == 'MXN' ? '' : ' ${_cfdi!['moneda']}'}',
+                      if (_cfdi!['proveedor_id'] == null) 'proveedor nuevo: se da de alta',
+                    ].join(' · ')),
+                    trailing: IconButton(tooltip: 'Quitar XML', icon: const Icon(Icons.close), onPressed: _quitarXml),
+                  ),
+                if (_cfdi == null) ...[
+                  const SizedBox(height: 4),
+                  const Text('Con el XML se llenan proveedor, folio y refacciones. Sin XML, captura a mano.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  const SizedBox(height: 8),
+                ],
+                if (_cfdi == null) FutureBuilder<List<Fila>>(
                   future: _proveedores,
                   builder: (context, snap) {
                     final ps = snap.data ?? const <Fila>[];
@@ -217,7 +359,13 @@ class _CompraScreenState extends State<CompraScreen> {
                 ),
                 const SizedBox(height: 8),
                 Row(children: [
-                  Expanded(child: TextField(controller: _factura, decoration: const InputDecoration(labelText: 'Factura o remisión'))),
+                  Expanded(
+                    child: TextField(
+                      controller: _factura,
+                      readOnly: _cfdi != null,
+                      decoration: const InputDecoration(labelText: 'Factura o remisión'),
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   Expanded(child: TextField(controller: _nota, decoration: const InputDecoration(labelText: 'Nota'))),
                 ]),
@@ -231,7 +379,34 @@ class _CompraScreenState extends State<CompraScreen> {
           ]),
           const SizedBox(height: 4),
           const Text('Costos sin IVA. El costo se llena con el último que se pagó.', style: TextStyle(fontSize: 12, color: Colors.grey)),
-          if (_renglones.isEmpty)
+          if (_sinLigar.isNotEmpty)
+            Card(
+              color: const Color(0xFFFFF3E0),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Conceptos sin refacción (${_sinLigar.length})', style: tema.textTheme.titleSmall),
+                  const Text('Lígalos a una refacción o dala de alta. Los que dejes así (flete, mano de obra) no entran al almacén.',
+                      style: TextStyle(fontSize: 12)),
+                  for (final x in _sinLigar)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('${x['descripcion'] ?? '—'}'),
+                      subtitle: Text([
+                        '${_txt(x['cantidad'] as num?)} ${x['unidad'] ?? ''}'.trim(),
+                        if (x['clave'] != null) 'Clave ${x['clave']}',
+                        pesos(x['neto_mxn'] as num?),
+                      ].join(' · ')),
+                      trailing: Wrap(spacing: 4, children: [
+                        TextButton(onPressed: () => _ligar(x), child: const Text('Elegir')),
+                        TextButton(onPressed: () => _ligar(x, nueva: true), child: const Text('Nueva')),
+                      ]),
+                    ),
+                ]),
+              ),
+            ),
+          if (_renglones.isEmpty && _sinLigar.isEmpty)
             const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('Agrega las refacciones de la factura.'))),
           for (final (i, x) in _renglones.indexed)
             Card(
@@ -249,6 +424,8 @@ class _CompraScreenState extends State<CompraScreen> {
                     ),
                   ]),
                   Text('${x.r['codigo']} · hay ${cant(x.r['existencia'] as num?)} ${_um(x.r)}', style: tema.textTheme.bodySmall),
+                  if (x.conceptoTexto != null)
+                    Text('En la factura: ${x.conceptoTexto}', style: tema.textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
                   const SizedBox(height: 8),
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -276,6 +453,309 @@ class _CompraScreenState extends State<CompraScreen> {
               ),
             ),
         ]),
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// Factura de una OT: mandar al almacén lo que no se usó
+// =====================================================================
+class _ConceptoAlmacen {
+  final Fila c;
+  bool va = false;
+  Fila? r;
+  final deFactura = TextEditingController();
+  final cantidad = TextEditingController();
+  _ConceptoAlmacen(this.c, this.r) {
+    deFactura.text = _txt(c['cantidad'] as num?);
+    cantidad.text = _txt(c['cantidad_almacen'] as num?);
+  }
+  num get factor => (c['factor'] as num?) ?? 1;
+  num get enFactura => (c['cantidad'] as num?) ?? 0;
+  num get importeOt {
+    final f = _num(deFactura.text) ?? 0;
+    return enFactura > 0 ? ((c['importe_ot'] as num?) ?? 0) * f / enFactura : 0;
+  }
+
+  bool get valido {
+    final f = _num(deFactura.text) ?? 0;
+    return r != null && f > 0 && f <= enFactura && (_num(cantidad.text) ?? 0) > 0;
+  }
+
+  void dispose() {
+    deFactura.dispose();
+    cantidad.dispose();
+  }
+}
+
+class FacturaAlmacenScreen extends StatefulWidget {
+  final String documentoId;
+  final Future<Fila> Function()? cargar; // pruebas
+  const FacturaAlmacenScreen({super.key, required this.documentoId, this.cargar});
+
+  @override
+  State<FacturaAlmacenScreen> createState() => _FacturaAlmacenScreenState();
+}
+
+class _FacturaAlmacenScreenState extends State<FacturaAlmacenScreen> {
+  Fila? _d;
+  Object? _error;
+  List<_ConceptoAlmacen> _lineas = [];
+  List<Fila> _refacciones = [];
+  bool _enviando = false;
+  bool _cambio = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    for (final l in _lineas) {
+      l.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final d = await (widget.cargar ?? () => DatosTaller.almacenDeFactura(widget.documentoId))();
+      if (_refacciones.isEmpty && widget.cargar == null) _refacciones = await DatosTaller.inventario();
+      if (!mounted) return;
+      setState(() {
+        for (final l in _lineas) {
+          l.dispose();
+        }
+        _d = d;
+        _error = null;
+        _lineas = [
+          for (final m in d['conceptos'] as List? ?? const [])
+            if ((m as Map)['enviado'] == null)
+              _ConceptoAlmacen(
+                Map<String, dynamic>.from(m),
+                m['refaccion_id'] == null
+                    ? null
+                    : (_refacciones.where((r) => r['id'] == m['refaccion_id']).firstOrNull ??
+                        {'id': m['refaccion_id'], 'codigo': m['codigo'], 'descripcion': m['refaccion'], 'unidad_medida': m['unidad_medida']}),
+              ),
+        ];
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _elegir(_ConceptoAlmacen l, {bool nueva = false}) async {
+    Fila? r;
+    if (nueva) {
+      final id = await showDialog<Object?>(
+        context: context,
+        builder: (_) => DialogoRefaccion(sugerida: {'codigo': l.c['clave'], 'descripcion': l.c['descripcion']}),
+      );
+      if (id is! String) return;
+      _refacciones = await DatosTaller.inventario();
+      r = _refacciones.where((t) => t['id'] == id).firstOrNull;
+    } else {
+      if (_refacciones.isEmpty) _refacciones = await DatosTaller.inventario();
+      if (!mounted) return;
+      r = await elegirRefaccion(context, _refacciones);
+    }
+    if (r == null || !mounted) return;
+    final rr = r;
+    setState(() {
+      l.r = rr;
+      l.va = true;
+    });
+  }
+
+  Future<void> _regresar(Fila c) async {
+    final e = Map<String, dynamic>.from(c['enviado'] as Map);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('¿Regresar a la OT?'),
+        content: Text('Salen del almacén ${cant(e['cantidad'] as num?)} de ${e['codigo']} y la OT vuelve a sumar '
+            '${pesos(e['importe'] as num?)}. Úsalo si se mandaron por error.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Regresar')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final hecho = await intentar(context, () => DatosTaller.regresarDelAlmacen(widget.documentoId, c['indice'] as int),
+        exito: 'Se regresó a la OT');
+    if (hecho) {
+      _cambio = true;
+      _refacciones = [];
+      await _cargar();
+    }
+  }
+
+  Future<void> _guardar() async {
+    setState(() => _enviando = true);
+    String? folio;
+    final ok = await intentar(context, () async {
+      folio = await DatosTaller.facturaAlAlmacen({
+        'documento_id': widget.documentoId,
+        'lineas': [
+          for (final l in _lineas.where((l) => l.va))
+            {
+              'concepto': l.c['indice'],
+              'refaccion_id': l.r!['id'],
+              'cantidad_factura': _num(l.deFactura.text),
+              'cantidad': _num(l.cantidad.text),
+            },
+        ],
+      });
+    });
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => _enviando = false);
+      return;
+    }
+    avisar(context, 'Entrada $folio registrada');
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final d = _d;
+    final marcadas = _lineas.where((l) => l.va).toList();
+    final descuento = marcadas.fold<num>(0, (a, l) => a + l.importeOt);
+    final listo = marcadas.isNotEmpty && marcadas.every((l) => l.valido);
+    final enviados = [
+      for (final m in d?['conceptos'] as List? ?? const [])
+        if ((m as Map)['enviado'] != null) Map<String, dynamic>.from(m),
+    ];
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (hecho, _) {
+        if (!hecho) Navigator.pop(context, _cambio);
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Mandar al almacén')),
+        bottomNavigationBar: d == null || _lineas.isEmpty
+            ? null
+            : SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text(marcadas.isEmpty ? 'Marca lo que no se usó' : 'La OT baja ${pesos(descuento)}',
+                          style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _enviando || !listo ? null : _guardar,
+                      icon: const Icon(Icons.move_to_inbox_outlined),
+                      label: const Text('Al almacén'),
+                    ),
+                  ]),
+                ),
+              ),
+        body: _error != null
+            ? EstadoCarga(snap: AsyncSnapshot.withError(ConnectionState.done, _error!), reintentar: _cargar)
+            : d == null
+                ? const Center(child: CircularProgressIndicator())
+                : Angosto(
+                    ancho: 860,
+                    child: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 32), children: [
+                      Text('Factura ${d['folio'] ?? '—'} de ${d['proveedor'] ?? '—'} · ${d['ot']}', style: tema.textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      const Text(
+                          'Marca lo que se compró de más o sobró. Entra al almacén a su costo sin IVA y se descuenta '
+                          'del costo de esta OT con su IVA. Lo que se usó en la unidad déjalo sin marcar.',
+                          style: TextStyle(fontSize: 12, color: Colors.grey)),
+                      const SizedBox(height: 8),
+                      for (final c in enviados)
+                        Card(
+                          color: const Color(0xFFE8F5E9),
+                          child: ListTile(
+                            leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF2E7D32)),
+                            title: Text('${c['descripcion'] ?? '—'}'),
+                            subtitle: Text('En el almacén: ${(c['enviado'] as Map)['cantidad']} de ${(c['enviado'] as Map)['codigo']} '
+                                '(${(c['enviado'] as Map)['folio']}) · la OT bajó ${pesos((c['enviado'] as Map)['importe'] as num?)}'),
+                            trailing: TextButton(onPressed: () => _regresar(c), child: const Text('Regresar')),
+                          ),
+                        ),
+                      for (final l in _lineas)
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 4, 12, 8),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              CheckboxListTile(
+                                value: l.va,
+                                controlAffinity: ListTileControlAffinity.leading,
+                                contentPadding: EdgeInsets.zero,
+                                onChanged: (v) => setState(() => l.va = v ?? false),
+                                title: Text('${l.c['descripcion'] ?? '—'}'),
+                                subtitle: Text([
+                                  '${_txt(l.enFactura)} ${l.c['unidad'] ?? ''}'.trim(),
+                                  if (l.c['clave'] != null) 'Clave ${l.c['clave']}',
+                                  'con IVA ${pesos(l.c['importe_ot'] as num?)}',
+                                ].join(' · ')),
+                              ),
+                              if (l.va)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 12),
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                    Row(children: [
+                                      Expanded(
+                                        child: Text(
+                                          l.r == null ? 'Elige a qué refacción entra' : '${l.r!['codigo']} · ${l.r!['descripcion']}',
+                                          style: TextStyle(color: l.r == null ? const Color(0xFFC62828) : null),
+                                        ),
+                                      ),
+                                      TextButton(onPressed: () => _elegir(l), child: Text(l.r == null ? 'Elegir' : 'Cambiar')),
+                                      TextButton(onPressed: () => _elegir(l, nueva: true), child: const Text('Nueva')),
+                                    ]),
+                                    Row(children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: l.deFactura,
+                                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                          onChanged: (t) => setState(() {
+                                            final f = _num(t);
+                                            if (f != null) l.cantidad.text = _txt(f * l.factor);
+                                          }),
+                                          decoration: InputDecoration(
+                                            labelText: 'De la factura',
+                                            suffixText: '${l.c['unidad'] ?? ''}',
+                                            errorText: (_num(l.deFactura.text) ?? 0) > l.enFactura
+                                                ? 'La factura trae ${_txt(l.enFactura)}'
+                                                : null,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: l.cantidad,
+                                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                          onChanged: (_) => setState(() {}),
+                                          decoration: InputDecoration(
+                                            labelText: 'Entran al almacén',
+                                            suffixText: l.r == null ? null : _um(l.r!),
+                                          ),
+                                        ),
+                                      ),
+                                    ]),
+                                  ]),
+                                ),
+                            ]),
+                          ),
+                        ),
+                      if (_lineas.isEmpty && enviados.isNotEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('Todos los conceptos de esta factura ya están en el almacén.'),
+                        ),
+                    ]),
+                  ),
       ),
     );
   }

@@ -30,6 +30,7 @@ void main() {
     expect(cant(1250), '1,250');
     expect(pesos(330), r'$330.00');
     expect(pesos(19864.5), r'$19,864.50');
+    expect(pesos(-348), r'-$348.00');
   });
 
   for (final ancho in [340.0, 1100.0]) {
@@ -67,6 +68,51 @@ void main() {
       expect(find.text('Filtro de aceite Fleetguard'), findsOneWidget);
       expect(find.text(pesos(d['total'] as num)), findsWidgets);
       expect(find.text('Sacar'), findsOneWidget);
+    });
+
+    testWidgets('OT con un concepto de factura mandado al almacén (ancho $ancho)', (t) async {
+      final d = _json('refacciones_ot_factura');
+      await _montar(
+          t,
+          Scaffold(
+            body: ListView(children: [
+              RefaccionesOt(otId: 'x', otTexto: 'OT-000017', estado: 'diagnostico', administra: true, cargar: () async => d),
+            ]),
+          ),
+          ancho);
+      expect(find.text(r'-$348.00'), findsOneWidget);
+      expect(find.textContaining('se mandaron al almacén'), findsOneWidget);
+      expect(find.byTooltip('Devolver al almacén'), findsNWidgets(3)); // solo las que salieron del almacén
+      expect(find.text(pesos(d['total'] as num)), findsWidgets);
+    });
+
+    testWidgets('Factura de OT: mandar al almacén (ancho $ancho)', (t) async {
+      final d = _json('almacen_factura_libre');
+      await _montar(t, FacturaAlmacenScreen(documentoId: 'x', cargar: () async => d), ancho);
+      expect(find.text('Filtro de aceite'), findsOneWidget);
+      expect(find.text('Mano de obra'), findsOneWidget);
+      expect(find.text('Marca lo que no se usó'), findsOneWidget);
+      await t.tap(find.byType(Checkbox).first);
+      await t.pump();
+      expect(find.text('FL-77 · Filtro de aceite'), findsOneWidget); // ya sugerida por la clave
+      expect(find.text(r'La OT baja $1,044.00'), findsOneWidget);
+      await t.enterText(find.widgetWithText(TextField, 'De la factura'), '1');
+      await t.pump();
+      expect(find.text(r'La OT baja $348.00'), findsOneWidget);
+      expect(t.widget<TextField>(find.widgetWithText(TextField, 'Entran al almacén')).controller!.text, '1');
+      await t.enterText(find.widgetWithText(TextField, 'De la factura'), '5');
+      await t.pump();
+      expect(find.text('La factura trae 3'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('Factura de OT con un concepto ya en el almacén (ancho $ancho)', (t) async {
+      final d = _json('almacen_factura');
+      await _montar(t, FacturaAlmacenScreen(documentoId: 'x', cargar: () async => d), ancho);
+      expect(find.textContaining('En el almacén: 1 de FL-77'), findsOneWidget);
+      expect(find.textContaining(r'la OT bajó $348.00'), findsOneWidget);
+      expect(find.text('Regresar'), findsOneWidget);
+      expect(find.text('Mano de obra'), findsOneWidget);
     });
 
     testWidgets('Reportes de inventario (ancho $ancho)', (t) async {
