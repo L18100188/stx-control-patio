@@ -292,9 +292,6 @@ class _HomeScreenState extends State<HomeScreen> {
           () => _abrirTaller(() => taller.OtAbiertasMecanicoScreen())),
     ] else ...[
     if (perfil.administraTaller)
-      _Opcion('Panel de taller', Icons.space_dashboard_outlined, 'Lo urgente, unidades en taller y pendientes',
-          const Color(0xFFD84315), () => _abrirTaller(() => taller.PanelTallerScreen(permisos: _permisosOt))),
-    if (perfil.administraTaller)
       _Opcion('Unidades y asignaciones', Icons.format_list_bulleted, 'Operador y si está en taller, externo o libre',
           const Color(0xFF3949AB), () => _abrirTaller(() => taller.FlotaScreen(permisos: _permisosOt))),
     if (perfil.tieneTaller)
@@ -481,12 +478,13 @@ class _HomeScreenState extends State<HomeScreen> {
             Transform.translate(offset: const Offset(0, -16), child: const UnidadesEnEspera()),
           if (perfil.rol == Rol.direccion)
             Transform.translate(offset: const Offset(0, -16), child: const InterruptorAvisosCaseta()),
-        ] else if (s == Seccion.taller)
+        ] else if (s == Seccion.taller && perfil.administraTaller)
           Transform.translate(
             offset: const Offset(0, -28),
             child: ResumenTaller(
               key: ValueKey('taller$_version'),
-              onAbrir: () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: perfil.administraTaller, autoriza: perfil.esAdmin)),
+              onAbrir: () => _abrirTaller(() => taller.PanelTallerScreen(permisos: _permisosOt)),
+              onAbrirOt: (id) => _abrirTaller(() => taller.OtDetalleScreen(id: id, permisos: _permisosOt)),
             ),
           )
         else

@@ -22,6 +22,12 @@ class _UnidadesTallerScreenState extends State<UnidadesTallerScreen> {
   String _tipo = 'todas';
   String _buscar = '';
   bool _verBajas = false;
+  bool _soloDocs = false;
+
+  static int _docsPendientes(Fila u) =>
+      ((u['documentos_vencidos'] as num?)?.toInt() ?? 0) +
+      ((u['documentos_por_vencer'] as num?)?.toInt() ?? 0) +
+      ((u['documentos_faltantes'] as List?)?.length ?? 0);
 
   void _recargar() => setState(() { _lista = DatosTaller.unidades(); });
 
@@ -70,6 +76,7 @@ class _UnidadesTallerScreenState extends State<UnidadesTallerScreen> {
           final lista = todas.where((u) {
             if (!_verBajas && u['activa'] != true) return false;
             if (_tipo != 'todas' && u['tipo'] != _tipo) return false;
+            if (_soloDocs && _docsPendientes(u) == 0) return false;
             if (q.isEmpty) return true;
             return [u['numero'], u['placas'], u['marca'], u['modelo'], u['vin']]
                 .any((x) => (x ?? '').toString().toUpperCase().contains(q));
@@ -77,6 +84,12 @@ class _UnidadesTallerScreenState extends State<UnidadesTallerScreen> {
           final bajas = todas.where((u) => u['activa'] != true).length;
           final tractos = todas.where((u) => u['activa'] == true && u['tipo'] == 'tractocamion').length;
           final cajas = todas.where((u) => u['activa'] == true && u['tipo'] == 'caja').length;
+          final activas = todas.where((u) => u['activa'] == true);
+          int suma(String k) => activas.fold(0, (a, u) => a + ((u[k] as num?)?.toInt() ?? 0));
+          final vencidos = suma('documentos_vencidos');
+          final porVencer = suma('documentos_por_vencer');
+          final faltan = activas.fold(0, (a, u) => a + ((u['documentos_faltantes'] as List?)?.length ?? 0));
+          final conDocs = activas.where((u) => _docsPendientes(u) > 0).length;
           return Angosto(
             ancho: 900,
             child: ListView(
@@ -99,6 +112,35 @@ class _UnidadesTallerScreenState extends State<UnidadesTallerScreen> {
                   selected: {_tipo},
                   showSelectedIcon: false,
                   onSelectionChanged: (s) => setState(() => _tipo = s.first),
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        const Icon(Icons.description_outlined, size: 20),
+                        const SizedBox(width: 6),
+                        Text('Documentos', style: Theme.of(context).textTheme.titleSmall),
+                      ]),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 6, runSpacing: 6, children: [
+                        Etiqueta('$vencidos vencidos', colorEstadoDocumento(vencidos > 0 ? 'vencido' : null),
+                            icono: Icons.error_outline),
+                        Etiqueta('$porVencer por vencer', colorEstadoDocumento(porVencer > 0 ? 'por_vencer' : null),
+                            icono: Icons.schedule),
+                        Etiqueta('$faltan faltan', faltan > 0 ? const Color(0xFFF9A825) : Colors.grey,
+                            icono: Icons.upload_file),
+                      ]),
+                      const SizedBox(height: 4),
+                      FilterChip(
+                        label: Text('Solo unidades con pendientes ($conDocs)'),
+                        selected: _soloDocs,
+                        onSelected: (v) => setState(() => _soloDocs = v),
+                      ),
+                    ]),
+                  ),
                 ),
                 if (bajas > 0)
                   SwitchListTile(

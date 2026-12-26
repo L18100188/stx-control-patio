@@ -8,6 +8,7 @@ import 'package:stx_control_patio/taller/ordenes_screen.dart' show PermisosOt;
 import 'package:stx_control_patio/taller/panel_taller_screen.dart';
 import 'package:stx_control_patio/taller/reportes_diesel_screen.dart';
 import 'package:stx_control_patio/theme.dart';
+import 'package:stx_control_patio/widgets/resumen_taller.dart';
 
 // Los JSON salen de panel_taller(), flota_taller() y reporte_diesel() de la base de pruebas.
 Map<String, dynamic> _json(String n) =>
@@ -24,6 +25,27 @@ Widget _app(Widget hijo, {double ancho = 400}) => MaterialApp(
     );
 
 void main() {
+  for (final ancho in [320.0, 900.0]) {
+    testWidgets('Panel en la pantalla principal de taller (ancho $ancho)', (t) async {
+      final d = _json('panel');
+      String? abierta;
+      await t.binding.setSurfaceSize(Size(ancho, 900));
+      await t.pumpWidget(_app(
+          Scaffold(body: ListView(children: [ResumenTaller(cargar: () async => d, onAbrir: () {}, onAbrirOt: (id) => abierta = id)])),
+          ancho: ancho));
+      await t.pump(const Duration(milliseconds: 600));
+      expect(t.takeException(), isNull);
+      expect(find.text('Panel de taller'), findsOneWidget);
+      expect(find.text('Por autorizar'), findsOneWidget);
+      final urg = (d['urgentes'] as List);
+      if (urg.isNotEmpty) {
+        await t.tap(find.textContaining((urg.first as Map)['folio'] as String).first);
+        expect(abierta, (urg.first as Map)['id']);
+      }
+      await t.binding.setSurfaceSize(null);
+    });
+  }
+
   for (final ancho in [380.0, 1200.0]) {
     testWidgets('Panel de taller con datos reales (ancho $ancho)', (t) async {
       final d = _json('panel');

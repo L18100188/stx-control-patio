@@ -57,6 +57,7 @@ class _FlotaScreenState extends State<FlotaScreen> {
   bool _pasa(Fila u, String filtro) => switch (filtro) {
         'todas' => true,
         'sin_operador' => u['tipo'] == 'tractocamion' && u['operador'] == null,
+        'docs' => ((u['documentos_pendientes'] as num?) ?? 0) > 0,
         _ => u['estado'] == filtro,
       };
 
@@ -166,6 +167,7 @@ class _FlotaScreenState extends State<FlotaScreen> {
                       ('externo', 'Taller externo'),
                       ('libre', 'Libres'),
                       ('sin_operador', 'Tractos sin operador'),
+                      ('docs', 'Con documentos pendientes'),
                     ])
                       ChoiceChip(
                         label: Text('$t (${cuenta(k)})'),

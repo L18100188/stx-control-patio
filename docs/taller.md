@@ -352,3 +352,14 @@ Migración `20270110000046_panel_flota_baja_diesel.sql`.
   rendimiento, costo por km, rellenos bajos, retenciones) con gráfica por día; pipas y total por proveedor;
   todos los rellenos; por unidad (con costo por km) y por operador. Excel con una hoja por sección.
   RPC `reporte_diesel(p_desde, p_hasta)`.
+
+### Versión 2.12.1: panel en la pantalla principal de taller
+
+- La tarjeta de arriba de la sección **Taller** ahora es el panel: en taller, taller externo, solicitudes,
+  por autorizar, por liberar, retenidas por diésel, tractos disponibles y las 3 OT más urgentes (tocar una
+  abre la OT; tocar la tarjeta abre el panel completo). Solo la ven admin, dirección y taller.
+- Se quitó la opción "Panel de taller" del menú (ya está arriba).
+- Los conteos de flota (tractos y cajas) quedan en **Unidades y asignaciones**, que además filtra
+  *Con documentos pendientes*.
+- Los documentos (vencidos, por vencer y faltantes) quedan en **Unidades de STX**, con el filtro
+  *Solo unidades con pendientes*.
