@@ -127,6 +127,11 @@ class _HomeScreenState extends State<HomeScreen> {
     } else if ((pantalla == 'pendientes' || pantalla == 'incidencias') && perfil.puedeSupervisar) {
       if (_secciones.contains(Seccion.caseta)) _cambiarSeccion(Seccion.caseta);
       _abrir(PendientesScreen(perfil: perfil, pestana: pantalla == 'incidencias' ? 1 : 0));
+    } else if (pantalla == 'preventivo' && perfil.administraTaller) {
+      final u = datos['unidad_id'];
+      _abrirTaller(() => u == null
+          ? taller.PreventivoScreen(permisos: _permisosOt)
+          : taller.PreventivoUnidadScreen(unidadId: '$u', permisos: _permisosOt));
     } else if (pantalla == 'retenciones' && perfil.administraTaller) {
       _abrirTaller(() => taller.RetencionesScreen());
     } else if (pantalla == 'pase' && mov != null && !_paseAbierto) {
@@ -294,6 +299,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (perfil.administraTaller)
       _Opcion('Unidades y asignaciones', Icons.format_list_bulleted, 'Operador y si está en taller, externo o libre',
           const Color(0xFF3949AB), () => _abrirTaller(() => taller.FlotaScreen(permisos: _permisosOt))),
+    if (perfil.administraTaller)
+      _Opcion('Preventivo', Icons.event_repeat, 'Servicios por km o por fecha', const Color(0xFF00897B),
+          () => _abrirTaller(() => taller.PreventivoScreen(permisos: _permisosOt))),
     if (perfil.tieneTaller)
       _Opcion('Órdenes de trabajo', Icons.assignment_outlined, 'OT, autorización y tareas', const Color(0xFFEF6C00),
           () => _abrirTaller(() => taller.OrdenesScreen(permisos: _permisosOt))),
@@ -485,6 +493,8 @@ class _HomeScreenState extends State<HomeScreen> {
               key: ValueKey('taller$_version'),
               onAbrir: () => _abrirTaller(() => taller.PanelTallerScreen(permisos: _permisosOt)),
               onAbrirOt: (id) => _abrirTaller(() => taller.OtDetalleScreen(id: id, permisos: _permisosOt)),
+              onAbrirPreventivo: () =>
+                  _abrirTaller(() => taller.PreventivoScreen(permisos: _permisosOt, filtro: 'vencido')),
             ),
           )
         else

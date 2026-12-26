@@ -6,6 +6,7 @@ import 'diesel_screen.dart';
 import 'flota_screen.dart';
 import 'ordenes_screen.dart';
 import 'ot_comun.dart';
+import 'preventivo_screen.dart';
 import 'tareas_screen.dart';
 
 /// Panel de taller: lo más importante de un vistazo (unidades en taller,
@@ -74,6 +75,9 @@ class _PanelTallerScreenState extends State<PanelTallerScreen> {
                     _Cifra('Por liberar', n('por_liberar'), Icons.task_alt, const Color(0xFF43A047)),
                     _Cifra('Retenidas por diésel', n('retenidas'), Icons.lock_outline, const Color(0xFFC62828),
                         alTocar: widget.permisos.administra ? () => _abrir(const RetencionesScreen()) : null),
+                    _Cifra('Servicios vencidos', n('prev_vencidos'), Icons.event_repeat, const Color(0xFFAD1457),
+                        detalle: n('prev_por_vencer') > 0 ? '${n('prev_por_vencer')} por vencer' : null,
+                        alTocar: () => _abrir(PreventivoScreen(permisos: widget.permisos, filtro: 'vencido'))),
                     _Cifra('Tractos disponibles', disp, Icons.local_shipping_outlined, const Color(0xFF1565C0),
                         sufijo: '%', detalle: '${tractos - n('tractos_en_taller')} de $tractos'),
                   ]),
@@ -98,6 +102,9 @@ class _PanelTallerScreenState extends State<PanelTallerScreen> {
                           alerta: n('tareas_por_revisar') > 0),
                       _Linea(Icons.pan_tool_alt_outlined, 'Tareas sin asignar', '${n('tareas_libres')}',
                           alerta: n('tareas_libres') > 0),
+                      _Linea(Icons.event_repeat, 'Unidades sin preventivo capturado', '${n('prev_sin_dato')}',
+                          alerta: n('prev_sin_dato') > 0,
+                          alTocar: () => _abrir(PreventivoScreen(permisos: widget.permisos, filtro: 'sin_dato'))),
                       _Linea(Icons.person_off_outlined, 'Tractos sin operador', '${n('sin_operador')}',
                           alTocar: () => _abrir(FlotaScreen(permisos: widget.permisos, filtro: 'sin_operador'))),
                       _Linea(Icons.description_outlined, 'Documentos vencidos / por vencer',

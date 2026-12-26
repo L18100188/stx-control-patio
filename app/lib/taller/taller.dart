@@ -13,6 +13,7 @@ export 'operadores_screen.dart';
 export 'ordenes_screen.dart';
 export 'panel_taller_screen.dart';
 export 'personal_screen.dart';
+export 'preventivo_screen.dart';
 export 'tareas_screen.dart';
 export 'proveedores_screen.dart';
 export 'reportes_diesel_screen.dart';

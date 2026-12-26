@@ -7,10 +7,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class ResumenTaller extends StatefulWidget {
   final VoidCallback? onAbrir;
   final ValueChanged<String>? onAbrirOt;
+  final VoidCallback? onAbrirPreventivo;
 
   /// Solo para pruebas: reemplaza la consulta al servidor.
   final Future<Map<String, dynamic>> Function()? cargar;
-  const ResumenTaller({super.key, this.onAbrir, this.onAbrirOt, this.cargar});
+  const ResumenTaller({super.key, this.onAbrir, this.onAbrirOt, this.onAbrirPreventivo, this.cargar});
 
   @override
   State<ResumenTaller> createState() => _ResumenTallerState();
@@ -72,6 +73,7 @@ class _ResumenTallerState extends State<ResumenTaller> {
                   ? const <Map<String, dynamic>>[]
                   : [for (final m in (d['urgentes'] as List).take(3)) Map<String, dynamic>.from(m as Map)];
               final total = d == null ? 0 : (d['urgentes'] as List).length;
+              final prevVencidos = n('prev_vencidos') ?? 0;
               return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 encabezado,
                 const SizedBox(height: 12),
@@ -85,6 +87,32 @@ class _ResumenTallerState extends State<ResumenTaller> {
                           .fadeIn(delay: (50 * i).ms, duration: 300.ms),
                   ],
                 ),
+                if (prevVencidos > 0) ...[
+                  const SizedBox(height: 10),
+                  Material(
+                    color: const Color(0xFFC62828).withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: widget.onAbrirPreventivo,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        child: Row(children: [
+                          const Icon(Icons.event_repeat, size: 18, color: Color(0xFFC62828)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '$prevVencidos servicio${prevVencidos == 1 ? '' : 's'} preventivo${prevVencidos == 1 ? '' : 's'} '
+                              'vencido${prevVencidos == 1 ? '' : 's'} en ${n('prev_unidades')} unidad${n('prev_unidades') == 1 ? '' : 'es'}',
+                              style: const TextStyle(color: Color(0xFFC62828), fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          if (widget.onAbrirPreventivo != null) const Icon(Icons.chevron_right, color: Color(0xFFC62828)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ],
                 if (d != null) ...[
                   const SizedBox(height: 12),
                   Row(children: [

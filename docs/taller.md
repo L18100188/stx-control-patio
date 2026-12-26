@@ -363,3 +363,31 @@ Migración `20270110000046_panel_flota_baja_diesel.sql`.
   *Con documentos pendientes*.
 - Los documentos (vencidos, por vencer y faltantes) quedan en **Unidades de STX**, con el filtro
   *Solo unidades con pendientes*.
+
+### Versión 2.13.0: Fase 3, Preventivo
+
+Migración `20270111000047_preventivo.sql`. Solo lo ve taller (admin, dirección y taller); caseta no ve nada.
+
+- **Plan de servicios** (Preventivo › ícono de lista): cada servicio vence por km o por días, lo que pase
+  primero. Viene cargado un plan típico (se puede editar, pausar o agregar):
+  - Tractos: servicio de motor 25,000 km/120 d, engrasado 10,000 km/30 d, frenos 25,000 km/90 d,
+    filtro de aire 50,000 km/180 d, llantas 50,000 km/180 d, eléctrico 60,000 km/180 d,
+    anticongelante 100,000 km/365 d, transmisión y diferenciales 150,000 km/365 d.
+  - Cajas (solo días): engrasado 30, luces y conexiones 30, frenos 90, puertas y sellos 90,
+    piso/paredes/techo 180, mazas y baleros 365.
+- **Aviso**: "por vencer" a 2,000 km o 7 días (se cambia en el plan). Al vencer, taller recibe una
+  notificación (una por unidad hasta que se haga el servicio).
+- **Por unidad** (Preventivo › unidad, o Expediente › Preventivo): estado de cada servicio (al día, por
+  vencer, vencido, en OT, sin dato, no aplica), último servicio, próximo y cuánto falta. Se captura cuándo
+  se hizo cada uno o **Empezar a contar desde hoy** si no se sabe. Un servicio puede marcarse *No aplica*.
+- **OT preventiva**: marcar servicios y tocar *Abrir OT preventiva*. Se crea con tipo preventiva,
+  prioridad programada y las tareas de cada servicio; si la unidad ya tiene OT abierta, se agregan ahí.
+  Al **terminar** la OT se reinicia el contador con su km y fecha, y queda si salió a tiempo o tarde.
+- El km se actualiza solo con los rellenos de diésel y las OT.
+- **Panel de taller** y tarjeta de inicio: servicios vencidos y unidades sin preventivo capturado.
+  **Unidades y asignaciones**: etiqueta y filtro *Con servicio vencido*.
+- **Cumplimiento** (Preventivo › ícono de gráfica): servicios hechos a tiempo y tarde, vencidos hoy, y
+  preventivo contra correctivo (OT, costo y días).
+- RPCs: `servicios_preventivos_lista`, `guardar_servicio_preventivo`, `guardar_aviso_preventivo`,
+  `registrar_servicio_hecho`, `aplica_servicio`, `iniciar_preventivo`, `ot_preventiva`,
+  `preventivo_unidades`, `preventivo_de_unidad`, `reporte_preventivo`.

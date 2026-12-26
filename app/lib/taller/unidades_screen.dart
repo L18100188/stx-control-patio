@@ -5,6 +5,7 @@ import 'comun.dart';
 import 'entrada_taller_screen.dart';
 import 'datos_taller.dart';
 import 'ordenes_screen.dart';
+import 'preventivo_screen.dart';
 import 'reportes_screen.dart';
 
 /// Catálogo de unidades propias (tractos y cajas de STX) y su expediente.
@@ -407,6 +408,26 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
                 trailing: widget.puedeEditar
                     ? TextButton(onPressed: () => _baja(u), child: const Text('Reactivar'))
                     : null,
+              ),
+            ),
+          if (u['activa'] == true && widget.puedeEditar)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.event_repeat, color: Color(0xFF00897B)),
+                title: const Text('Preventivo'),
+                subtitle: const Text('Servicios por km o por fecha de esta unidad'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => PreventivoUnidadScreen(
+                          unidadId: widget.id,
+                          permisos: PermisosOt(administra: widget.puedeEditar, autoriza: widget.autoriza)),
+                    ),
+                  );
+                  if (mounted) _recargar();
+                },
               ),
             ),
           Card(

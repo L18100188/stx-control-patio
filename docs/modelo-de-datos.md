@@ -104,6 +104,13 @@ Los ejemplos de payload están comentados en `20261201000002_funciones.sql`.
 - `panel_taller()`, `flota_taller()` y `reporte_diesel(desde, hasta)` devuelven JSON; los ven admin, taller
   y dirección con el módulo de taller.
 
+## Preventivo (2.13.0)
+
+- `servicios_preventivos`: plan (nombre, tipo de unidad, cada km, cada días, sistema, tareas, activo).
+- `preventivo_unidad`: último servicio por unidad (km, fecha, OT), si aplica y si ya se avisó el vencido.
+- `ot_servicios`: servicios de cada OT preventiva, cuándo tocaba (km/fecha) y cuándo se hizo; `a_tiempo`.
+- Trigger `preventivo_al_terminar` en `ordenes_trabajo`: al pasar a terminada o liberada reinicia el contador.
+
 ## Vistas para el panel del despachador
 
 - `v_resumen_patio`: cajas en patio (cargadas y vacías), tractos, taller, retenidas, pendientes y conflictos.

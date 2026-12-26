@@ -58,6 +58,7 @@ class _FlotaScreenState extends State<FlotaScreen> {
         'todas' => true,
         'sin_operador' => u['tipo'] == 'tractocamion' && u['operador'] == null,
         'docs' => ((u['documentos_pendientes'] as num?) ?? 0) > 0,
+        'preventivo' => ((u['servicios_vencidos'] as num?) ?? 0) > 0,
         _ => u['estado'] == filtro,
       };
 
@@ -168,6 +169,7 @@ class _FlotaScreenState extends State<FlotaScreen> {
                       ('libre', 'Libres'),
                       ('sin_operador', 'Tractos sin operador'),
                       ('docs', 'Con documentos pendientes'),
+                      ('preventivo', 'Con servicio vencido'),
                     ])
                       ChoiceChip(
                         label: Text('$t (${cuenta(k)})'),
@@ -259,11 +261,16 @@ class _TarjetaFlota extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(otTexto, style: tema.textTheme.bodySmall?.copyWith(color: color)),
                 ],
-                if (u['retenida'] == true || ((u['documentos_pendientes'] as num?) ?? 0) > 0) ...[
+                if (u['retenida'] == true ||
+                    ((u['documentos_pendientes'] as num?) ?? 0) > 0 ||
+                    ((u['servicios_vencidos'] as num?) ?? 0) > 0) ...[
                   const SizedBox(height: 4),
                   Wrap(spacing: 4, children: [
                     if (u['retenida'] == true)
                       const Etiqueta('Retenida por diésel', Color(0xFFC62828), icono: Icons.lock_outline),
+                    if (((u['servicios_vencidos'] as num?) ?? 0) > 0)
+                      Etiqueta('${u['servicios_vencidos']} servicio vencido', const Color(0xFFAD1457),
+                          icono: Icons.event_repeat),
                     if (((u['documentos_pendientes'] as num?) ?? 0) > 0)
                       Etiqueta('${u['documentos_pendientes']} doc. pendientes',
                           const Color(0xFFF9A825), icono: Icons.description_outlined),

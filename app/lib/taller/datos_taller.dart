@@ -36,6 +36,29 @@ class DatosTaller {
         if (fecha != null) 'p_fecha': fechaIso(fecha),
       });
 
+  // ---- Preventivo (Fase 3) ----
+  static Future<Fila> _rpcFila(String fn, [Map<String, dynamic>? p]) async =>
+      Map<String, dynamic>.from(await _db.rpc(fn, params: p) as Map);
+
+  static Future<Fila> serviciosPreventivos() => _rpcFila('servicios_preventivos_lista');
+  static Future<void> guardarServicioPreventivo(Fila p) => _db.rpc('guardar_servicio_preventivo', params: {'p': p});
+  static Future<void> guardarAvisoPreventivo(num km, int dias) =>
+      _db.rpc('guardar_aviso_preventivo', params: {'p_km': km, 'p_dias': dias});
+  static Future<void> registrarServicioHecho(String unidad, String servicio, num? km, DateTime fecha) =>
+      _db.rpc('registrar_servicio_hecho',
+          params: {'p_unidad': unidad, 'p_servicio': servicio, 'p_km': km, 'p_fecha': fechaIso(fecha)});
+  static Future<void> aplicaServicio(String unidad, String servicio, bool aplica) =>
+      _db.rpc('aplica_servicio', params: {'p_unidad': unidad, 'p_servicio': servicio, 'p_aplica': aplica});
+  static Future<void> iniciarPreventivo(String unidad) => _db.rpc('iniciar_preventivo', params: {'p_unidad': unidad});
+  static Future<String> otPreventiva(String unidad, List<String> servicios, num? km) async =>
+      await _db.rpc('ot_preventiva', params: {
+        'p': {'unidad_id': unidad, 'servicios': servicios, 'km': ?km},
+      }) as String;
+  static Future<List<Fila>> preventivoUnidades() async => _lista(await _db.rpc('preventivo_unidades'));
+  static Future<Fila> preventivoDeUnidad(String id) => _rpcFila('preventivo_de_unidad', {'p_unidad': id});
+  static Future<Fila> reportePreventivo(DateTime d, DateTime h) =>
+      _rpcFila('reporte_preventivo', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});
+
   /// Panel de taller: cifras, lo urgente y las unidades en taller.
   static Future<Fila> panelTaller() async => Map<String, dynamic>.from(await _db.rpc('panel_taller') as Map);
 

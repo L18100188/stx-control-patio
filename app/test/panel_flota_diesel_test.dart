@@ -55,7 +55,7 @@ void main() {
       expect(t.takeException(), isNull);
       expect(find.text('En taller'), findsOneWidget);
       expect(find.textContaining('Lo más urgente'), findsOneWidget);
-      await t.scrollUntilVisible(find.textContaining('Pendientes'), 300);
+      await t.scrollUntilVisible(find.text('Tractos sin operador'), 300);
       expect(find.text('Tractos sin operador'), findsOneWidget);
       await t.binding.setSurfaceSize(null);
     });

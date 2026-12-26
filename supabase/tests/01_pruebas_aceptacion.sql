@@ -2246,6 +2246,90 @@ select pruebas.falla('select panel_taller()', 'permiso', 'PANEL-2 El despachador
 select pruebas.falla('select reporte_diesel(current_date - 1, current_date)', 'Solo taller', 'DREP-3 El despachador no ve el reporte de diésel');
 reset role;
 
+-- 2.13.0: Fase 3 Preventivo
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok((select count(*) filter (where s ->> 'tipo_unidad' = 'tractocamion') = 8
+                          and count(*) filter (where s ->> 'tipo_unidad' = 'caja') = 6
+                     from jsonb_array_elements((select servicios_preventivos_lista() -> 'servicios')) s),
+  'PREV-1 Viene cargado el plan típico (8 servicios de tracto y 6 de caja)');
+select pruebas.ok((select bool_and(s ->> 'estado' = 'sin_dato')
+                     from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = '701' and propia)) -> 'servicios')) s),
+  'PREV-2 Sin capturar, los servicios salen "sin dato"');
+select iniciar_preventivo((select id from unidades where numero = '701' and propia));
+select pruebas.ok((select count(*) = 8 from preventivo_unidad where unidad_id = (select id from unidades where numero = '701' and propia))
+                  and (select bool_and(s ->> 'estado' = 'al_dia')
+                         from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = '701' and propia)) -> 'servicios')) s),
+  'PREV-3 Empezar desde hoy: todos al día con el km actual');
+select pruebas.falla(format('select registrar_servicio_hecho(%L, %L, 2000000, current_date)',
+  (select id from unidades where numero = '701' and propia),
+  (select id from servicios_preventivos where nombre = 'Engrasado general')), 'mayor al km actual',
+  'PREV-4 El km del último servicio no puede pasar el km actual');
+select registrar_servicio_hecho((select id from unidades where numero = '701' and propia),
+  (select id from servicios_preventivos where nombre = 'Engrasado general'), 1375961 - 10500, current_date - 5);
+select registrar_servicio_hecho((select id from unidades where numero = '701' and propia),
+  (select id from servicios_preventivos where nombre = 'Revisión de frenos'), 1375961 - 24000, current_date - 10);
+select pruebas.ok((select count(*) filter (where s ->> 'servicio' = 'Engrasado general' and s ->> 'estado' = 'vencido') = 1
+                          and count(*) filter (where s ->> 'servicio' = 'Revisión de frenos' and s ->> 'estado' = 'por_vencer') = 1
+                     from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = '701' and propia)) -> 'servicios')) s),
+  'PREV-5 Por km: pasado el intervalo vence; a menos de 2,000 km está por vencer');
+select registrar_servicio_hecho((select id from unidades where numero = 'CJ-77' and propia),
+  (select id from servicios_preventivos where nombre = 'Engrasado de caja'), null, current_date - 31);
+select pruebas.ok((select s ->> 'estado' = 'vencido'
+                     from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = 'CJ-77' and propia)) -> 'servicios')) s
+                    where s ->> 'servicio' = 'Engrasado de caja'),
+  'PREV-6 Caja por días: a los 31 días el engrasado mensual está vencido');
+reset role;
+select _aviso_preventivo();
+select pruebas.ok((select _aviso_preventivo()) = 0
+                  and exists (select 1 from push_cola where titulo like '%Servicio vencido%' and cuerpo like 'Tracto 701%'),
+  'PREV-7 Aviso a taller de servicio vencido, una sola vez por unidad');
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select ot_preventiva(jsonb_build_object('unidad_id', (select id from unidades where numero = '701' and propia),
+  'servicios', jsonb_build_array((select id from servicios_preventivos where nombre = 'Engrasado general'))));
+select pruebas.ok((select o.tipo = 'preventiva' and o.prioridad = 'programada' and o.tareas_total = 2
+                     from v_ordenes_trabajo o where o.unidad_numero = '701' and _ot_abierta(o.estado))
+                  , 'PREV-8 OT preventiva con las tareas del servicio');
+select pruebas.ok((select s ->> 'estado' = 'en_ot'
+                     from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = '701' and propia)) -> 'servicios')) s
+                    where s ->> 'servicio' = 'Engrasado general'),
+  'PREV-9 El servicio queda "en OT" mientras la OT está abierta');
+select ot_preventiva(jsonb_build_object('unidad_id', (select id from unidades where numero = '701' and propia),
+  'servicios', jsonb_build_array((select id from servicios_preventivos where nombre = 'Revisión de frenos'))));
+select pruebas.ok((select count(*) = 1 and sum(tareas_total) = 5 from v_ordenes_trabajo
+                    where unidad_numero = '701' and _ot_abierta(estado)),
+  'PREV-10 Otro servicio con OT abierta se agrega a la misma OT');
+reset role;
+select _cambiar_estado_ot((select id from ordenes_trabajo o where o.unidad_id = (select id from unidades where numero = '701' and propia)
+                             and _ot_abierta(o.estado)), 'terminada', 'Prueba');
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok((select count(*) filter (where s ->> 'servicio' in ('Engrasado general', 'Revisión de frenos')
+                                             and s ->> 'estado' = 'al_dia' and (s ->> 'ultima_fecha')::date = current_date) = 2
+                     from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = '701' and propia)) -> 'servicios')) s),
+  'PREV-11 Al terminar la OT se reinicia el contador de sus servicios');
+select pruebas.ok((select (r ->> 'hechos')::int = 2 and (r ->> 'tarde')::int = 1 and (r ->> 'a_tiempo')::int = 1
+                          and (r -> 'tipos') @> '[{"tipo":"preventiva"}]'
+                     from reporte_preventivo(current_date - 30, current_date) r),
+  'PREV-12 Cumplimiento: el engrasado salió tarde y los frenos a tiempo');
+select aplica_servicio((select id from unidades where numero = '702' and propia),
+  (select id from servicios_preventivos where nombre = 'Filtro de aire'), false);
+select pruebas.ok((select s ->> 'estado' = 'no_aplica'
+                     from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = '702' and propia)) -> 'servicios')) s
+                    where s ->> 'servicio' = 'Filtro de aire'),
+  'PREV-13 Un servicio se puede marcar "no aplica" para una unidad');
+select pruebas.falla($q$ select guardar_servicio_preventivo('{"nombre":"Lavado","tipo_unidad":"caja"}') $q$,
+  'cada cuántos', 'PREV-14 El servicio necesita km o días');
+select guardar_servicio_preventivo('{"nombre":"Lavado","tipo_unidad":"caja","cada_km":5000,"cada_dias":15,"tareas":["Lavar"," "]}');
+select pruebas.ok((select cada_km is null and cada_dias = 15 and tareas = array['Lavar'] from servicios_preventivos where nombre = 'Lavado'),
+  'PREV-15 Las cajas no llevan km: solo se guardan los días');
+select pruebas.ok((select (p -> 'cifras') ? 'prev_vencidos' from panel_taller() p)
+                  and (select f @> '[{"numero":"CJ-77","servicios_vencidos":1}]' from flota_taller() f),
+  'PREV-16 Panel y flota muestran el preventivo vencido');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla('select preventivo_unidades()', 'permiso', 'PREV-17 El despachador no ve el preventivo');
+select pruebas.falla(format('select iniciar_preventivo(%L)', (select id from unidades where numero = '702' and propia)), 'permiso',
+  'PREV-18 El despachador no captura servicios');
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off
