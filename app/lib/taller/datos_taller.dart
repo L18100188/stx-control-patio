@@ -72,6 +72,13 @@ class DatosTaller {
   static Future<Fila> reporteInventario(DateTime d, DateTime h) =>
       _rpcFila('reporte_inventario', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});
 
+  static Future<String> entradaCompra(Fila p) async => await _db.rpc('entrada_compra', params: {'p': p}) as String;
+  static Future<String> salidaVale(Fila p) async => await _db.rpc('salida_vale', params: {'p': p}) as String;
+  static Future<Fila> conteoInventario(Fila p) => _rpcFila('conteo_inventario', {'p': p});
+  static Future<Fila> panelInventario() => _rpcFila('panel_inventario');
+  static Future<List<Fila>> movimientosInventario(DateTime d, DateTime h) async =>
+      _lista(await _db.rpc('movimientos_inventario', params: {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)}));
+
   /// OT abiertas o terminadas a las que se les pueden dar refacciones.
   static Future<List<Fila>> otsParaRefacciones() async => _lista(await _db
       .from('v_ordenes_trabajo')

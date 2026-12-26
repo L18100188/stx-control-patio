@@ -18,6 +18,7 @@ import '../widgets/avisos_caseta.dart';
 import '../widgets/aviso_conteo.dart';
 import '../widgets/en_espera.dart';
 import '../widgets/resumen_patio.dart';
+import '../widgets/resumen_inventario.dart';
 import '../widgets/resumen_taller.dart';
 import '../widgets/visual.dart';
 import 'accesos_screen.dart';
@@ -66,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
             .contains(perfil.rol))
           Seccion.caseta,
         if (perfil.tieneTaller) Seccion.taller,
+        if (perfil.administraTaller) Seccion.inventario,
         if (perfil.cargaDiesel) Seccion.diesel,
         if (perfil.esAdmin) Seccion.admin,
       ];
@@ -133,7 +135,8 @@ class _HomeScreenState extends State<HomeScreen> {
           ? taller.PreventivoScreen(permisos: _permisosOt)
           : taller.PreventivoUnidadScreen(unidadId: '$u', permisos: _permisosOt));
     } else if (pantalla == 'inventario' && perfil.administraTaller) {
-      _abrirTaller(() => taller.InventarioScreen(puedeEditar: true, filtro: 'minimo'));
+      _cambiarSeccion(Seccion.inventario);
+      _abrirInventario('por_comprar');
     } else if (pantalla == 'retenciones' && perfil.administraTaller) {
       _abrirTaller(() => taller.RetencionesScreen());
     } else if (pantalla == 'pase' && mov != null && !_paseAbierto) {
@@ -196,6 +199,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<_Opcion> _opcionesDe(Seccion s) => switch (s) {
         Seccion.caseta => _opcionesCaseta,
         Seccion.taller => _opcionesTaller,
+        Seccion.inventario => _opcionesInventario,
         Seccion.diesel => _opcionesDiesel,
         Seccion.admin => _opcionesAdmin,
       };
@@ -302,9 +306,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion('Unidades y asignaciones', Icons.format_list_bulleted, 'Operador y si está en taller, externo o libre',
           const Color(0xFF3949AB), () => _abrirTaller(() => taller.FlotaScreen(permisos: _permisosOt))),
     if (perfil.administraTaller)
-      _Opcion('Inventario de refacciones', Icons.inventory_2_outlined, 'Almacén, entradas, salidas a OT y conteo',
-          const Color(0xFF5D4037), () => _abrirTaller(() => taller.InventarioScreen(puedeEditar: true))),
-    if (perfil.administraTaller)
       _Opcion('Preventivo', Icons.event_repeat, 'Servicios por km o por fecha', const Color(0xFF00897B),
           () => _abrirTaller(() => taller.PreventivoScreen(permisos: _permisosOt))),
     if (perfil.tieneTaller)
@@ -344,6 +345,33 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion('Patio', Icons.grid_view_rounded, 'Qué unidades están dentro', ColoresStx.azulClaro,
           () => _abrir(PatioScreen(perfil: perfil))),
     ],
+  ];
+
+  void _abrirInventario(String destino) => _abrirTaller(() => switch (destino) {
+        'por_comprar' => taller.PorComprarScreen(),
+        'movimientos' => taller.MovimientosInventarioScreen(),
+        'conteo' => taller.ConteoInventarioScreen(),
+        'reportes' => taller.ReporteInventarioScreen(),
+        'compra' => taller.CompraScreen(),
+        'vale' => taller.ValeSalidaScreen(),
+        _ => taller.InventarioScreen(puedeEditar: perfil.administraTaller),
+      });
+
+  List<_Opcion> get _opcionesInventario => [
+    _Opcion('Existencias', Icons.inventory_2_outlined, 'Catálogo, kárdex y altas', const Color(0xFF6D4C41),
+        () => _abrirInventario('existencias')),
+    _Opcion('Entrada de compra', Icons.add_box_outlined, 'Una factura con varias refacciones', const Color(0xFF2E7D32),
+        () => _abrirInventario('compra')),
+    _Opcion('Vale de salida', Icons.outbox_outlined, 'Refacciones a una OT o uso general', const Color(0xFFC62828),
+        () => _abrirInventario('vale')),
+    _Opcion('Conteo físico', Icons.fact_check_outlined, 'Contar por ubicación y ajustar', const Color(0xFF6A1B9A),
+        () => _abrirInventario('conteo')),
+    _Opcion('Por comprar', Icons.shopping_cart_outlined, 'Lo que está en el mínimo, por proveedor', const Color(0xFFEF6C00),
+        () => _abrirInventario('por_comprar')),
+    _Opcion('Movimientos', Icons.swap_vert, 'Entradas, vales, devoluciones y ajustes', const Color(0xFF1565C0),
+        () => _abrirInventario('movimientos')),
+    _Opcion('Reportes de inventario', Icons.bar_chart, 'Consumo por unidad, compras y faltantes', const Color(0xFF283593),
+        () => _abrirInventario('reportes')),
   ];
 
   List<_Opcion> get _opcionesDiesel => [
@@ -491,7 +519,12 @@ class _HomeScreenState extends State<HomeScreen> {
             Transform.translate(offset: const Offset(0, -16), child: const UnidadesEnEspera()),
           if (perfil.rol == Rol.direccion)
             Transform.translate(offset: const Offset(0, -16), child: const InterruptorAvisosCaseta()),
-        ] else if (s == Seccion.taller && perfil.administraTaller)
+        ] else if (s == Seccion.inventario)
+          Transform.translate(
+            offset: const Offset(0, -28),
+            child: ResumenInventario(key: ValueKey('inv$_version'), onAbrir: _abrirInventario),
+          )
+        else if (s == Seccion.taller && perfil.administraTaller)
           Transform.translate(
             offset: const Offset(0, -28),
             child: ResumenTaller(
@@ -741,6 +774,7 @@ class _TarjetaOpcion extends StatelessWidget {
 enum Seccion {
   caseta('Caseta', 'Caseta y patio', Icons.security_outlined, Icons.security, Color(0xFF1E88E5)),
   taller('Taller', 'Taller y flota', Icons.build_outlined, Icons.build, Color(0xFFEF6C00)),
+  inventario('Inventario', 'Refacciones y almacén', Icons.inventory_2_outlined, Icons.inventory_2, Color(0xFF6D4C41)),
   diesel('Diésel', 'Cargas y rendimiento', Icons.local_gas_station_outlined, Icons.local_gas_station,
       Color(0xFF2E7D32)),
   admin('Admin', 'Administración', Icons.settings_outlined, Icons.settings, Color(0xFF8E24AA));

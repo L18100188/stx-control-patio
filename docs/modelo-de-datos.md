@@ -118,6 +118,8 @@ Los ejemplos de payload están comentados en `20261201000002_funciones.sql`.
 - `inventario_movimientos`: entrada, salida, devolución y ajuste; cantidad con signo (+ entra, − sale),
   costo unitario, existencia después, OT, proveedor, factura y motivo. Las salidas y devoluciones con OT
   forman el costo de refacciones de la OT.
+- 2.15.0: `inventario_movimientos.folio` (los renglones de una compra, vale o conteo comparten folio;
+  se muestra como E-, S-, D- o A- con 6 dígitos) y `recibe`; `refacciones.ultimo_conteo`.
 
 ## Vistas para el panel del despachador
 

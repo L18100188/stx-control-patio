@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stx_control_patio/taller/inventario_ops.dart';
 import 'package:stx_control_patio/taller/inventario_screen.dart';
+import 'package:stx_control_patio/taller/reportes_inventario_screen.dart';
+import 'package:stx_control_patio/widgets/resumen_inventario.dart';
 import 'package:stx_control_patio/theme.dart';
 
 // Los JSON salen de las funciones del inventario en la base de pruebas.
@@ -62,7 +65,7 @@ void main() {
           ),
           ancho);
       expect(find.text('Filtro de aceite Fleetguard'), findsOneWidget);
-      expect(find.text(r'$660.00'), findsWidgets);
+      expect(find.text(pesos(d['total'] as num)), findsWidgets);
       expect(find.text('Sacar'), findsOneWidget);
     });
 
@@ -70,8 +73,56 @@ void main() {
       final d = _json('reporte_inventario');
       await _montar(t, ReporteInventarioScreen(cargar: (_, _) async => d), ancho);
       expect(find.text('Valor del almacén'), findsOneWidget);
-      await t.scrollUntilVisible(find.text('Sin movimiento en 90 días'), 300);
+      await t.drag(find.text('Valor del almacén'), const Offset(0, -600));
+      await t.pump();
+      expect(find.text('Consumo por categoría'), findsOneWidget);
+      final pestanas = DefaultTabController.of(t.element(find.byType(TabBar)));
+      for (var p = 1; p < 6; p++) {
+        pestanas.animateTo(p);
+        for (var i = 0; i < 10; i++) {
+          await t.pump(const Duration(milliseconds: 60));
+        }
+        expect(t.takeException(), isNull);
+      }
+      expect(find.text('BRK-4515'), findsWidgets);
+    });
+  }
+
+  for (final ancho in [340.0, 1100.0]) {
+    testWidgets('Panel del almacén en la pantalla principal (ancho $ancho)', (t) async {
+      final d = _json('panel_inventario');
+      final abiertos = <String>[];
+      await _montar(
+          t, Scaffold(body: SingleChildScrollView(child: ResumenInventario(cargar: () async => d, onAbrir: abiertos.add))), ancho);
+      expect(find.text('Valor del almacén'), findsOneWidget);
+      expect(find.text('Últimos movimientos'), findsOneWidget);
+      await t.tap(find.text('Agotadas'));
+      expect(abiertos, ['por_comprar']);
       expect(t.takeException(), isNull);
+    });
+
+    testWidgets('Movimientos con filtros (ancho $ancho)', (t) async {
+      final d = _lista('movimientos_inventario');
+      await _montar(t, MovimientosInventarioScreen(cargar: (_, _) async => d), ancho);
+      await t.tap(find.textContaining('Salida ('));
+      await t.pump();
+      expect(find.textContaining('Recibió Juan Mecánico'), findsWidgets);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('Conteo físico y por comprar (ancho $ancho)', (t) async {
+      final d = _lista('inventario');
+      await _montar(t, ConteoInventarioScreen(cargar: () async => d), ancho);
+      await t.pump(const Duration(milliseconds: 100));
+      await t.enterText(find.byType(TextField).first, '0');
+      await t.pump();
+      expect(find.textContaining('Faltan'), findsOneWidget);
+      expect(t.takeException(), isNull);
+
+      await _montar(t, PorComprarScreen(cargar: () async => d), ancho);
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('por surtir'), findsOneWidget);
+      expect(find.text('Balata de freno 4515Q'), findsOneWidget);
     });
   }
 

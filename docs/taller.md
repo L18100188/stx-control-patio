@@ -419,3 +419,28 @@ despachador y mecánicos no lo ven.
   en la web.
 - RPCs: `guardar_refaccion`, `entrada_refaccion`, `salida_refaccion`, `devolver_refaccion`,
   `ajustar_refaccion`, `inventario_lista`, `kardex_refaccion`, `refacciones_de_ot`, `reporte_inventario`.
+
+### Versión 2.15.0: Inventario como sección propia
+
+Migración `20270113000049_inventario_seccion.sql`. El inventario sale de Taller y tiene su propia sección
+**Inventario** (como Diésel), visible para taller y admin.
+
+- **Panel del almacén** en la pantalla principal de la sección: valor del almacén, agotadas, en mínimo,
+  consumo y compras del mes, refacciones sin contar en 30 días, faltante por conteo del mes, lo que hay
+  que surtir, últimos movimientos y las unidades que más consumen. Cada cifra abre su pantalla.
+- **Existencias**: catálogo, ficha con kárdex, alta y edición (lo que ya había).
+- **Entrada de compra**: una factura con varias refacciones; un solo folio **E-**. Si un renglón está mal
+  no se guarda nada y dice cuál.
+- **Vale de salida**: varias refacciones a una OT (o uso general con motivo) y **quién recibe** (de la lista
+  de personal de taller, porque los mecánicos no tienen teléfono); folio **S-**. Desde la OT, *Sacar*
+  abre el vale ya con la OT puesta.
+- **Conteo físico**: por ubicación o solo las que no se cuentan hace 30 días; se escribe lo contado y
+  solo se ajusta lo que tiene diferencia (folio **A-**), con el valor del faltante o sobrante.
+- **Por comprar**: lo que está en el mínimo, agrupado por proveedor, con cuánto pedir y costo estimado;
+  Excel en la web.
+- **Movimientos**: todos los movimientos del periodo con folio, filtros y búsqueda; Excel en la web.
+- **Reportes de inventario**: pestañas Resumen (cifras, gráfica compras contra consumo por día, consumo
+  por categoría), Por unidad, Refacciones (más usadas y sin movimiento), Compras por proveedor, Ajustes y
+  Por comprar. Excel con todas las hojas.
+- RPCs nuevas: `entrada_compra`, `salida_vale`, `conteo_inventario`, `movimientos_inventario`,
+  `panel_inventario`. `reporte_inventario`, `kardex_refaccion` e `inventario_lista` traen más datos.

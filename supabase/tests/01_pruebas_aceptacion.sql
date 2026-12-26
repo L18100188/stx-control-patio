@@ -2401,6 +2401,58 @@ select pruebas.como('00000000-0000-0000-0000-00000000000d');
 select pruebas.falla('select inventario_lista()', 'permiso', 'INV-17 El despachador no ve el inventario');
 reset role;
 
+-- =====================================================================
+-- Inventario como sección (2.15.0)
+-- =====================================================================
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select guardar_refaccion('{"codigo":"BAL-01","descripcion":"Balata delantera","categoria":"Frenos","unidad_medida":"juego","minimo":1,"maximo":4}');
+select guardar_refaccion('{"codigo":"ACE-01","descripcion":"Aceite 15W40","categoria":"Lubricantes","unidad_medida":"litro","minimo":20,"maximo":200}');
+select pruebas.ok((select entrada_compra(jsonb_build_object('factura', 'F-900', 'proveedor_id', (select id from proveedores where nombre = 'Taller Diesel del Norte'),
+    'lineas', jsonb_build_array(
+       jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'BAL-01'), 'cantidad', 4, 'costo_unitario', 1200),
+       jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'ACE-01'), 'cantidad', 200, 'costo_unitario', 90)))) like 'E-%'),
+  'INV-18a La compra regresa folio E-');
+select pruebas.ok((select count(distinct m.folio) = 1 and count(*) = 2 from inventario_movimientos m join refacciones r on r.id = m.refaccion_id
+        where r.codigo in ('BAL-01', 'ACE-01') and m.tipo = 'entrada'),
+  'INV-18 Compra con dos renglones: un solo folio E-');
+select pruebas.falla(format($q$ select entrada_compra('{"lineas":[{"refaccion_id":"%s","cantidad":1,"costo_unitario":1},{"refaccion_id":"%s","cantidad":0,"costo_unitario":1}]}') $q$,
+    (select id from refacciones where codigo = 'BAL-01'), (select id from refacciones where codigo = 'ACE-01')),
+  'Renglón 2 (ACE-01)', 'INV-19 Un renglón malo cancela toda la compra y dice cuál');
+select pruebas.ok((select existencia = 4 from refacciones where codigo = 'BAL-01'), 'INV-20 La compra cancelada no movió nada');
+select pruebas.ok((select salida_vale(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 17), 'recibe', 'Juan Mecánico',
+    'lineas', jsonb_build_array(
+       jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'BAL-01'), 'cantidad', 1),
+       jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'ACE-01'), 'cantidad', 38)))) like 'S-%'),
+  'INV-21a El vale regresa folio S-');
+select pruebas.ok((select bool_and(m.recibe = 'Juan Mecánico') and count(distinct m.folio) = 1 from inventario_movimientos m
+        join refacciones r on r.id = m.refaccion_id where r.codigo in ('BAL-01', 'ACE-01') and m.tipo = 'salida'),
+  'INV-21 Vale de salida con dos renglones, un folio S- y quién recibe');
+select pruebas.ok((select (r ->> 'total')::numeric = 660 + 1200 + 38 * 90 from refacciones_de_ot((select id from ordenes_trabajo where folio = 17)) r),
+  'INV-22 El vale suma a las refacciones de la OT');
+select pruebas.ok((select (c ->> 'ajustadas')::int = 1 and (c ->> 'sin_diferencia')::int = 1 and (c ->> 'valor_diferencia')::numeric = -180
+                          and c ->> 'folio' like 'A-%'
+                     from conteo_inventario(jsonb_build_object('motivo', 'Conteo mensual', 'lineas', jsonb_build_array(
+                       jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'BAL-01'), 'contado', 3),
+                       jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'ACE-01'), 'contado', 160)))) c),
+  'INV-23a El conteo devuelve cuántas se ajustaron y el valor');
+select pruebas.ok((select ultimo_conteo is not null and existencia = 160 from refacciones where codigo = 'ACE-01'),
+  'INV-23 Conteo: ajusta solo lo que cambió, da el valor de la diferencia y marca la fecha de conteo');
+select pruebas.ok((select jsonb_array_length(m) >= 6 and m @> '[{"tipo":"salida","recibe":"Juan Mecánico","codigo":"ACE-01"}]'
+                     from movimientos_inventario(current_date - 1, current_date) m),
+  'INV-24 Lista de movimientos con folio, OT y quién recibe');
+select pruebas.ok((select (p -> 'cifras') ? 'valor' and jsonb_array_length(p -> 'ultimos') > 0
+                          and p -> 'top_unidades' @> '[{"unidad":"VIA-2"}]'
+                     from panel_inventario() p),
+  'INV-25 Panel del inventario: cifras, últimos movimientos y unidades que más consumen');
+select pruebas.ok((select r -> 'por_categoria' @> '[{"categoria":"Lubricantes"}]' and r -> 'por_proveedor' @> '[{"proveedor":"Taller Diesel del Norte"}]'
+                          and jsonb_array_length(r -> 'por_dia') = 31 and jsonb_array_length(r -> 'ajustes_lista') >= 1
+                     from reporte_inventario(current_date - 30, current_date) r),
+  'INV-26 Reporte con desglose por día, categoría, proveedor y ajustes');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla('select panel_inventario()', 'permiso', 'INV-27 El despachador no ve el panel del inventario');
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off

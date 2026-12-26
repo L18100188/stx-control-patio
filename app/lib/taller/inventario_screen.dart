@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../data/descarga.dart';
 import 'comun.dart';
 import 'datos_taller.dart';
+import 'inventario_ops.dart';
+import 'reportes_inventario_screen.dart';
 
 /// Unidades de medida del almacén.
 const unidadesMedida = <String, String>{
@@ -1093,8 +1095,8 @@ class _RefaccionesOtState extends State<RefaccionesOt> {
   bool get _admite => !const {'solicitud', 'rechazada', 'cancelada'}.contains(widget.estado);
 
   Future<void> _sacar() async {
-    final ok = await showDialog<bool>(
-        context: context, builder: (_) => DialogoSalida(otId: widget.otId, otTexto: widget.otTexto));
+    final ok = await Navigator.push<bool>(
+        context, MaterialPageRoute(builder: (_) => ValeSalidaScreen(otId: widget.otId, otTexto: widget.otTexto)));
     if (ok == true) _recargar();
   }
 
@@ -1188,176 +1190,6 @@ class _RefaccionesOtState extends State<RefaccionesOt> {
             ]);
           },
         ),
-      ),
-    );
-  }
-}
-
-// =====================================================================
-// Reportes del inventario
-// =====================================================================
-class ReporteInventarioScreen extends StatefulWidget {
-  /// Solo para pruebas.
-  final Future<Fila> Function(DateTime desde, DateTime hasta)? cargar;
-  const ReporteInventarioScreen({super.key, this.cargar});
-
-  @override
-  State<ReporteInventarioScreen> createState() => _ReporteInventarioScreenState();
-}
-
-class _ReporteInventarioScreenState extends State<ReporteInventarioScreen> {
-  DateTimeRange _rango = DateTimeRange(
-    start: DateUtils.dateOnly(DateTime.now()).subtract(const Duration(days: 29)),
-    end: DateUtils.dateOnly(DateTime.now()),
-  );
-  late Future<Fila> _datos = _cargar();
-
-  Future<Fila> _cargar() => (widget.cargar ?? DatosTaller.reporteInventario)(_rango.start, _rango.end);
-
-  void _recargar() => setState(() {
-        _datos = _cargar();
-      });
-
-  Future<void> _elegirRango() async {
-    final r = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2026),
-      lastDate: DateTime.now().add(const Duration(days: 1)),
-      initialDateRange: _rango,
-    );
-    if (r != null) {
-      _rango = r;
-      _recargar();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Reportes de inventario'),
-        actions: [IconButton(tooltip: 'Actualizar', onPressed: _recargar, icon: const Icon(Icons.refresh))],
-      ),
-      body: FutureBuilder<Fila>(
-        future: _datos,
-        builder: (context, snap) {
-          if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: _recargar);
-          final d = snap.data!;
-          List<Fila> l(String k) => [for (final m in (d[k] as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
-          Widget cifra(String t, String v, [Color? c]) => SizedBox(
-                width: 165,
-                child: Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(v, style: tema.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: c)),
-                      ),
-                      Text(t, style: tema.textTheme.bodySmall),
-                    ]),
-                  ),
-                ),
-              );
-          Widget seccion(String titulo, List<Fila> filas, Widget Function(Fila) fila, String vacio) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 16),
-                  Text(titulo, style: tema.textTheme.titleMedium),
-                  Card(
-                    child: Column(children: [
-                      if (filas.isEmpty) ListTile(title: Text(vacio)),
-                      for (final f in filas) fila(f),
-                    ]),
-                  ),
-                ],
-              );
-          final agotadas = (d['agotadas'] as num?)?.toInt() ?? 0;
-          final minimo = (d['en_minimo'] as num?)?.toInt() ?? 0;
-          return Angosto(
-            ancho: 900,
-            child: ListView(padding: const EdgeInsets.all(12), children: [
-              Text('Hoy', style: tema.textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                cifra('Valor del almacén', pesos(d['valor_almacen'] as num?)),
-                cifra('Refacciones', '${d['refacciones']}'),
-                cifra('Agotadas', '$agotadas', agotadas > 0 ? const Color(0xFFC62828) : null),
-                cifra('En mínimo', '$minimo', minimo > 0 ? const Color(0xFFEF6C00) : null),
-              ]),
-              const SizedBox(height: 16),
-              Card(
-                margin: EdgeInsets.zero,
-                child: ListTile(
-                  leading: const Icon(Icons.date_range),
-                  title: Text('${fechaCorta(fechaIso(_rango.start))} – ${fechaCorta(fechaIso(_rango.end))}'),
-                  trailing: const Icon(Icons.edit_calendar_outlined),
-                  onTap: _elegirRango,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                cifra('Compras (entradas)', pesos(d['entradas'] as num?)),
-                cifra('Consumo (salidas)', pesos(d['salidas'] as num?)),
-                cifra('Ajustes', pesos(d['ajustes'] as num?),
-                    ((d['ajustes'] as num?) ?? 0) < 0 ? const Color(0xFFC62828) : null),
-              ]),
-              seccion(
-                'Por comprar',
-                l('por_comprar'),
-                (f) => ListTile(
-                  dense: true,
-                  title: Text('${f['descripcion']}'),
-                  subtitle: Text([
-                    '${f['codigo']}',
-                    'hay ${cant(f['existencia'] as num?)} (mín. ${cant(f['minimo'] as num?)})',
-                    if (f['proveedor'] != null) '${f['proveedor']}',
-                  ].join(' · ')),
-                  trailing: Text('Pedir ${cant(f['sugerido'] as num?)}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                'Nada por comprar',
-              ),
-              seccion(
-                'Consumo por unidad',
-                l('por_unidad'),
-                (f) => ListTile(
-                  dense: true,
-                  title: Text('${f['unidad_tipo'] == 'caja' ? 'Caja' : 'Tracto'} ${f['unidad']}'),
-                  subtitle: Text('${f['ots']} OT'),
-                  trailing: Text(pesos(f['importe'] as num?)),
-                ),
-                'Sin consumo en el periodo',
-              ),
-              seccion(
-                'Las más usadas',
-                l('mas_usadas'),
-                (f) => ListTile(
-                  dense: true,
-                  title: Text('${f['descripcion']}'),
-                  subtitle: Text('${f['codigo']} · ${cant(f['cantidad'] as num?)} '
-                      '${(unidadesMedida[f['unidad_medida']] ?? '').toLowerCase()}'),
-                  trailing: Text(pesos(f['importe'] as num?)),
-                ),
-                'Sin consumo en el periodo',
-              ),
-              seccion(
-                'Sin movimiento en 90 días',
-                l('sin_movimiento'),
-                (f) => ListTile(
-                  dense: true,
-                  title: Text('${f['descripcion']}'),
-                  subtitle: Text('${f['codigo']} · hay ${cant(f['existencia'] as num?)}'
-                      '${f['ultima_salida'] == null ? ' · nunca ha salido' : ' · última salida ${fechaCorta(f['ultima_salida'] as String?)}'}'),
-                  trailing: Text(pesos(f['valor'] as num?)),
-                ),
-                'Todo se ha movido',
-              ),
-            ]),
-          );
-        },
       ),
     );
   }
