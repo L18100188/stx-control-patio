@@ -132,6 +132,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _abrirTaller(() => u == null
           ? taller.PreventivoScreen(permisos: _permisosOt)
           : taller.PreventivoUnidadScreen(unidadId: '$u', permisos: _permisosOt));
+    } else if (pantalla == 'inventario' && perfil.administraTaller) {
+      _abrirTaller(() => taller.InventarioScreen(puedeEditar: true, filtro: 'minimo'));
     } else if (pantalla == 'retenciones' && perfil.administraTaller) {
       _abrirTaller(() => taller.RetencionesScreen());
     } else if (pantalla == 'pase' && mov != null && !_paseAbierto) {
@@ -299,6 +301,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (perfil.administraTaller)
       _Opcion('Unidades y asignaciones', Icons.format_list_bulleted, 'Operador y si está en taller, externo o libre',
           const Color(0xFF3949AB), () => _abrirTaller(() => taller.FlotaScreen(permisos: _permisosOt))),
+    if (perfil.administraTaller)
+      _Opcion('Inventario de refacciones', Icons.inventory_2_outlined, 'Almacén, entradas, salidas a OT y conteo',
+          const Color(0xFF5D4037), () => _abrirTaller(() => taller.InventarioScreen(puedeEditar: true))),
     if (perfil.administraTaller)
       _Opcion('Preventivo', Icons.event_repeat, 'Servicios por km o por fecha', const Color(0xFF00897B),
           () => _abrirTaller(() => taller.PreventivoScreen(permisos: _permisosOt))),

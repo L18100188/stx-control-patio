@@ -6,6 +6,7 @@ import 'diesel_screen.dart';
 import 'flota_screen.dart';
 import 'ordenes_screen.dart';
 import 'ot_comun.dart';
+import 'inventario_screen.dart';
 import 'preventivo_screen.dart';
 import 'tareas_screen.dart';
 
@@ -102,6 +103,9 @@ class _PanelTallerScreenState extends State<PanelTallerScreen> {
                           alerta: n('tareas_por_revisar') > 0),
                       _Linea(Icons.pan_tool_alt_outlined, 'Tareas sin asignar', '${n('tareas_libres')}',
                           alerta: n('tareas_libres') > 0),
+                      _Linea(Icons.inventory_2_outlined, 'Refacciones por surtir', '${n('refacciones_minimo')}',
+                          alerta: n('refacciones_minimo') > 0,
+                          alTocar: () => _abrir(InventarioScreen(puedeEditar: widget.permisos.administra, filtro: 'minimo'))),
                       _Linea(Icons.event_repeat, 'Unidades sin preventivo capturado', '${n('prev_sin_dato')}',
                           alerta: n('prev_sin_dato') > 0,
                           alTocar: () => _abrir(PreventivoScreen(permisos: widget.permisos, filtro: 'sin_dato'))),

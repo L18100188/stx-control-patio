@@ -59,6 +59,27 @@ class DatosTaller {
   static Future<Fila> reportePreventivo(DateTime d, DateTime h) =>
       _rpcFila('reporte_preventivo', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});
 
+  // ---- Inventario de refacciones (Fase 4) ----
+  static Future<List<Fila>> inventario() async => _lista(await _db.rpc('inventario_lista'));
+  static Future<String> guardarRefaccion(Fila p) async => await _db.rpc('guardar_refaccion', params: {'p': p}) as String;
+  static Future<void> entradaRefaccion(Fila p) => _db.rpc('entrada_refaccion', params: {'p': p});
+  static Future<void> salidaRefaccion(Fila p) => _db.rpc('salida_refaccion', params: {'p': p});
+  static Future<void> devolverRefaccion(Fila p) => _db.rpc('devolver_refaccion', params: {'p': p});
+  static Future<void> ajustarRefaccion(String id, num contado, String motivo) =>
+      _db.rpc('ajustar_refaccion', params: {'p_id': id, 'p_contado': contado, 'p_motivo': motivo});
+  static Future<List<Fila>> kardex(String id) async => _lista(await _db.rpc('kardex_refaccion', params: {'p_id': id}));
+  static Future<Fila> refaccionesDeOt(String ot) => _rpcFila('refacciones_de_ot', {'p_ot': ot});
+  static Future<Fila> reporteInventario(DateTime d, DateTime h) =>
+      _rpcFila('reporte_inventario', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});
+
+  /// OT abiertas o terminadas a las que se les pueden dar refacciones.
+  static Future<List<Fila>> otsParaRefacciones() async => _lista(await _db
+      .from('v_ordenes_trabajo')
+      .select('id, folio_texto, estado, unidad_numero, unidad_tipo')
+      .not('estado', 'in', '(solicitud,rechazada,cancelada,liberada)')
+      .order('creado_en', ascending: false)
+      .limit(100));
+
   /// Panel de taller: cifras, lo urgente y las unidades en taller.
   static Future<Fila> panelTaller() async => Map<String, dynamic>.from(await _db.rpc('panel_taller') as Map);
 

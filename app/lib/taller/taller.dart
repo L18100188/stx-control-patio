@@ -12,6 +12,7 @@ export 'lineas_screen.dart';
 export 'operadores_screen.dart';
 export 'ordenes_screen.dart';
 export 'panel_taller_screen.dart';
+export 'inventario_screen.dart';
 export 'personal_screen.dart';
 export 'preventivo_screen.dart';
 export 'tareas_screen.dart';

@@ -111,6 +111,14 @@ Los ejemplos de payload están comentados en `20261201000002_funciones.sql`.
 - `ot_servicios`: servicios de cada OT preventiva, cuándo tocaba (km/fecha) y cuándo se hizo; `a_tiempo`.
 - Trigger `preventivo_al_terminar` en `ordenes_trabajo`: al pasar a terminada o liberada reinicia el contador.
 
+## Inventario de refacciones (2.14.0)
+
+- `refacciones`: catálogo con existencia, costo promedio, último costo, mínimo, máximo, ubicación y proveedor.
+  La clave (`codigo`) es única sin importar mayúsculas.
+- `inventario_movimientos`: entrada, salida, devolución y ajuste; cantidad con signo (+ entra, − sale),
+  costo unitario, existencia después, OT, proveedor, factura y motivo. Las salidas y devoluciones con OT
+  forman el costo de refacciones de la OT.
+
 ## Vistas para el panel del despachador
 
 - `v_resumen_patio`: cajas en patio (cargadas y vacías), tractos, taller, retenidas, pendientes y conflictos.

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'comun.dart';
 import 'datos_taller.dart';
+import 'inventario_screen.dart';
 import 'documentos_ot.dart';
 import 'ot_comun.dart';
 
@@ -620,12 +621,16 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
   /// Taller termina la OT capturando lo que se gastó.
   Future<void> _terminar(Fila o) async {
     num facturado = 0;
+    num refacciones = 0;
     try {
       facturado = (await DatosTaller.documentosOt(widget.id))['facturado'] as num? ?? 0;
     } catch (_) {}
+    try {
+      refacciones = (await DatosTaller.refaccionesDeOt(widget.id))['total'] as num? ?? 0;
+    } catch (_) {}
     if (!mounted) return;
     final r = await showDialog<(num, String)>(
-        context: context, builder: (_) => _DialogoTerminar(o: o, facturado: facturado));
+        context: context, builder: (_) => _DialogoTerminar(o: o, facturado: facturado, refacciones: refacciones));
     if (r == null || !mounted) return;
     String? nuevo;
     final ok = await intentar(context, () async {
@@ -957,6 +962,14 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
             tareas: tareas,
             costoEstimado: o['costo_estimado'] as num?,
             alCambiarOt: _recargar,
+          ),
+          RefaccionesOt(
+            key: ValueKey('refs-${o['actualizado_en']}'),
+            otId: widget.id,
+            otTexto: o['folio_texto'] as String?,
+            estado: estado ?? '',
+            administra: adm,
+            alCambiar: _recargar,
           ),
           Card(
             child: Padding(
@@ -1356,7 +1369,8 @@ class _DialogoTareaState extends State<_DialogoTarea> {
 class _DialogoTerminar extends StatefulWidget {
   final Fila o;
   final num facturado;
-  const _DialogoTerminar({required this.o, this.facturado = 0});
+  final num refacciones;
+  const _DialogoTerminar({required this.o, this.facturado = 0, this.refacciones = 0});
 
   @override
   State<_DialogoTerminar> createState() => _DialogoTerminarState();
@@ -1366,8 +1380,8 @@ class _DialogoTerminarState extends State<_DialogoTerminar> {
   late final _costo = TextEditingController(
       text: widget.o['costo_final'] != null
           ? '${(widget.o['costo_final'] as num).round()}'
-          : widget.facturado > 0
-          ? widget.facturado.toStringAsFixed(2)
+          : widget.facturado + widget.refacciones > 0
+          ? (widget.facturado + widget.refacciones).toStringAsFixed(2)
           : '');
   final _nota = TextEditingController();
   String? _error;
@@ -1390,6 +1404,7 @@ class _DialogoTerminarState extends State<_DialogoTerminar> {
     final autorizado = widget.o['monto_autorizado'] as num?;
     final ayuda = [
       if (widget.facturado > 0) 'Facturado: \$${miles(widget.facturado.round())}',
+      if (widget.refacciones > 0) 'Refacciones del almacén: \$${miles(widget.refacciones.round())}',
       if (autorizado != null) 'Autorizado: \$${miles(autorizado)}',
     ].join(' · ');
     return AlertDialog(

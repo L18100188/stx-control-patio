@@ -391,3 +391,31 @@ Migración `20270111000047_preventivo.sql`. Solo lo ve taller (admin, dirección
 - RPCs: `servicios_preventivos_lista`, `guardar_servicio_preventivo`, `guardar_aviso_preventivo`,
   `registrar_servicio_hecho`, `aplica_servicio`, `iniciar_preventivo`, `ot_preventiva`,
   `preventivo_unidades`, `preventivo_de_unidad`, `reporte_preventivo`.
+
+### Versión 2.14.0: Fase 4, Inventario de refacciones
+
+Migración `20270112000048_inventario.sql`. Lo manejan taller y admin (jefe de taller y Alexis). Caseta,
+despachador y mecánicos no lo ven.
+
+- **Catálogo** (Taller › Inventario de refacciones › Nueva refacción): número de parte o clave (no se
+  repite), descripción, categoría, se cuenta por (pieza, litro, galón, metro, juego, kit, cubeta, tambo),
+  aplica a tracto/caja/ambos, marca, ubicación en el almacén, mínimo, máximo, proveedor habitual y notas.
+  Al dar de alta se puede poner lo que ya hay y su costo. Las refacciones se dan de alta una por una; la
+  carga por Excel queda para el final del proyecto.
+- **Entrada (compra)**: cantidad, costo unitario sin IVA, proveedor y factura. Recalcula el **costo
+  promedio**.
+- **Salida**: a una OT (desde la refacción o desde la OT con *Sacar*) o de uso general con motivo. Sale al
+  costo promedio. No deja sacar más de lo que hay.
+- **Devolución**: desde la OT, lo que no se usó regresa al almacén (no más de lo que se dio a esa OT).
+- **Ajuste por conteo**: se escribe lo que se contó y el motivo; queda la diferencia en el kárdex.
+- **Kárdex** por refacción: cada movimiento con fecha, quién, OT y unidad, costo y existencia.
+- **Aviso**: al llegar al mínimo taller recibe una notificación (una vez, hasta que se surta).
+- **En la OT**: sección *Refacciones del almacén* con su total. Al terminar la OT el costo final sugerido
+  suma facturas + refacciones. Si la OT ya estaba terminada, cada salida o devolución ajusta el costo
+  final, queda en el historial y avisa a la directora si pasa de lo autorizado.
+- **Panel de taller**: *Refacciones por surtir*.
+- **Reportes**: valor del almacén, compras, consumo y ajustes del periodo, por comprar (cuánto pedir para
+  llegar al máximo), consumo por unidad, las más usadas y sin movimiento en 90 días. Excel del almacén
+  en la web.
+- RPCs: `guardar_refaccion`, `entrada_refaccion`, `salida_refaccion`, `devolver_refaccion`,
+  `ajustar_refaccion`, `inventario_lista`, `kardex_refaccion`, `refacciones_de_ot`, `reporte_inventario`.

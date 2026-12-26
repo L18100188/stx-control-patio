@@ -2330,6 +2330,77 @@ select pruebas.falla(format('select iniciar_preventivo(%L)', (select id from uni
   'PREV-18 El despachador no captura servicios');
 reset role;
 
+-- =====================================================================
+-- Fase 4: Inventario de refacciones (2.14.0)
+-- =====================================================================
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select guardar_refaccion('{"codigo":" fl-2016 ","descripcion":"Filtro de aceite Fleetguard","unidad_medida":"pieza","minimo":2,"maximo":10,"existencia_inicial":4,"costo_inicial":300}');
+select pruebas.ok((select codigo = 'FL-2016' and existencia = 4 and costo_promedio = 300 from refacciones where codigo = 'FL-2016')
+                  and (select count(*) = 1 from inventario_movimientos m join refacciones r on r.id = m.refaccion_id
+                        where r.codigo = 'FL-2016' and m.motivo = 'Existencia inicial'),
+  'INV-1 Alta con existencia inicial: clave en mayúsculas y movimiento de existencia inicial');
+select pruebas.falla($q$ select guardar_refaccion('{"codigo":"FL-2016","descripcion":"Otro"}') $q$, 'Ya existe', 'INV-2 No se repite la clave');
+select pruebas.falla($q$ select guardar_refaccion('{"codigo":"X1","descripcion":"X","minimo":5,"maximo":2}') $q$, 'máximo', 'INV-3 Máximo menor al mínimo se rechaza');
+select entrada_refaccion(jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'FL-2016'),
+  'cantidad', 6, 'costo_unitario', 350, 'factura', 'A-123', 'proveedor_id', (select id from proveedores where nombre = 'Taller Diesel del Norte')));
+select pruebas.ok((select existencia = 10 and costo_promedio = 330 and ultimo_costo = 350 from refacciones where codigo = 'FL-2016'),
+  'INV-4 Entrada: sube existencia y recalcula costo promedio ((4×300+6×350)/10 = 330)');
+select pruebas.falla(format($q$ select salida_refaccion('{"refaccion_id":"%s","cantidad":11,"ot_id":"%s"}') $q$,
+    (select id from refacciones where codigo = 'FL-2016'), (select id from ordenes_trabajo where folio = 17)),
+  'Solo hay', 'INV-5 No se saca más de lo que hay');
+select pruebas.falla(format($q$ select salida_refaccion('{"refaccion_id":"%s","cantidad":1,"ot_id":"%s"}') $q$,
+    (select id from refacciones where codigo = 'FL-2016'), (select id from ordenes_trabajo where folio = 16)),
+  'no admite', 'INV-6 Una solicitud no recibe refacciones');
+select pruebas.falla(format($q$ select salida_refaccion('{"refaccion_id":"%s","cantidad":1}') $q$, (select id from refacciones where codigo = 'FL-2016')),
+  'para qué', 'INV-7 Sin OT hay que decir para qué se usa');
+select salida_refaccion(jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'FL-2016'),
+  'cantidad', 3, 'ot_id', (select id from ordenes_trabajo where folio = 17)));
+select pruebas.ok((select existencia = 7 from refacciones where codigo = 'FL-2016')
+                  and (select (r ->> 'total')::numeric = 990 from refacciones_de_ot((select id from ordenes_trabajo where folio = 17)) r),
+  'INV-8 Salida a OT al costo promedio: la OT suma $990 de refacciones');
+select devolver_refaccion(jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'FL-2016'),
+  'cantidad', 1, 'ot_id', (select id from ordenes_trabajo where folio = 17)));
+select pruebas.ok((select existencia = 8 from refacciones where codigo = 'FL-2016')
+                  and (select (r ->> 'total')::numeric = 660 and r -> 'lineas' @> '[{"cantidad":2}]'
+                         from refacciones_de_ot((select id from ordenes_trabajo where folio = 17)) r),
+  'INV-9 Devolución: regresa al almacén y baja el costo de la OT');
+select pruebas.falla(format($q$ select devolver_refaccion('{"refaccion_id":"%s","cantidad":3,"ot_id":"%s"}') $q$,
+    (select id from refacciones where codigo = 'FL-2016'), (select id from ordenes_trabajo where folio = 17)),
+  'solo se le han dado', 'INV-10 No se devuelve más de lo que se dio a la OT');
+select salida_refaccion(jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'FL-2016'),
+  'cantidad', 1, 'ot_id', (select id from ordenes_trabajo where folio = 18)));
+select pruebas.ok((select costo_final = 330 from ordenes_trabajo where folio = 18)
+                  and exists (select 1 from ot_historial h join ordenes_trabajo o on o.id = h.ot_id
+                               where o.folio = 18 and h.nota like 'Costo final actualizado por refacción FL-2016%'),
+  'INV-11 Refacción a una OT terminada ajusta su costo final y queda en el historial');
+select salida_refaccion(jsonb_build_object('refaccion_id', (select id from refacciones where codigo = 'FL-2016'),
+  'cantidad', 5, 'motivo', 'Taller general'));
+reset role;
+select pruebas.ok((select existencia = 2 and avisado_minimo_en is not null from refacciones where codigo = 'FL-2016')
+                  and (select count(*) = 1 from push_cola where titulo like '%mínimo%' and cuerpo like 'FL-2016%'),
+  'INV-12 Al llegar al mínimo avisa a taller (una vez)');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.falla(format($q$ select ajustar_refaccion('%s', 2, 'conteo') $q$, (select id from refacciones where codigo = 'FL-2016')),
+  'igual', 'INV-13 Ajuste sin diferencia se rechaza');
+select ajustar_refaccion((select id from refacciones where codigo = 'FL-2016'), 5, 'Conteo físico: aparecieron 3');
+select pruebas.ok((select existencia = 5 and avisado_minimo_en is null from refacciones where codigo = 'FL-2016')
+                  and (select k -> 0 ->> 'tipo' = 'ajuste' and (k -> 0 ->> 'cantidad')::numeric = 3
+                         from kardex_refaccion((select id from refacciones where codigo = 'FL-2016')) k),
+  'INV-14 Ajuste por conteo deja lo contado, queda en el kárdex y quita el aviso');
+select pruebas.ok((select l @> '[{"codigo":"FL-2016","estado":"ok","existencia":5}]' from inventario_lista() l)
+                  and (select (r ->> 'valor_almacen')::numeric = 1650 and r -> 'por_unidad' @> '[{"unidad":"701"}]'
+                         from reporte_inventario(current_date - 30, current_date) r)
+                  and (select (p -> 'cifras') ? 'refacciones_minimo' from panel_taller() p),
+  'INV-15 Lista, reporte (valor del almacén y consumo por unidad) y panel');
+select pruebas.como('00000000-0000-0000-0000-0000000000a5');
+select pruebas.falla(format($q$ select entrada_refaccion('{"refaccion_id":"%s","cantidad":1,"costo_unitario":1}') $q$,
+    (select id from refacciones where codigo = 'FL-2016')), 'permiso', 'INV-16 El mecánico no mueve el inventario');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla('select inventario_lista()', 'permiso', 'INV-17 El despachador no ve el inventario');
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off
