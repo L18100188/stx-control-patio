@@ -24,6 +24,71 @@ String _n(num? n, [int dec = 0]) {
 
 String _pesos(num? n) => n == null ? '—' : '\$${_n(n, 2)}';
 
+const _kmAMillas = 0.621371;
+
+/// Columna con el formato de la hoja de control de diésel: título, color del
+/// encabezado (ARGB, el mismo en pantalla y en Excel) y valor.
+typedef _ColHoja = (String, int, Object? Function(Fila));
+
+const _rojo = 0xFFFF6B6B, _amarillo = 0xFFFFD966, _rosa = 0xFFF8C6E3, _crema = 0xFFFFF2CC;
+const _salmon = 0xFFF8CBAD, _rojoClaro = 0xFFF4CCCC, _blanco = 0xFFFFFFFF, _gris = 0xFFE7E6E6;
+
+num? _millas(Fila f) => f['recorridos'] == null ? null : ((f['recorridos'] as num) * _kmAMillas * 100).round() / 100;
+
+/// Rellenos en el orden de la hoja: km inicial, km final, distancia, litros,
+/// rendimiento, semana, camión, millas, total y fecha del relleno.
+final colHojaDiesel = <_ColHoja>[
+  ('Km inicial', _rojo, (f) => f['km_inicial']),
+  ('Km final', _rojo, (f) => f['km']),
+  ('Distancia', _amarillo, (f) => f['recorridos']),
+  ('Litros', _rojo, (f) => f['litros']),
+  ('Rendimiento', _rosa, (f) => f['rendimiento']),
+  ('Semana', _rojoClaro, (f) => f['semana']),
+  ('Camión', _crema, (f) => f['unidad']),
+  ('Millas', _salmon, _millas),
+  ('Precio/L', _blanco, (f) => f['precio_litro']),
+  ('Total del diésel', _blanco, (f) => f['costo']),
+  ('Fecha de relleno', _blanco, (f) => fechaCorta(f['fecha'] as String?)),
+  ('Operador', _gris, (f) => f['operador']),
+  ('Folio', _gris, (f) => 'D-${f['folio']}'),
+  ('Alertas', _gris, (f) => (f['alertas'] as List?)?.join(', ')),
+];
+
+/// Totales de un grupo de rellenos (rendimiento ponderado: km ÷ litros).
+Fila totalesRellenos(List<Fila> fs) {
+  num suma(String k) => fs.fold<num>(0, (a, f) => a + ((f[k] as num?) ?? 0));
+  final conRend = fs.where((f) => f['rendimiento'] != null && f['recorridos'] != null);
+  final km = conRend.fold<num>(0, (a, f) => a + (f['recorridos'] as num));
+  final lt = conRend.fold<num>(0, (a, f) => a + (f['litros'] as num));
+  return {
+    'rellenos': fs.length,
+    'recorridos': suma('recorridos'),
+    'millas': ((suma('recorridos') * _kmAMillas) * 100).round() / 100,
+    'litros': (suma('litros') * 10).round() / 10,
+    'rendimiento': lt > 0 ? (km / lt * 100).round() / 100 : null,
+    'costo': (suma('costo') * 100).round() / 100,
+  };
+}
+
+/// Rellenos agrupados por semana (año ISO + semana), de la más reciente a la más antigua.
+List<Fila> rellenosPorSemana(List<Fila> fs) {
+  final grupos = <String, List<Fila>>{};
+  for (final f in fs) {
+    final k = '${f['anio_semana'] ?? ''}-${(f['semana'] ?? 0).toString().padLeft(2, '0')}';
+    grupos.putIfAbsent(k, () => []).add(f);
+  }
+  final claves = grupos.keys.toList()..sort((a, b) => b.compareTo(a));
+  return [
+    for (final k in claves)
+      {
+        'semana': grupos[k]!.first['semana'],
+        'anio': grupos[k]!.first['anio_semana'],
+        'camiones': {for (final f in grupos[k]!) f['unidad']}.length,
+        ...totalesRellenos(grupos[k]!),
+      },
+  ];
+}
+
 /// Reportes de diésel: pipas (entradas al tanque), rellenos a unidades,
 /// rendimiento por unidad y por operador, con Excel de todo el periodo.
 class ReportesDieselScreen extends StatefulWidget {
@@ -88,20 +153,6 @@ class _ReportesDieselScreenState extends State<ReportesDieselScreen> {
     ('Total', (f) => f['total']),
     ('Precio promedio', (f) => f['precio_promedio']),
   ];
-  static final _colCargas = <_Columna>[
-    ('Folio', (f) => 'D-${f['folio']}'),
-    ('Fecha', (f) => fechaCorta(f['fecha'] as String?)),
-    ('Unidad', (f) => f['unidad']),
-    ('Operador', (f) => f['operador']),
-    ('Km', (f) => f['km']),
-    ('Km recorridos', (f) => f['recorridos']),
-    ('Galones', (f) => f['galones']),
-    ('Litros', (f) => f['litros']),
-    ('Km/L', (f) => f['rendimiento']),
-    ('Costo', (f) => f['costo']),
-    ('Alertas', (f) => (f['alertas'] as List?)?.join(', ')),
-    ('Registró', (f) => f['registro']),
-  ];
   static final _colUnidades = <_Columna>[
     ('Unidad', (f) => f['unidad']),
     ('Línea', (f) => f['linea']),
@@ -149,7 +200,6 @@ class _ReportesDieselScreenState extends State<ReportesDieselScreen> {
       ),
       'Pipas': (_colPipas, _lista(d, 'pipas')),
       'Proveedores': (_colProveedores, _lista(d, 'proveedores')),
-      'Rellenos': (_colCargas, _lista(d, 'cargas')),
       'Unidades': (_colUnidades, _lista(d, 'unidades')),
       'Operadores': (_colOperadores, _lista(d, 'operadores')),
     };
@@ -166,14 +216,81 @@ class _ReportesDieselScreenState extends State<ReportesDieselScreen> {
         ]);
       }
     }
+    _hojaRellenos(libro, _lista(d, 'cargas'), (r['rendimiento_minimo'] as num?) ?? 2.8);
     libro.setDefaultSheet('Resumen');
     for (final n in libro.tables.keys.toList()) {
-      if (!hojas.containsKey(n)) libro.delete(n);
+      if (!hojas.containsKey(n) && n != 'Rellenos' && n != 'Por semana') libro.delete(n);
     }
     final bytes = libro.encode();
     if (bytes != null) {
       descargarArchivo('STX_Diesel_${fechaIso(_rango.start)}_${fechaIso(_rango.end)}.xlsx', bytes,
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    }
+  }
+
+  /// Hojas "Rellenos" (formato de la hoja de control, con totales) y "Por semana".
+  static void _hojaRellenos(xls.Excel libro, List<Fila> cargas, num minimo) {
+    xls.CellValue valor(Object? x) => switch (x) {
+          final num n => xls.DoubleCellValue(n.toDouble()),
+          final x => xls.TextCellValue(x == null ? '' : '$x'),
+        };
+    xls.ExcelColor color(int c) => xls.ExcelColor.fromHexString(c.toRadixString(16).toUpperCase().padLeft(8, 'F'));
+    final borde = xls.Border(borderStyle: xls.BorderStyle.Thin);
+    void encabezado(xls.Sheet h, List<(String, int)> cols) {
+      h.appendRow([for (final c in cols) xls.TextCellValue(c.$1)]);
+      for (final (i, c) in cols.indexed) {
+        h.cell(xls.CellIndex.indexByColumnRow(columnIndex: i, rowIndex: h.maxRows - 1)).cellStyle = xls.CellStyle(
+          bold: true,
+          backgroundColorHex: color(c.$2),
+          horizontalAlign: xls.HorizontalAlign.Center,
+          textWrapping: xls.TextWrapping.WrapText,
+          leftBorder: borde, rightBorder: borde, topBorder: borde, bottomBorder: borde,
+        );
+      }
+    }
+
+    final h = libro['Rellenos'];
+    encabezado(h, [for (final c in colHojaDiesel) (c.$1, c.$2)]);
+    final iRend = colHojaDiesel.indexWhere((c) => c.$1 == 'Rendimiento');
+    for (final f in cargas) {
+      h.appendRow([for (final c in colHojaDiesel) valor(c.$3(f))]);
+      final rend = f['rendimiento'] as num?;
+      if (rend != null) {
+        h.cell(xls.CellIndex.indexByColumnRow(columnIndex: iRend, rowIndex: h.maxRows - 1)).cellStyle = xls.CellStyle(
+          bold: true,
+          fontColorHex: rend < minimo ? xls.ExcelColor.red : xls.ExcelColor.green800,
+        );
+      }
+    }
+    final t = totalesRellenos(cargas);
+    h.appendRow([
+      for (final c in colHojaDiesel)
+        switch (c.$1) {
+          'Km inicial' => xls.TextCellValue('TOTAL (${t['rellenos']})'),
+          'Distancia' => valor(t['recorridos']),
+          'Litros' => valor(t['litros']),
+          'Rendimiento' => valor(t['rendimiento']),
+          'Millas' => valor(t['millas']),
+          'Total del diésel' => valor(t['costo']),
+          _ => xls.TextCellValue(''),
+        },
+    ]);
+    for (var i = 0; i < colHojaDiesel.length; i++) {
+      h.cell(xls.CellIndex.indexByColumnRow(columnIndex: i, rowIndex: h.maxRows - 1)).cellStyle =
+          xls.CellStyle(bold: true, backgroundColorHex: color(_gris), topBorder: borde);
+      h.setColumnWidth(i, 14);
+    }
+
+    final s = libro['Por semana'];
+    encabezado(s, [
+      ('Semana', _rojoClaro), ('Rellenos', _gris), ('Camiones', _crema), ('Distancia', _amarillo),
+      ('Millas', _salmon), ('Litros', _rojo), ('Rendimiento', _rosa), ('Total del diésel', _blanco),
+    ]);
+    for (final w in rellenosPorSemana(cargas)) {
+      s.appendRow([
+        valor(w['semana']), valor(w['rellenos']), valor(w['camiones']), valor(w['recorridos']),
+        valor(w['millas']), valor(w['litros']), valor(w['rendimiento']), valor(w['costo']),
+      ]);
     }
   }
 
@@ -230,8 +347,10 @@ class _ReportesDieselScreenState extends State<ReportesDieselScreen> {
                           debajoFilas: _lista(d, 'pipas'),
                           vacio: 'Sin pipas en el periodo',
                         ),
-                        _Tabla(columnas: _colCargas, filas: _lista(d, 'cargas'), vacio: 'Sin rellenos en el periodo',
-                            resaltar: (f) => (f['alertas'] as List?)?.isNotEmpty == true),
+                        RellenosHoja(
+                          cargas: _lista(d, 'cargas'),
+                          minimo: (Map<String, dynamic>.from(d['resumen'] as Map)['rendimiento_minimo'] as num?) ?? 2.8,
+                        ),
                         _Tabla(columnas: _colUnidades, filas: _lista(d, 'unidades'), vacio: 'Sin rellenos en el periodo',
                             resaltar: (f) => ((f['rellenos_bajos'] as num?) ?? 0) > 0),
                         _Tabla(columnas: _colOperadores, filas: _lista(d, 'operadores'), vacio: 'Sin rellenos en el periodo',
@@ -468,6 +587,153 @@ class _Tabla extends StatelessWidget {
         if (debajoTitulo != null) Text(debajoTitulo!, style: tema.textTheme.titleMedium),
         Card(child: _tabla(context, debajoColumnas!, debajoFilas ?? const [], null)),
       ],
+    ]);
+  }
+}
+
+/// Pestaña Rellenos con el formato de la hoja de control: filtro por camión,
+/// totales y resumen por semana.
+class RellenosHoja extends StatefulWidget {
+  final List<Fila> cargas;
+  final num minimo;
+  const RellenosHoja({super.key, required this.cargas, required this.minimo});
+
+  @override
+  State<RellenosHoja> createState() => _RellenosHojaState();
+}
+
+class _RellenosHojaState extends State<RellenosHoja> {
+  String? _camion;
+
+  static String _texto(Object? x) => switch (x) {
+        null => '',
+        final int n => _n(n),
+        final double n => _n(n, n == n.roundToDouble() ? 0 : 2),
+        _ => '$x',
+      };
+
+  DataColumn _col(String t, int c) => DataColumn(
+        label: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(color: Color(c), borderRadius: BorderRadius.circular(4)),
+          child: Text(t, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87)),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final camiones = {for (final f in widget.cargas) '${f['unidad']}'}.toList()..sort();
+    final fs = _camion == null ? widget.cargas : widget.cargas.where((f) => '${f['unidad']}' == _camion).toList();
+    final t = totalesRellenos(fs);
+    final semanas = rellenosPorSemana(fs);
+    final iRend = colHojaDiesel.indexWhere((c) => c.$1 == 'Rendimiento');
+    if (widget.cargas.isEmpty) {
+      return const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Sin rellenos en el periodo')));
+    }
+    return ListView(padding: const EdgeInsets.all(12), children: [
+      Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        DropdownButton<String?>(
+          value: _camion,
+          hint: const Text('Todos los camiones'),
+          items: [
+            const DropdownMenuItem<String?>(value: null, child: Text('Todos los camiones')),
+            for (final c in camiones) DropdownMenuItem<String?>(value: c, child: Text('Camión $c')),
+          ],
+          onChanged: (v) => setState(() => _camion = v),
+        ),
+        Text('${t['rellenos']} rellenos · ${_n(t['recorridos'] as num?)} km · ${_n(t['millas'] as num?, 2)} millas · '
+            '${_n(t['litros'] as num?, 1)} L · ${t['rendimiento'] ?? '—'} km/L · ${_pesos(t['costo'] as num?)}',
+            style: tema.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+      ]),
+      const SizedBox(height: 8),
+      Card(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            headingRowHeight: 48,
+            dataRowMinHeight: 34,
+            dataRowMaxHeight: 44,
+            columnSpacing: 14,
+            columns: [for (final c in colHojaDiesel) _col(c.$1, c.$2)],
+            rows: [
+              for (final f in fs)
+                DataRow(
+                  color: (f['alertas'] as List?)?.isNotEmpty == true
+                      ? WidgetStatePropertyAll(const Color(0xFFC62828).withValues(alpha: 0.06))
+                      : null,
+                  cells: [
+                    for (final (i, c) in colHojaDiesel.indexed)
+                      DataCell(Text(
+                        c.$1 == 'Total del diésel' || c.$1 == 'Precio/L' ? _pesos(c.$3(f) as num?) : _texto(c.$3(f)),
+                        style: i == iRend && f['rendimiento'] != null
+                            ? TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: (f['rendimiento'] as num) < widget.minimo ? const Color(0xFFC62828) : const Color(0xFF2E7D32))
+                            : null,
+                      )),
+                  ],
+                ),
+              DataRow(
+                color: WidgetStatePropertyAll(tema.colorScheme.surfaceContainerHighest),
+                cells: [
+                  for (final c in colHojaDiesel)
+                    DataCell(Text(
+                      switch (c.$1) {
+                        'Km inicial' => 'TOTAL',
+                        'Distancia' => _n(t['recorridos'] as num?),
+                        'Litros' => _n(t['litros'] as num?, 1),
+                        'Rendimiento' => '${t['rendimiento'] ?? '—'}',
+                        'Millas' => _n(t['millas'] as num?, 2),
+                        'Total del diésel' => _pesos(t['costo'] as num?),
+                        _ => '',
+                      },
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    )),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Text('Por semana', style: tema.textTheme.titleMedium),
+      Card(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            headingRowHeight: 48,
+            columnSpacing: 16,
+            columns: [
+              _col('Semana', _rojoClaro), _col('Rellenos', _gris), _col('Camiones', _crema), _col('Distancia', _amarillo),
+              _col('Millas', _salmon), _col('Litros', _rojo), _col('Rendimiento', _rosa), _col('Total del diésel', _blanco),
+            ],
+            rows: [
+              for (final w in semanas)
+                DataRow(cells: [
+                  DataCell(Text('${w['semana']}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                  DataCell(Text('${w['rellenos']}')),
+                  DataCell(Text('${w['camiones']}')),
+                  DataCell(Text(_n(w['recorridos'] as num?))),
+                  DataCell(Text(_n(w['millas'] as num?, 2))),
+                  DataCell(Text(_n(w['litros'] as num?, 1))),
+                  DataCell(Text('${w['rendimiento'] ?? '—'}',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: w['rendimiento'] == null
+                              ? null
+                              : (w['rendimiento'] as num) < widget.minimo
+                                  ? const Color(0xFFC62828)
+                                  : const Color(0xFF2E7D32)))),
+                  DataCell(Text(_pesos(w['costo'] as num?))),
+                ]),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 6),
+      Text('Millas = km × 0.6214. Rendimiento en verde si llega al mínimo de ajustes (${widget.minimo} km/L), en rojo si no.',
+          style: tema.textTheme.bodySmall),
     ]);
   }
 }

@@ -2241,6 +2241,10 @@ select pruebas.ok((select (r -> 'resumen' ->> 'cargas')::int >= 1 and (r -> 'res
   'DREP-1 Reporte de diésel: resumen, pipas, rellenos por unidad y operador, y por día');
 select pruebas.falla('select reporte_diesel(current_date, current_date - 1)', 'después de la inicial',
   'DREP-2 Rango de fechas al revés');
+select pruebas.ok((select bool_and((c ->> 'semana')::int = extract(week from ((c ->> 'fecha')::timestamptz at time zone 'America/Matamoros'))::int
+                                   and (c ->> 'km_inicial' is null or (c ->> 'km')::numeric - (c ->> 'km_inicial')::numeric = (c ->> 'recorridos')::numeric))
+                     from jsonb_array_elements((select reporte_diesel(current_date - 30, current_date) -> 'cargas')) c),
+  'DREP-4 Cada relleno trae su semana y su km inicial (km final − km inicial = distancia)');
 select pruebas.como('00000000-0000-0000-0000-00000000000d');
 select pruebas.falla('select panel_taller()', 'permiso', 'PANEL-2 El despachador no ve el panel de taller');
 select pruebas.falla('select reporte_diesel(current_date - 1, current_date)', 'Solo taller', 'DREP-3 El despachador no ve el reporte de diésel');

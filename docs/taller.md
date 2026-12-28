@@ -571,3 +571,17 @@ Migración `20270119000055_panel_costos.sql`.
 - Solo costos variables: no incluye viajes, nómina ni gastos fijos.
 - RPC `costo_por_unidad(desde, hasta)`; `panel_taller` suma `reportes_operador_hoy`, `fallas_sin_tarea`,
   `llantas_vencidas`, `ot_muchos_dias`, `reportes_operador` y `costos` (este último solo para admin y directora).
+
+### Versión 2.19.1: reporte de diésel con el formato de la hoja de control
+
+Migración `20270120000056_reporte_diesel_semana.sql`.
+
+- *Reportes de diésel › Rellenos* usa las columnas de la hoja de control: **Km inicial, Km final, Distancia, Litros,
+  Rendimiento, Semana, Camión, Millas, Total del diésel y Fecha de relleno** (con los mismos colores de
+  encabezado), más precio por litro, operador, folio y alertas.
+- Filtro **por camión**, renglón de **TOTAL** (distancia, millas, litros, rendimiento ponderado y costo) y tabla
+  **Por semana** (semana del año, como en la hoja).
+- Rendimiento en verde si llega al mínimo de ajustes, en rojo si no. Millas = km × 0.6214.
+- El Excel trae la hoja "Rellenos" con ese formato y colores, con totales, y la hoja "Por semana"; las demás hojas
+  siguen igual.
+- No incluye la columna Utilidad: necesita los ingresos de los viajes, que no están en el sistema.

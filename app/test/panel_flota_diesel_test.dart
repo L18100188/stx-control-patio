@@ -26,6 +26,25 @@ Widget _app(Widget hijo, {double ancho = 400}) => MaterialApp(
     );
 
 void main() {
+  test('Totales y semanas de los rellenos', () {
+    final fs = <Map<String, dynamic>>[
+      {'unidad': 'T-1', 'semana': 10, 'anio_semana': 2026, 'recorridos': 400, 'litros': 160.0, 'rendimiento': 2.5, 'costo': 4000},
+      {'unidad': 'T-1', 'semana': 10, 'anio_semana': 2026, 'recorridos': 300, 'litros': 120.0, 'rendimiento': 2.5, 'costo': 3000},
+      {'unidad': 'T-2', 'semana': 11, 'anio_semana': 2026, 'recorridos': null, 'litros': 300.0, 'rendimiento': null, 'costo': 7500},
+    ];
+    final t = totalesRellenos(fs.take(2).toList());
+    expect(t['recorridos'], 700);
+    expect(t['litros'], 280.0);
+    expect(t['rendimiento'], 2.5);
+    expect(t['millas'], 434.96);
+    expect(t['costo'], 7000);
+    final w = rellenosPorSemana(fs);
+    expect([for (final x in w) x['semana']], [11, 10]);
+    expect(w.last['camiones'], 1);
+    expect(w.first['rendimiento'], isNull);
+  });
+
+
   test('Periodos del costo por unidad', () {
     final hoy = DateTime(2026, 3, 15);
     expect(rangoPeriodo('mes', hoy), (DateTime(2026, 3, 1), DateTime(2026, 3, 15)));
@@ -132,6 +151,29 @@ void main() {
       final sinOp = d.where((u) => u['tipo'] == 'tractocamion' && u['operador'] == null).length;
       await t.tap(find.text('Tractos sin operador ($sinOp)'));
       await t.pump();
+      expect(t.takeException(), isNull);
+      await t.binding.setSurfaceSize(null);
+    });
+
+    testWidgets('Rellenos con el formato de la hoja, filtro por camión y por semana (ancho $ancho)', (t) async {
+      final d = _json('diesel');
+      final cargas = [for (final c in d['cargas'] as List) Map<String, dynamic>.from(c as Map)];
+      await t.binding.setSurfaceSize(Size(ancho, 900));
+      await t.pumpWidget(_app(Scaffold(body: RellenosHoja(cargas: cargas, minimo: 2.8)), ancho: ancho));
+      await t.pump();
+      expect(t.takeException(), isNull);
+      for (final c in ['Km inicial', 'Km final', 'Distancia', 'Litros', 'Rendimiento', 'Semana', 'Camión', 'Millas',
+          'Total del diésel', 'Fecha de relleno']) {
+        expect(find.text(c), findsWidgets, reason: c);
+      }
+      expect(find.text('TOTAL'), findsOneWidget);
+      final t702 = cargas.where((c) => c['unidad'] == '702').length;
+      await t.tap(find.text('Todos los camiones').first);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Camión 702').last);
+      await t.pumpAndSettle();
+      expect(find.textContaining('$t702 rellenos'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('Por semana'), 300, scrollable: find.byType(Scrollable).first);
       expect(t.takeException(), isNull);
       await t.binding.setSurfaceSize(null);
     });
