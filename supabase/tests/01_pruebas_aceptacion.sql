@@ -2725,6 +2725,37 @@ select pruebas.falla('select costo_por_unidad(current_date - 30, current_date)',
   'PAN-7 El despachador no ve costos');
 reset role;
 
+-- ---------------------------------------------------------------------
+-- Reportes de taller completos (2.20.0)
+-- ---------------------------------------------------------------------
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok((select jsonb_array_length(r) >= 1
+                          and bool_and(o ? 'fallas' and o ? 'mecanicos' and o ? 'refacciones' and o ? 'minutos' and o ? 'dias'
+                                       and (o ->> 'dias')::numeric >= 0)
+                     from (select reporte_taller_ordenes(current_date - 60, current_date) r) z,
+                          jsonb_array_elements(z.r) o group by z.r),
+  'RTC-1 Reporte por OT: fallas, mecánicos, refacciones, horas y días');
+select pruebas.ok((select count(*) = 0 from jsonb_array_elements(reporte_taller_ordenes(current_date - 60, current_date)) o
+                    where o ->> 'estado' in ('cancelada', 'rechazada')),
+  'RTC-2 Sin OT canceladas ni rechazadas');
+select pruebas.ok((select bool_and((u ->> 'correctivas')::int + (u ->> 'preventivas')::int = (u ->> 'ots')::int
+                                   and (u ->> 'dias_en_taller')::numeric >= 0
+                                   and abs((u ->> 'refacciones')::numeric + (u ->> 'externo_otros')::numeric - (u ->> 'gasto')::numeric) < 0.01
+                                       or (u ->> 'refacciones')::numeric > (u ->> 'gasto')::numeric)
+                     from jsonb_array_elements(reporte_taller_unidades(current_date - 60, current_date)) u),
+  'RTC-3 Por unidad: correctivas + preventivas = OT; refacciones + externo = gasto');
+select pruebas.ok((select (select count(*) from jsonb_array_elements(reporte_taller_ordenes(current_date - 60, current_date)))
+                        = (select sum((u ->> 'ots')::int) from jsonb_array_elements(reporte_taller_unidades(current_date - 60, current_date)) u)),
+  'RTC-4 Las OT del reporte por OT cuadran con las de por unidad');
+select pruebas.ok((select bool_and(m ? 'ots_atendidas' and m ? 'eficiencia' and m ? 'tareas_pendientes')
+                     from jsonb_array_elements(reporte_taller_mecanicos(current_date - 60, current_date)) m),
+  'RTC-5 Mecánicos: OT atendidas, eficiencia y tareas pendientes');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla('select reporte_taller_ordenes(current_date - 1, current_date)', 'permiso',
+  'RTC-6 El despachador no ve el reporte por OT');
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off

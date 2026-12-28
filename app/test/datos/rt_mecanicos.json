@@ -1,0 +1,41 @@
+
+[
+    {
+        "id": "5e46f86b-a182-4e51-9e86-a3ca31caefd7",
+        "activo": false,
+        "nombre": "Juan Mecánico",
+        "pausas": 1,
+        "unidades": "OT-T1",
+        "eficiencia": null,
+        "especialidad": "Mecánico",
+        "ots_atendidas": 1,
+        "pausa_frecuente": "Esperando refacción",
+        "veces_regresada": 0,
+        "minutos_estimados": 90,
+        "minutos_por_tarea": 0,
+        "tareas_pendientes": 0,
+        "tareas_terminadas": 1,
+        "minutos_trabajados": 0,
+        "minutos_tareas_terminadas": 0,
+        "minutos_reales_con_estimado": 0
+    },
+    {
+        "id": "19ece7e2-c0d0-41a9-9c3c-33b15c8dc9f6",
+        "activo": true,
+        "nombre": "Pedro Mecánico",
+        "pausas": 0,
+        "unidades": "OT-T1",
+        "eficiencia": null,
+        "especialidad": null,
+        "ots_atendidas": 2,
+        "pausa_frecuente": null,
+        "veces_regresada": 1,
+        "minutos_estimados": 0,
+        "minutos_por_tarea": 0,
+        "tareas_pendientes": 0,
+        "tareas_terminadas": 2,
+        "minutos_trabajados": 0,
+        "minutos_tareas_terminadas": 0,
+        "minutos_reales_con_estimado": 0
+    }
+]

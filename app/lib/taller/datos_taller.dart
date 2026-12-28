@@ -472,6 +472,8 @@ class DatosTaller {
   static Future<List<Fila>> _rpcLista(String fn, Map<String, dynamic> p) async =>
       [for (final m in (await _db.rpc(fn, params: p) as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
 
+  static Future<List<Fila>> reporteOrdenes(DateTime d, DateTime h) =>
+      _rpcLista('reporte_taller_ordenes', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});
   static Future<List<Fila>> reporteMecanicos(DateTime d, DateTime h) =>
       _rpcLista('reporte_taller_mecanicos', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});
   static Future<List<Fila>> reporteUnidades(DateTime d, DateTime h) =>

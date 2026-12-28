@@ -585,3 +585,23 @@ Migración `20270120000056_reporte_diesel_semana.sql`.
 - El Excel trae la hoja "Rellenos" con ese formato y colores, con totales, y la hoja "Por semana"; las demás hojas
   siguen igual.
 - No incluye la columna Utilidad: necesita los ingresos de los viajes, que no están en el sistema.
+
+### Versión 2.20.0: reportes de taller completos
+
+Migración `20270121000057_reporte_taller_completo.sql`.
+
+- **Por OT** (vista nueva, la primera): una fila por OT del periodo con folio, fecha, unidad, línea, tipo
+  (correctiva/preventiva), origen, prioridad, estado, fallas y sistemas, diagnóstico, trabajo realizado, mecánicos,
+  tareas hechas/total, horas de mecánico, km, taller externo, costo estimado, refacciones de almacén, externo y
+  otros, costo final, facturado, cobro, fechas de terminada y liberada, y días en taller. Al tocarla abre la OT.
+- **Unidades**: suma correctivas, preventivas, urgentes, fallas, sistema que más falla, refacciones, externo y otros,
+  costo promedio por OT, cobrado, horas de mecánico, km actual, línea y última OT. Los días en taller ahora cuentan
+  solo los del periodo.
+- **Mecánicos**: suma OT atendidas, unidades, tareas pendientes hoy, horas por tarea y eficiencia
+  (horas estimadas ÷ reales).
+- Periodos rápidos (este mes, mes pasado, 3 meses, este año), búsqueda, filtro tractos/cajas y abiertas/cerradas,
+  totales arriba y Excel con todas las columnas.
+- *Refacciones* = lo que salió del almacén a la OT; *Externo y otros* = el resto del costo final (facturas de taller
+  externo, servicios).
+- RPC nueva `reporte_taller_ordenes(desde, hasta)`; `reporte_taller_unidades` y `reporte_taller_mecanicos` con más
+  campos y horario de Matamoros.
