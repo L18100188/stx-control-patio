@@ -137,18 +137,39 @@ void main() {
       final d = _json('reporte_inventario');
       await _montar(t, ReporteInventarioScreen(cargar: (_, _) async => d), ancho);
       expect(find.text('Valor del almacén'), findsOneWidget);
-      await t.drag(find.text('Valor del almacén'), const Offset(0, -600));
-      await t.pump();
+      final resumen = find.byWidget(
+          t.widget(find.ancestor(of: find.text('Valor del almacén'), matching: find.byType(Scrollable)).first));
+      await t.scrollUntilVisible(find.text('Consumo por categoría'), 300, scrollable: resumen);
       expect(find.text('Consumo por categoría'), findsOneWidget);
+      expect(find.text('Valor del almacén por categoría'), findsOneWidget);
       final pestanas = DefaultTabController.of(t.element(find.byType(TabBar)));
-      for (var p = 1; p < 6; p++) {
+      for (var p = 1; p < 8; p++) {
         pestanas.animateTo(p);
         for (var i = 0; i < 10; i++) {
           await t.pump(const Duration(milliseconds: 60));
         }
         expect(t.takeException(), isNull);
+        if (p == 1) {
+          // Existencias: todas, con búsqueda y filtro por estado
+          final n = (d['existencias'] as List).length;
+          expect(find.textContaining('$n de $n'), findsOneWidget);
+          await t.enterText(find.byType(TextField), 'ACE-01');
+          await t.pump();
+          expect(find.textContaining('1 de $n'), findsOneWidget);
+          await t.enterText(find.byType(TextField), '');
+          await t.pump();
+          await t.tap(find.widgetWithText(FilterChip, 'Agotada'));
+          await t.pump();
+          final agotadas = (d['existencias'] as List).where((e) => (e as Map)['estado'] == 'agotada').length;
+          expect(find.textContaining('$agotadas de $n'), findsOneWidget);
+        }
+        if (p == 2) {
+          final n = (d['movimientos'] as List).length;
+          expect(find.textContaining('$n de $n'), findsOneWidget);
+          expect(find.text('Quedó'), findsOneWidget);
+        }
       }
-      expect(find.text('BRK-4515'), findsWidgets);
+      expect(find.text('Nada por comprar'), findsOneWidget);
     });
   }
 

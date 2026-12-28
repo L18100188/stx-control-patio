@@ -605,3 +605,20 @@ Migración `20270121000057_reporte_taller_completo.sql`.
   externo, servicios).
 - RPC nueva `reporte_taller_ordenes(desde, hasta)`; `reporte_taller_unidades` y `reporte_taller_mecanicos` con más
   campos y horario de Matamoros.
+
+### Versión 2.21.0: reporte de inventario completo
+
+Migración `20270122000058_reporte_inventario_completo.sql` (reescribe `reporte_inventario` completa; se puede correr
+más de una vez).
+
+- **Existencias** (pestaña nueva): todas las refacciones con clave, descripción, categoría, marca, ubicación, hay,
+  mínimo, máximo, estado (agotada, en mínimo, sobre el máximo, bien), costo promedio, último costo, valor, lo que
+  salió y entró en el periodo, **días que alcanza** con el consumo del periodo, última salida, último conteo y
+  proveedor. Búsqueda y filtro por estado.
+- **Movimientos** (pestaña nueva, kardex): cada entrada, salida, devolución y ajuste del periodo con folio,
+  cantidad, costo, importe, cuánto quedó, OT, unidad, proveedor, factura, quién recibió, motivo y quién registró.
+  Búsqueda y filtro por tipo.
+- **Por unidad**: renglones, refacciones distintas, las 3 principales y última salida; debajo, consumo **por OT**.
+- **Compras**: además de por proveedor, cada compra por folio con factura, renglones e importe.
+- **Resumen**: refacciones sobre el máximo, dinero parado (90 días sin salida) y valor del almacén por categoría.
+- Periodos rápidos: mes pasado y este año. El Excel trae todas las hojas nuevas con encabezados.

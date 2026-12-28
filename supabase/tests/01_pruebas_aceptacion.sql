@@ -2756,6 +2756,31 @@ select pruebas.falla('select reporte_taller_ordenes(current_date - 1, current_da
   'RTC-6 El despachador no ve el reporte por OT');
 reset role;
 
+-- ---------------------------------------------------------------------
+-- Reporte de inventario completo (2.21.0)
+-- ---------------------------------------------------------------------
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+create temp table _ri as select reporte_inventario(current_date - 60, current_date) r;
+select pruebas.ok((select jsonb_array_length(r -> 'existencias') = (select count(*) from refacciones where activo) from _ri),
+  'RIC-1 Existencias: todas las refacciones activas');
+select pruebas.ok((select abs(sum((e ->> 'valor')::numeric) - (r ->> 'valor_almacen')::numeric) < 0.05
+                     from _ri, jsonb_array_elements(r -> 'existencias') e group by r),
+  'RIC-2 La suma del valor de existencias cuadra con el valor del almacén');
+select pruebas.ok((select jsonb_array_length(r -> 'movimientos') = (select count(*) from inventario_movimientos
+                     where creado_en >= (current_date - 60)::timestamp at time zone 'America/Matamoros') from _ri),
+  'RIC-3 Movimientos: todos los del periodo');
+select pruebas.ok((select abs(coalesce(sum((c ->> 'importe')::numeric), 0) - (r ->> 'entradas')::numeric) < 0.05
+                     from _ri, jsonb_array_elements(r -> 'compras_lista') c group by r),
+  'RIC-4 Compras por folio cuadran con el total de compras');
+select pruebas.ok((select abs(coalesce(sum((o ->> 'importe')::numeric), 0) - (r ->> 'salidas_ot')::numeric) < 0.05
+                     from _ri, jsonb_array_elements(r -> 'por_ot') o group by r),
+  'RIC-5 Consumo por OT cuadra con el consumo cargado a OT');
+select pruebas.ok((select bool_and(u ? 'principales' and u ? 'renglones') from _ri, jsonb_array_elements(r -> 'por_unidad') u),
+  'RIC-6 Por unidad trae renglones y refacciones principales');
+drop table _ri;
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off
