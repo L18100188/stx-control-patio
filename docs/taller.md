@@ -537,3 +537,14 @@ Migración `20270117000053_varias_fallas.sql`.
   reportes siguen funcionando. Las OT anteriores tienen su falla como la primera de la lista.
 - Tabla `ot_fallas`. Las funciones `solicitar_ot`, `crear_ot`, `entrada_taller` y `reportar_falla` aceptan
   `fallas: [{sistema, falla}]` (siguen aceptando `falla` y `sistema`). RPC nueva `fallas_a_tareas`.
+
+### Versión 2.18.1: gráficas por falla
+
+Migración `20270118000054_graficas_por_falla.sql`.
+
+- *Análisis y gráficas › Fallas por sistema* (y la hoja "Sistemas" del Excel) cuenta **cada falla** de la OT en su
+  sistema, no solo la primera. Las fallas sin sistema salen en "Sin clasificar".
+- El costo de una OT terminada se reparte en partes iguales entre sus fallas, así la suma por sistema sigue dando
+  el costo total de las correctivas.
+- "Última" falla de cada unidad toma el sistema de la falla más reciente reportada.
+- Los conteos de OT, fallas por unidad y días entre fallas siguen contando visitas a taller (una por OT).

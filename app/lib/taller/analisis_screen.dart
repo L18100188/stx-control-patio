@@ -463,7 +463,8 @@ class _AnalisisTallerScreenState extends State<AnalisisTallerScreen> {
       if (sistemas.isNotEmpty)
         _Seccion(
           titulo: 'Fallas por sistema',
-          subtitulo: 'Dónde se concentran las fallas: ahí conviene reforzar el preventivo.',
+          subtitulo: 'Cada falla reportada cuenta en su sistema (una OT puede tener varias). '
+              'El costo de la OT se reparte entre sus fallas. Ahí conviene reforzar el preventivo.',
           icono: Icons.category_outlined,
           child: _BarrasH(
             filas: [

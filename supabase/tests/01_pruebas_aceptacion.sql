@@ -2670,6 +2670,20 @@ select pruebas.ok((select count(*) = 1 and min(f.falla) = 'Corregida por taller'
               and not exists (select 1 from ordenes_trabajo o where o.falla is not null and not exists (select 1 from ot_fallas f where f.ot_id = o.id)),
   'FAL-10 Las OT de siempre tienen su falla en la lista y se corrige con la OT');
 
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select set_config('pruebas.rep2', reporte_taller_avanzado(current_date - 30, current_date)::text, false);
+select pruebas.ok(
+  (select sum((s ->> 'fallas')::int) from jsonb_array_elements(current_setting('pruebas.rep2')::jsonb -> 'sistemas') s)
+    = (current_setting('pruebas.rep2')::jsonb -> 'kpis' ->> 'fallas')::int + 2
+  and current_setting('pruebas.rep2')::jsonb -> 'sistemas' @> '[{"sistema":"Motor"},{"sistema":"Frenos y aire"},{"sistema":"Sin clasificar"}]',
+  'FAL-11 Fallas por sistema cuenta cada falla (la OT de LIN-5 con 3 fallas suma en 3 sistemas)');
+select pruebas.ok(
+  (select sum((s ->> 'costo')::numeric) from jsonb_array_elements(current_setting('pruebas.rep2')::jsonb -> 'sistemas') s)
+    between 0.01 and (current_setting('pruebas.rep2')::jsonb -> 'kpis' ->> 'costo_mant')::numeric,
+  'FAL-12 El costo de la OT se reparte entre sus fallas sin pasar el total');
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off
