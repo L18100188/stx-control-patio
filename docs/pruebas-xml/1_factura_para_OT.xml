@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Serie="PRUEBA" Folio="1" Fecha="2026-12-28T10:00:00" SubTotal="1550.00" Total="1798.00" Moneda="MXN" TipoDeComprobante="I" Exportacion="01" LugarExpedicion="88000">
+<cfdi:Emisor Rfc="PRU010101AA1" Nombre="REFACCIONARIA PRUEBA" RegimenFiscal="601"/>
+<cfdi:Receptor Rfc="XAXX010101000" Nombre="PRUEBA STX" UsoCFDI="G03" DomicilioFiscalReceptor="88000" RegimenFiscalReceptor="616"/>
+<cfdi:Conceptos><cfdi:Concepto ClaveProdServ="25174800" NoIdentificacion="FIL-PRUEBA-01" Cantidad="3" ClaveUnidad="H87" Unidad="PZA" Descripcion="Filtro de aceite PRUEBA" ValorUnitario="350.00" Importe="1050.00" ObjetoImp="02"/><cfdi:Concepto ClaveProdServ="25174800" Cantidad="1" ClaveUnidad="H87" Unidad="SERVICIO" Descripcion="Mano de obra PRUEBA" ValorUnitario="500.00" Importe="500.00" ObjetoImp="02"/></cfdi:Conceptos>
+<cfdi:Impuestos TotalImpuestosTrasladados="248.00"/>
+<cfdi:Complemento><tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1" UUID="0000b0e5-0000-4000-8000-000000000001" FechaTimbrado="2026-12-28T10:01:00"/></cfdi:Complemento>
+</cfdi:Comprobante>
