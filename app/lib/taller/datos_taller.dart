@@ -175,8 +175,17 @@ class DatosTaller {
     return _lista(await f.order('folio', ascending: false).limit(abiertas ? 500 : 200));
   }
 
-  static Future<Fila> orden(String id) async =>
-      Map<String, dynamic>.from(await _db.from('v_ordenes_trabajo').select().eq('id', id).single());
+  /// La OT con su lista de fallas (`fallas`).
+  static Future<Fila> orden(String id) async {
+    final r = await Future.wait([
+      _db.from('v_ordenes_trabajo').select().eq('id', id).single(),
+      _db.from('ot_fallas').select().eq('ot_id', id).order('orden').then<Object>((v) => v).catchError((_) => <Object>[]),
+    ]);
+    return {...Map<String, dynamic>.from(r[0] as Map), 'fallas': _lista(r[1])};
+  }
+
+  static Future<int> fallasATareas(String ot, [String? falla]) async =>
+      (await _db.rpc('fallas_a_tareas', params: {'p_ot': ot, 'p_falla': falla}) as num).toInt();
 
   static Future<List<Fila>> historialOt(String otId) async =>
       _lista(await _db.from('v_ot_historial').select().eq('ot_id', otId).order('en', ascending: false));

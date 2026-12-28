@@ -101,7 +101,7 @@ class _FormularioIncidenciaState extends State<_FormularioIncidencia> {
         if (u == null || !mounted) return;
         final datos = await showDialog<Map<String, dynamic>>(
           context: context,
-          builder: (_) => DialogoSolicitudOt(numero: u.numero, falla: _descripcion.text.trim()),
+          builder: (_) => DialogoSolicitudOt(numero: u.numero, falla: _descripcion.text.trim(), tipo: u.tipo),
         );
         if (datos == null || !mounted) return;
         solicitud = {'unidad_id': u.id, ...datos};

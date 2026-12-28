@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import 'comun.dart';
 import 'datos_taller.dart';
 import 'ot_comun.dart';
+import '../widgets/lista_fallas.dart';
 
 /// Después de dar de alta una unidad: ¿ya está en el patio?
 /// Sí → pantalla de entrada (queda en el inventario en vivo).
@@ -42,7 +43,7 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
   final _km = TextEditingController();
   final _posicion = TextEditingController();
   final _obs = TextEditingController();
-  final _falla = TextEditingController();
+  final _fallas = ListaFallasController();
   Fila? _unidad;
   String? _operador;
   String? _condicion;
@@ -51,7 +52,6 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
   DateTime? _fecha; // null = ahora
   String _prioridad = 'normal';
   bool? _puedeRodar;
-  String? _sistema;
   bool _enviando = false;
 
   Future<(List<Fila>, List<Fila>, List<Fila>)> _cargar() async {
@@ -73,12 +73,12 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
     _km.text = u['km_actual'] == null ? '' : '${(u['km_actual'] as num).round()}';
     _condicion = null;
     _cliente = null;
-    if (_sistema != null && u['tipo'] == 'caja' && !sistemasCaja.contains(_sistema)) _sistema = null;
   }
 
   @override
   void dispose() {
-    for (final c in [_km, _posicion, _obs, _falla]) {
+    _fallas.dispose();
+    for (final c in [_km, _posicion, _obs]) {
       c.dispose();
     }
     super.dispose();
@@ -90,7 +90,7 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
     final caja = u['tipo'] == 'caja';
     if (caja && _condicion == null) return avisar(context, 'Indica si la caja viene vacía o cargada');
     if (caja && _condicion == 'cargada' && _cliente == null) return avisar(context, 'Elige el cliente de la carga');
-    if (_enTaller && _falla.text.trim().isEmpty) return avisar(context, 'Describe las fallas con las que entró');
+    if (_enTaller && _fallas.vacia) return avisar(context, 'Describe las fallas con las que entró');
     setState(() => _enviando = true);
     try {
       final r = await DatosTaller.entradaTaller({
@@ -105,10 +105,9 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
         'en_taller': _enTaller,
         if (_fecha != null) 'fecha': _fecha!.toUtc().toIso8601String(),
         if (_enTaller) ...{
-          'falla': _falla.text.trim(),
+          'fallas': _fallas.valor,
           'prioridad': _prioridad,
           'puede_rodar': _puedeRodar,
-          'sistema': _sistema,
         },
       });
       if (!mounted) return;
@@ -286,22 +285,7 @@ class _EntradaTallerScreenState extends State<EntradaTallerScreen> {
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                            TextField(
-                              controller: _falla,
-                              minLines: 2,
-                              maxLines: 4,
-                              textCapitalization: TextCapitalization.sentences,
-                              decoration: const InputDecoration(labelText: '¿Con qué fallas entró? *'),
-                            ),
-                            const SizedBox(height: 12),
-                            DropdownButtonFormField<String>(
-                              initialValue: _sistema,
-                              decoration: const InputDecoration(labelText: 'Sistema'),
-                              items: [
-                                for (final s in caja ? sistemasCaja : sistemas) DropdownMenuItem(value: s, child: Text(s)),
-                              ],
-                              onChanged: (v) => setState(() => _sistema = v),
-                            ),
+                            ListaFallas(controller: _fallas, tipoUnidad: caja ? 'caja' : 'tractocamion'),
                             const SizedBox(height: 12),
                             SegmentedButton<String>(
                               segments: [for (final e in prioridades.entries) ButtonSegment(value: e.key, label: Text(e.value))],

@@ -519,3 +519,21 @@ Migración `20270116000052_reporte_operador_llantas.sql`.
 - La revisión reinicia el contador del servicio y queda en "Revisiones de llantas" de la unidad.
 - RPCs: `registrar_revision_llantas`, `revisiones_llantas_de`; `preventivo_de_unidad` regresa
   `llantas_servicio_id` y `revisiones_llantas`. Tabla `revisiones_llantas`; `servicios_preventivos.clave`.
+
+### Versión 2.18.0: varias fallas en un mismo reporte
+
+Migración `20270117000053_varias_fallas.sql`.
+
+- Al reportar a taller se pueden poner **varias fallas** (hasta 10), cada una con su sistema (opcional) y su
+  descripción, con el botón "Agregar otra falla". Aplica en:
+  - el link del operador;
+  - *Solicitar OT a taller* / *Reportar otra falla a taller* desde el patio (despacho);
+  - la incidencia de falla mecánica que se manda a taller (guardia);
+  - *Nueva orden de trabajo* y *Entrada de taller* (taller).
+- La OT guarda cada falla en la lista **Fallas reportadas**, con quién la reportó y cuándo. Lo que se reporta
+  después (otro guardia, el operador, despacho) se agrega a la misma lista como falla 2, 3…
+- En el detalle de la OT, taller pasa cada falla a tarea (o "Todas a tareas"); la falla queda marcada como tarea.
+- La OT sigue teniendo su texto de falla (todas numeradas) y el sistema de la primera, así que listas, PDF y
+  reportes siguen funcionando. Las OT anteriores tienen su falla como la primera de la lista.
+- Tabla `ot_fallas`. Las funciones `solicitar_ot`, `crear_ot`, `entrada_taller` y `reportar_falla` aceptan
+  `fallas: [{sistema, falla}]` (siguen aceptando `falla` y `sistema`). RPC nueva `fallas_a_tareas`.

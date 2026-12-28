@@ -5,6 +5,7 @@ import 'datos_taller.dart';
 import 'inventario_screen.dart';
 import 'documentos_ot.dart';
 import 'ot_comun.dart';
+import '../widgets/lista_fallas.dart';
 
 /// Permisos de la pantalla de OT (se pasan desde el menú).
 class PermisosOt {
@@ -205,20 +206,19 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
   bool _externa = false; // unidad de otra línea
   String? _linea;
   String _tipoUnidad = 'tractocamion';
-  final _falla = TextEditingController();
+  final _fallas = ListaFallasController();
   final _buscar = TextEditingController();
   String _tipoStx = 'tractocamion';
   Fila? _unidad;
   String _prioridad = 'normal';
   String _tipo = 'correctiva';
-  String? _sistema;
   bool? _puedeRodar;
   bool _guardando = false;
 
   @override
   void dispose() {
     _km.dispose();
-    _falla.dispose();
+    _fallas.dispose();
     _numero.dispose();
     _buscar.dispose();
     super.dispose();
@@ -235,7 +235,6 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
           _buscar.clear();
           _km.clear();
         }
-        if (t == 'caja' && _sistema != null && !sistemasCaja.contains(_sistema)) _sistema = null;
       });
 
   Future<void> _guardar() async {
@@ -245,7 +244,7 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
     } else if (_unidad == null) {
       return avisar(context, 'Elige la unidad');
     }
-    if (_falla.text.trim().isEmpty) return avisar(context, 'Describe la falla o el trabajo');
+    if (_fallas.vacia) return avisar(context, 'Describe la falla o el trabajo');
     setState(() => _guardando = true);
     try {
       final id = await DatosTaller.crearOt({
@@ -258,8 +257,7 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
         if (_tipoActual == 'tractocamion') 'km': num.tryParse(_km.text.replaceAll(',', '').trim()),
         'prioridad': _prioridad,
         'tipo': _tipo,
-        'sistema': _sistema,
-        'falla': _falla.text.trim(),
+        'fallas': _fallas.valor,
         'puede_rodar': _puedeRodar,
       });
       if (mounted) Navigator.pop(context, id);
@@ -426,23 +424,9 @@ class _NuevaOtScreenState extends State<NuevaOtScreen> {
                   onSelectionChanged: (s) => setState(() => _tipo = s.first),
                 ),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: _sistema,
-                  decoration: const InputDecoration(labelText: 'Sistema'),
-                  items: [for (final s in caja ? sistemasCaja : sistemas) DropdownMenuItem(value: s, child: Text(s))],
-                  onChanged: (v) => setState(() => _sistema = v),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _falla,
-                  minLines: 2,
-                  maxLines: 5,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    labelText: 'Falla o trabajo a realizar *',
-                    hintText: caja ? 'Ej. piso roto, luces, puertas, frenos' : 'Ej. ruido en motor, fuga de aire',
-                  ),
-                ),
+                Text('Fallas o trabajos a realizar *', style: tema.textTheme.titleSmall),
+                const SizedBox(height: 8),
+                ListaFallas(controller: _fallas, tipoUnidad: _tipoActual),
                 const SizedBox(height: 16),
                 Text(caja ? '¿La caja puede rodar?' : '¿La unidad puede rodar?'),
                 const SizedBox(height: 6),
@@ -805,6 +789,7 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
     ];
 
     String? dinero(String k) => o[k] == null ? null : '\$${miles(o[k] as num?)}';
+    final fallas = [for (final f in o['fallas'] as List? ?? const []) Map<String, dynamic>.from(f as Map)];
 
     return Angosto(
       ancho: 860,
@@ -829,8 +814,17 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                   if (o['sistema'] != null) '${o['sistema']}',
                 ].join(' · ')),
                 const Divider(height: 20),
-                Text('Falla', style: tema.textTheme.labelLarge),
-                Text('${o['falla']}'),
+                if (fallas.length > 1 || (fallas.length == 1 && widget.permisos.administra))
+                  FallasOt(
+                    fallas: fallas,
+                    puedePasar: widget.permisos.administra && otAbierta(o['estado'] as String?) && o['estado'] != 'terminada',
+                    alPasar: (f) => _hacer(() => DatosTaller.fallasATareas(widget.id, f),
+                        f == null ? 'Fallas pasadas a tareas' : 'Falla pasada a tarea'),
+                  )
+                else ...[
+                  Text('Falla', style: tema.textTheme.labelLarge),
+                  Text('${o['falla']}'),
+                ],
                 if (o['cliente'] != null) ...[
                   const SizedBox(height: 6),
                   Etiqueta('Servicio a ${o['cliente']} (se cobra)', const Color(0xFF6A1B9A), icono: Icons.handshake_outlined),
@@ -1522,5 +1516,74 @@ class _DialogoCobroState extends State<_DialogoCobro> {
         ),
       ],
     );
+  }
+}
+
+/// Fallas reportadas de la OT: sistema, quién la reportó y si ya es tarea.
+class FallasOt extends StatelessWidget {
+  final List<Fila> fallas;
+  final bool puedePasar;
+  final void Function(String? falla) alPasar;
+  const FallasOt({super.key, required this.fallas, required this.puedePasar, required this.alPasar});
+
+  static const _origenes = {'operador': 'operador', 'caseta': 'caseta', 'despacho': 'despacho', 'taller': 'taller'};
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final sinTarea = fallas.where((f) => f['tarea_id'] == null).length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: Text(fallas.length == 1 ? 'Falla' : 'Fallas reportadas (${fallas.length})', style: tema.textTheme.labelLarge),
+        ),
+        if (puedePasar && sinTarea > 1)
+          TextButton.icon(
+            onPressed: () => alPasar(null),
+            icon: const Icon(Icons.playlist_add, size: 18),
+            label: Text('Todas a tareas ($sinTarea)'),
+          ),
+      ]),
+      for (final (i, f) in fallas.indexed)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CircleAvatar(
+              radius: 11,
+              backgroundColor: tema.colorScheme.secondaryContainer,
+              child: Text('${i + 1}', style: tema.textTheme.labelSmall),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text.rich(TextSpan(children: [
+                  if (f['sistema'] != null)
+                    TextSpan(text: '${f['sistema']}: ', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  TextSpan(text: '${f['falla']}'),
+                ])),
+                Text(
+                  [
+                    if (f['reporto'] != null) 'Reportó ${f['reporto']}' else 'Reportó ${_origenes[f['origen']] ?? f['origen']}',
+                    fechaHora(f['creado_en'] as String?),
+                  ].join(' · '),
+                  style: tema.textTheme.bodySmall,
+                ),
+              ]),
+            ),
+            if (f['tarea_id'] != null)
+              const Padding(
+                padding: EdgeInsets.only(left: 4),
+                child: Tooltip(message: 'Ya es tarea', child: Icon(Icons.task_alt, size: 20, color: Color(0xFF2E7D32))),
+              )
+            else if (puedePasar)
+              IconButton(
+                tooltip: 'Pasar a tarea',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.playlist_add),
+                onPressed: () => alPasar(f['id'] as String),
+              ),
+          ]),
+        ),
+    ]);
   }
 }

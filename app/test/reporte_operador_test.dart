@@ -12,6 +12,16 @@ Future<void> _montar(WidgetTester t, Widget w, double ancho, {Brightness brillo 
   expect(t.takeException(), isNull);
 }
 
+/// Lleva a la vista un elemento de la lista (que se arma conforme se recorre).
+Future<void> _ver(WidgetTester t, Finder f) async {
+  final lista = find.byType(Scrollable).first;
+  if (f.evaluate().isEmpty) {
+    await t.scrollUntilVisible(f, 300, scrollable: lista);
+  }
+  await t.ensureVisible(f);
+  await t.pump();
+}
+
 void main() {
   for (final ancho in [340.0, 1100.0]) {
     testWidgets('Operador reporta una falla sin cuenta (ancho $ancho)', (t) async {
@@ -25,42 +35,56 @@ void main() {
           ancho,
           brillo: Brightness.dark);
       // Sin llenar: no se envía
-      await t.ensureVisible(find.text('Enviar reporte'));
+      await _ver(t, find.text('Enviar reporte'));
       await t.tap(find.text('Enviar reporte'));
       await t.pump();
       expect(enviado, isNull);
       expect(find.text('Escribe el número'), findsOneWidget);
-      await t.ensureVisible(find.text('Caja'));
+      await _ver(t, find.text('Caja'));
       await t.tap(find.text('Caja'));
       await t.pump();
       await t.tap(find.text('Caja'));
       await t.enterText(find.widgetWithText(TextFormField, 'Número de caja'), 'c-100');
       await t.enterText(find.widgetWithText(TextFormField, 'Tu nombre'), 'Juan Pérez');
       await t.enterText(find.widgetWithText(TextFormField, 'Tu teléfono (10 dígitos)'), '867 111 2233');
-      await t.ensureVisible(find.text('Eléctrico y luces'));
+      await _ver(t, find.text('Eléctrico y luces'));
       await t.tap(find.text('Eléctrico y luces'));
-      await t.enterText(find.widgetWithText(TextFormField, 'Describe la falla'), 'Luces traseras fundidas');
+      // Caja: no salen motor ni cabina
+      expect(find.text('Motor'), findsNothing);
+      await t.enterText(find.widgetWithText(TextField, '¿Qué tiene?').first, 'Luces traseras fundidas');
+      await _ver(t, find.text('Agregar otra falla'));
+      await t.tap(find.text('Agregar otra falla'));
       await t.pump();
-      await t.ensureVisible(find.text('Enviar reporte'));
+      expect(find.text('Falla 2'), findsOneWidget);
+      await t.enterText(find.widgetWithText(TextField, '¿Qué tiene?').at(1), 'Lona rota');
+      // Una tercera vacía no se manda
+      await _ver(t, find.text('Agregar otra falla'));
+      await t.tap(find.text('Agregar otra falla'));
+      await t.pump();
+      await _ver(t, find.text('Enviar reporte'));
       await t.tap(find.text('Enviar reporte'));
       await t.pump();
       expect(find.text('Dinos si la unidad puede rodar'), findsOneWidget);
-      await t.ensureVisible(find.text('Sí puede'));
+      await _ver(t, find.text('Sí puede'));
       await t.tap(find.text('Sí puede'));
       await t.pump();
-      await t.ensureVisible(find.text('Enviar reporte'));
+      await _ver(t, find.text('Enviar reporte'));
       await t.tap(find.text('Enviar reporte'));
       await t.pumpAndSettle();
       expect(enviado, isNotNull);
       expect(enviado!['tipo'], 'caja');
       expect(enviado!['numero'], 'c-100');
-      expect(enviado!['sistema'], 'Eléctrico y luces');
+      expect(enviado!['fallas'], [
+        {'sistema': 'Eléctrico y luces', 'falla': 'Luces traseras fundidas'},
+        {'sistema': null, 'falla': 'Lona rota'},
+      ]);
       expect(enviado!['puede_rodar'], true);
       expect(find.text('¡Reporte enviado!'), findsOneWidget);
       expect(find.textContaining('OT-000123'), findsOneWidget);
       await t.tap(find.text('Reportar otra falla'));
       await t.pump();
       expect(find.text('Enviar reporte'), findsOneWidget);
+      expect(find.text('Falla 2'), findsNothing);
       // nombre y teléfono se quedan para el siguiente reporte
       expect(find.text('Juan Pérez'), findsOneWidget);
       expect(t.takeException(), isNull);

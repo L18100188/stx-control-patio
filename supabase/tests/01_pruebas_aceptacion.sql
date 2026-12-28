@@ -2605,6 +2605,71 @@ select pruebas.falla(format($q$ select registrar_revision_llantas('{"unidad_id":
     (select id from unidades where numero = 'CJ-77' and propia)), 'permiso', 'LLA-7 El despachador no registra revisiones');
 reset role;
 
+-- =====================================================================
+-- Varias fallas en un reporte (2.18.0)
+-- =====================================================================
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.ok((select (r ->> 'nueva')::boolean and (r ->> 'fallas')::int = 2
+                     from solicitar_ot(jsonb_build_object('unidad_id', (select id from unidades where numero = 'C-200'),
+                       'fallas', '[{"sistema":"Eléctrico y luces","falla":"Luces traseras fundidas"},{"falla":"Puerta no cierra"},{"falla":"  "}]'::jsonb)) r),
+  'FAL-1 El despachador manda 2 fallas en una solicitud (las vacías no cuentan)');
+reset role;
+select pruebas.ok((select o.sistema = 'Eléctrico y luces'
+                          and o.falla = E'1. [Eléctrico y luces] Luces traseras fundidas\n2. Puerta no cierra'
+                     from ordenes_trabajo o join unidades u on u.id = o.unidad_id where u.numero = 'C-200' and _ot_abierta(o.estado))
+              and (select count(*) = 2 and bool_and(f.origen = 'despacho' and f.reporto is not null and not f.automatica)
+                     from ot_fallas f join ordenes_trabajo o on o.id = f.ot_id join unidades u on u.id = o.unidad_id
+                    where u.numero = 'C-200' and _ot_abierta(o.estado)),
+  'FAL-2 La OT trae las fallas numeradas y cada una en la lista con quién la reportó');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select solicitar_ot(jsonb_build_object('unidad_id', (select id from unidades where numero = 'C-200'),
+  'fallas', '[{"sistema":"Llantas","falla":"Llanta ponchada eje 2"}]'::jsonb));
+reset role;
+select pruebas.ok((select count(*) = 3 and max(f.orden) = 3
+                          and bool_or(f.orden = 3 and f.origen = 'caseta' and f.sistema = 'Llantas')
+                     from ot_fallas f join ordenes_trabajo o on o.id = f.ot_id join unidades u on u.id = o.unidad_id
+                    where u.numero = 'C-200' and _ot_abierta(o.estado)),
+  'FAL-3 Lo que reporta el guardia después se agrega como falla 3 de la misma OT');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select crear_ot(jsonb_build_object('unidad_id', (select id from unidades where numero = 'LIN-5' and propia),
+  'fallas', '[{"sistema":"Motor","falla":"Tira aceite"},{"sistema":"Frenos y aire","falla":"Fuga de aire"},{"falla":"Espejo roto"}]'::jsonb));
+select pruebas.ok((select count(*) = 3 and bool_and(f.origen = 'taller')
+                     from ot_fallas f join ordenes_trabajo o on o.id = f.ot_id join unidades u on u.id = o.unidad_id
+                    where u.numero = 'LIN-5' and _ot_abierta(o.estado)),
+  'FAL-4 Taller crea una OT con 3 fallas');
+select pruebas.ok((select fallas_a_tareas(o.id) = 3 from ordenes_trabajo o join unidades u on u.id = o.unidad_id
+                    where u.numero = 'LIN-5' and _ot_abierta(o.estado)), 'FAL-5 Las 3 fallas pasan a tareas');
+select pruebas.ok((select t.tareas_total = 3 from v_ordenes_trabajo t where t.unidad_numero = 'LIN-5' and _ot_abierta(t.estado))
+              and (select fallas_a_tareas(o.id) = 0 from ordenes_trabajo o join unidades u on u.id = o.unidad_id
+                    where u.numero = 'LIN-5' and _ot_abierta(o.estado))
+              and (select bool_and(f.tarea_id is not null) from ot_fallas f join ordenes_trabajo o on o.id = f.ot_id
+                     join unidades u on u.id = o.unidad_id where u.numero = 'LIN-5' and _ot_abierta(o.estado)),
+  'FAL-6 Cada falla queda ligada a su tarea y no se duplica');
+select pruebas.falla(format($q$ select crear_ot('{"unidad_id":"%s","fallas":[%s]}') $q$,
+    (select id from unidades where numero = 'ENT-1' and propia),
+    (select string_agg('{"falla":"f' || i || '"}', ',') from generate_series(1, 11) i)),
+  'Máximo 10', 'FAL-7 Máximo 10 fallas por reporte');
+set role anon;
+select set_config('request.jwt.claim.sub', '', false);
+select pruebas.ok((select r ? 'folio_texto' and not r ? 'ot_id'
+                     from reportar_falla('{"tipo":"caja","numero":"C-100","nombre":"Pedro Gómez","telefono":"8679990000",
+                       "fallas":[{"sistema":"Eléctrico y luces","falla":"Sin luces de freno"},{"sistema":"Carrocería y caja","falla":"Lona rota"}],
+                       "puede_rodar":true}') r),
+  'FAL-8 El operador reporta 2 fallas desde el link');
+reset role;
+select pruebas.ok((select count(*) = 2 and bool_and(f.origen = 'operador' and f.reporto = 'Pedro Gómez (tel. 8679990000)')
+                     from ot_fallas f join ordenes_trabajo o on o.id = f.ot_id join unidades u on u.id = o.unidad_id
+                    where u.numero = 'C-100' and _ot_abierta(o.estado)),
+  'FAL-9 Las fallas del operador quedan con su nombre y teléfono');
+create temp table una_falla as select ot_id from ot_fallas group by ot_id having count(*) = 1 limit 1;
+update ordenes_trabajo set falla = 'Corregida por taller' where id = (select ot_id from una_falla);
+select pruebas.ok((select count(*) = 1 and min(f.falla) = 'Corregida por taller' from ot_fallas f where f.ot_id = (select ot_id from una_falla))
+              and not exists (select 1 from ordenes_trabajo o where o.falla is not null and not exists (select 1 from ot_fallas f where f.ot_id = o.id)),
+  'FAL-10 Las OT de siempre tienen su falla en la lista y se corrige con la OT');
+
 -- Resumen final del patio
 \o
 \pset tuples_only off

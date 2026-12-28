@@ -7,18 +7,8 @@ import 'package:uuid/uuid.dart';
 
 import '../data/imagenes.dart';
 import '../data/repositorio.dart' show mensajeDeError;
+import '../widgets/lista_fallas.dart';
 import '../widgets/visual.dart';
-
-/// Sistemas para el operador (los mismos nombres que usa taller).
-const sistemasOperador = [
-  ('Motor', Icons.settings),
-  ('Frenos y aire', Icons.do_not_step),
-  ('Llantas', Icons.tire_repair),
-  ('Eléctrico y luces', Icons.lightbulb_outline),
-  ('Dirección y suspensión', Icons.swap_vert),
-  ('Carrocería y caja', Icons.rv_hookup),
-  ('Otro', Icons.more_horiz),
-];
 
 /// El operador reporta una falla sin cuenta. Se abre con el link (?reportar)
 /// o desde el botón del inicio de sesión.
@@ -36,20 +26,21 @@ class _ReporteFallaScreenState extends State<ReporteFallaScreen> {
   final _numero = TextEditingController();
   final _nombre = TextEditingController();
   final _telefono = TextEditingController();
-  final _falla = TextEditingController();
+  final _fallas = ListaFallasController();
   String _tipo = 'tractocamion';
-  String? _sistema;
   bool? _puedeRodar;
   final List<Uint8List> _fotos = [];
   bool _enviando = false;
+  bool _intento = false;
   String? _error;
   Map<String, dynamic>? _hecho;
 
   @override
   void dispose() {
-    for (final c in [_numero, _nombre, _telefono, _falla]) {
+    for (final c in [_numero, _nombre, _telefono]) {
       c.dispose();
     }
+    _fallas.dispose();
     super.dispose();
   }
 
@@ -79,10 +70,13 @@ class _ReporteFallaScreenState extends State<ReporteFallaScreen> {
   }
 
   Future<void> _enviar() async {
-    setState(() => _error = null);
-    if (!_form.currentState!.validate()) return;
-    if (_sistema == null || _puedeRodar == null) {
-      setState(() => _error = _sistema == null ? 'Elige qué falla' : 'Dinos si la unidad puede rodar');
+    setState(() {
+      _error = null;
+      _intento = true;
+    });
+    final ok = _form.currentState!.validate();
+    if (!ok || _fallas.vacia || _puedeRodar == null) {
+      setState(() => _error = !ok || _fallas.vacia ? 'Revisa los datos marcados' : 'Dinos si la unidad puede rodar');
       return;
     }
     setState(() => _enviando = true);
@@ -101,8 +95,7 @@ class _ReporteFallaScreenState extends State<ReporteFallaScreen> {
         'numero': _numero.text.trim(),
         'nombre': _nombre.text.trim(),
         'telefono': _telefono.text.trim(),
-        'sistema': _sistema,
-        'falla': _falla.text.trim(),
+        'fallas': _fallas.valor,
         'puede_rodar': _puedeRodar,
         'fotos': rutas,
       };
@@ -121,8 +114,8 @@ class _ReporteFallaScreenState extends State<ReporteFallaScreen> {
     setState(() {
       _hecho = null;
       _numero.clear();
-      _falla.clear();
-      _sistema = null;
+      _fallas.limpiar();
+      _intento = false;
       _puedeRodar = null;
       _fotos.clear();
     });
@@ -217,25 +210,9 @@ class _ReporteFallaScreenState extends State<ReporteFallaScreen> {
           },
         ),
         const SizedBox(height: 20),
-        Text('3. ¿Qué falla?', style: tema.textTheme.titleMedium),
+        Text('3. ¿Qué falla? (puedes poner varias)', style: tema.textTheme.titleMedium),
         const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final (s, icono) in sistemasOperador)
-            ChoiceChip(
-              avatar: Icon(icono, size: 18),
-              label: Text(s),
-              selected: _sistema == s,
-              onSelected: (_) => setState(() => _sistema = s),
-            ),
-        ]),
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: _falla,
-          maxLines: 3,
-          maxLength: 500,
-          decoration: const InputDecoration(labelText: 'Describe la falla', hintText: 'Qué pasa, desde cuándo, dónde'),
-          validator: (v) => (v ?? '').trim().length < 5 ? 'Describe la falla' : null,
-        ),
+        ListaFallas(controller: _fallas, tipoUnidad: _tipo, mostrarError: _intento),
         const SizedBox(height: 12),
         Text('4. ¿La unidad puede rodar?', style: tema.textTheme.titleMedium),
         const SizedBox(height: 8),

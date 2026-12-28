@@ -9,6 +9,7 @@ import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
 import '../util.dart';
 import '../widgets/fallas_entrada.dart';
+import '../widgets/lista_fallas.dart';
 import 'historial_screen.dart';
 
 /// Inventario en vivo: cajas y tractocamiones dentro de STX.
@@ -452,7 +453,7 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
   Future<void> _solicitarOt(Map<String, dynamic> t) async {
     final p = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => DialogoSolicitudOt(numero: widget.u.numero, otAbierta: t['ot'] as String?),
+      builder: (_) => DialogoSolicitudOt(numero: widget.u.numero, otAbierta: t['ot'] as String?, tipo: widget.u.tipo),
     );
     if (p == null || !mounted) return;
     setState(() => _enviando = true);
@@ -462,7 +463,7 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(r['nueva'] == true
             ? 'Solicitud ${r['folio_texto']} enviada. La unidad pasa a taller cuando taller la acepte.'
-            : 'Falla agregada a la ${r['folio_texto']} y se avisó a taller.'),
+            : 'Fallas agregadas a la ${r['folio_texto']} y se avisó a taller.'),
       ));
       Navigator.pop(context, true);
     } catch (e) {
@@ -697,26 +698,27 @@ class _DetalleUnidadState extends State<_DetalleUnidad> {
   }
 }
 
-/// Solicitud de OT: qué tiene la unidad, prioridad y si puede rodar.
+/// Solicitud de OT: qué tiene la unidad (una o varias fallas), prioridad y si puede rodar.
 class DialogoSolicitudOt extends StatefulWidget {
   final String numero;
   final String? otAbierta;
   final String? falla; // texto inicial (ej. lo que reportó el guardia)
-  const DialogoSolicitudOt({super.key, required this.numero, this.otAbierta, this.falla});
+  final String? tipo; // tractocamion | caja
+  const DialogoSolicitudOt({super.key, required this.numero, this.otAbierta, this.falla, this.tipo});
 
   @override
   State<DialogoSolicitudOt> createState() => DialogoSolicitudOtState();
 }
 
 class DialogoSolicitudOtState extends State<DialogoSolicitudOt> {
-  late final _falla = TextEditingController(text: widget.falla);
+  late final _fallas = ListaFallasController(falla: widget.falla);
   String _prioridad = 'normal';
   bool? _puedeRodar;
   bool _intento = false;
 
   @override
   void dispose() {
-    _falla.dispose();
+    _fallas.dispose();
     super.dispose();
   }
 
@@ -725,26 +727,18 @@ class DialogoSolicitudOtState extends State<DialogoSolicitudOt> {
     return AlertDialog(
       icon: const Icon(Icons.build_circle_outlined, size: 40),
       title: Text(widget.otAbierta == null ? 'Solicitar OT para ${widget.numero}' : 'Otra falla en ${widget.numero}'),
-      content: SingleChildScrollView(
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(
             widget.otAbierta == null
                 ? 'Taller revisa la solicitud. Si la acepta, la unidad pasa a taller en el inventario y no sale hasta que taller la libere.'
-                : 'La unidad ya tiene la ${widget.otAbierta}. Lo que escribas se agrega a esa OT y se avisa a taller.',
+                : 'La unidad ya tiene la ${widget.otAbierta}. Las fallas se agregan a esa OT y se avisa a taller.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: _falla,
-            autofocus: true,
-            minLines: 2,
-            maxLines: 4,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
-              labelText: '¿Qué tiene la unidad? *',
-              errorText: _intento && _falla.text.trim().isEmpty ? 'Describe la falla' : null,
-            ),
-          ),
+          ListaFallas(controller: _fallas, tipoUnidad: widget.tipo, mostrarError: _intento, autofocus: widget.falla == null),
           if (widget.otAbierta == null) ...[
             const SizedBox(height: 12),
             SegmentedButton<String>(
@@ -769,17 +763,18 @@ class DialogoSolicitudOtState extends State<DialogoSolicitudOt> {
             ),
           ],
         ]),
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
         FilledButton(
           onPressed: () {
-            if (_falla.text.trim().isEmpty) {
+            if (_fallas.vacia) {
               setState(() => _intento = true);
               return;
             }
             Navigator.pop(context, <String, dynamic>{
-              'falla': _falla.text.trim(),
+              'fallas': _fallas.valor,
               'prioridad': _prioridad,
               'puede_rodar': _puedeRodar,
             });
