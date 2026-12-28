@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import 'comun.dart';
+import 'costo_unidades_screen.dart';
+import 'inventario_screen.dart' show pesos;
+import 'link_operadores_screen.dart';
 import 'datos_taller.dart';
 import 'diesel_screen.dart';
 import 'flota_screen.dart';
 import 'ordenes_screen.dart';
 import 'ot_comun.dart';
-import 'inventario_screen.dart';
+import 'inventario_screen.dart' hide pesos;
 import 'preventivo_screen.dart';
 import 'tareas_screen.dart';
 
@@ -54,6 +57,8 @@ class _PanelTallerScreenState extends State<PanelTallerScreen> {
           final c = Map<String, dynamic>.from(d['cifras'] as Map);
           final urgentes = [for (final m in d['urgentes'] as List) Map<String, dynamic>.from(m as Map)];
           final enTaller = [for (final m in d['en_taller'] as List) Map<String, dynamic>.from(m as Map)];
+          final reportes = [for (final m in d['reportes_operador'] as List? ?? const []) Map<String, dynamic>.from(m as Map)];
+          final costos = d['costos'] == null ? null : Map<String, dynamic>.from(d['costos'] as Map);
           int n(String k) => (c[k] as num?)?.toInt() ?? 0;
           final tractos = n('tractos');
           final disp = tractos == 0 ? null : ((tractos - n('tractos_en_taller')) / tractos * 100).round();
@@ -66,14 +71,20 @@ class _PanelTallerScreenState extends State<PanelTallerScreen> {
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
                 children: [
                   Wrap(spacing: 8, runSpacing: 8, children: [
-                    _Cifra('En taller', n('en_taller'), Icons.build_outlined, const Color(0xFFEF6C00)),
+                    _Cifra('En taller', n('en_taller'), Icons.build_outlined, const Color(0xFFEF6C00),
+                        detalle: n('ot_muchos_dias') > 0 ? '${n('ot_muchos_dias')} con ${n('dias_aviso')}+ días' : null,
+                        alTocar: () => _abrir(OrdenesScreen(permisos: widget.permisos))),
                     _Cifra('Taller externo', n('externo'), Icons.storefront_outlined, const Color(0xFF6D4C41)),
                     _Cifra('Solicitudes', n('solicitudes'), Icons.inbox_outlined, const Color(0xFF607D8B),
                         alTocar: () => _abrir(OrdenesScreen(permisos: widget.permisos))),
                     _Cifra('Por autorizar', n('por_autorizar'), Icons.hourglass_top, const Color(0xFF8E24AA),
                         alTocar: () => _abrir(OrdenesScreen(permisos: widget.permisos, soloPorAutorizar: true))),
                     _Cifra('Espera refacción', n('refaccion'), Icons.inventory_2_outlined, const Color(0xFFF9A825)),
-                    _Cifra('Por liberar', n('por_liberar'), Icons.task_alt, const Color(0xFF43A047)),
+                    _Cifra('Por liberar', n('por_liberar'), Icons.task_alt, const Color(0xFF43A047),
+                        alTocar: () => _abrir(OrdenesScreen(permisos: widget.permisos))),
+                    _Cifra('Reportes de operadores (24 h)', n('reportes_operador_hoy'), Icons.phone_android,
+                        const Color(0xFF00838F),
+                        alTocar: widget.permisos.administra ? () => _abrir(const LinkOperadoresScreen()) : null),
                     _Cifra('Retenidas por diésel', n('retenidas'), Icons.lock_outline, const Color(0xFFC62828),
                         alTocar: widget.permisos.administra ? () => _abrir(const RetencionesScreen()) : null),
                     _Cifra('Servicios vencidos', n('prev_vencidos'), Icons.event_repeat, const Color(0xFFAD1457),
@@ -86,6 +97,26 @@ class _PanelTallerScreenState extends State<PanelTallerScreen> {
                   _Titulo('Lo más urgente', Icons.priority_high, urgentes.length),
                   if (urgentes.isEmpty) const _Vacio('Nada urgente por ahora.'),
                   for (final u in urgentes) _TarjetaUrgente(u: u, alTocar: () => _ot(u['id'] as String)),
+                  if (reportes.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _Titulo('Últimos reportes de operadores', Icons.phone_android, reportes.length),
+                    Card(
+                      child: Column(children: [
+                        for (final r in reportes)
+                          ListTile(
+                            dense: true,
+                            leading: Icon(r['puede_rodar'] == false ? Icons.warning_amber : Icons.build_circle_outlined,
+                                color: r['puede_rodar'] == false ? const Color(0xFFC62828) : null),
+                            title: Text('${r['unidad_tipo'] == 'caja' ? 'Caja' : 'Tracto'} ${r['unidad']}'
+                                '${r['ot'] != null ? ' · ${r['ot']}' : ''}'),
+                            subtitle: Text('${r['nombre']}: ${'${r['falla']}'.replaceAll('\n', ' · ')}',
+                                maxLines: 2, overflow: TextOverflow.ellipsis),
+                            trailing: Text(fechaCorta(r['creado_en'] as String?), style: Theme.of(context).textTheme.bodySmall),
+                            onTap: r['ot_id'] == null ? null : () => _ot(r['ot_id'] as String),
+                          ),
+                      ]),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   _Titulo('Unidades en taller', Icons.build_circle_outlined, enTaller.length),
                   if (enTaller.isEmpty) const _Vacio('No hay unidades en taller.'),
@@ -99,6 +130,9 @@ class _PanelTallerScreenState extends State<PanelTallerScreen> {
                           alTocar: widget.permisos.administra
                               ? () => _abrir(TableroTallerScreen(permisos: widget.permisos))
                               : null),
+                      _Linea(Icons.playlist_add, 'Fallas reportadas sin pasar a tarea', '${n('fallas_sin_tarea')}',
+                          alerta: n('fallas_sin_tarea') > 0,
+                          alTocar: () => _abrir(OrdenesScreen(permisos: widget.permisos))),
                       _Linea(Icons.fact_check_outlined, 'Tareas por revisar', '${n('tareas_por_revisar')}',
                           alerta: n('tareas_por_revisar') > 0),
                       _Linea(Icons.pan_tool_alt_outlined, 'Tareas sin asignar', '${n('tareas_libres')}',
@@ -106,6 +140,9 @@ class _PanelTallerScreenState extends State<PanelTallerScreen> {
                       _Linea(Icons.inventory_2_outlined, 'Refacciones por surtir', '${n('refacciones_minimo')}',
                           alerta: n('refacciones_minimo') > 0,
                           alTocar: () => _abrir(InventarioScreen(puedeEditar: widget.permisos.administra, filtro: 'minimo'))),
+                      _Linea(Icons.tire_repair, 'Revisiones de llantas pendientes', '${n('llantas_vencidas')}',
+                          alerta: n('llantas_vencidas') > 0,
+                          alTocar: () => _abrir(PreventivoScreen(permisos: widget.permisos, filtro: 'vencido'))),
                       _Linea(Icons.event_repeat, 'Unidades sin preventivo capturado', '${n('prev_sin_dato')}',
                           alerta: n('prev_sin_dato') > 0,
                           alTocar: () => _abrir(PreventivoScreen(permisos: widget.permisos, filtro: 'sin_dato'))),
@@ -121,6 +158,11 @@ class _PanelTallerScreenState extends State<PanelTallerScreen> {
                           minimo: c['tanque_minimo'] as num?),
                     ]),
                   ),
+                  if (costos != null) ...[
+                    const SizedBox(height: 16),
+                    _Titulo('Costo variable del mes', Icons.payments_outlined, null),
+                    _CostosMes(c: costos, alAbrir: () => _abrir(const CostoUnidadesScreen())),
+                  ],
                   const SizedBox(height: 16),
                   FilledButton.tonalIcon(
                     onPressed: () => _abrir(FlotaScreen(permisos: widget.permisos)),
@@ -335,6 +377,54 @@ class _Tanque extends StatelessWidget {
         ),
       ),
       trailing: Text('${miles(nivel)} L', style: TextStyle(fontWeight: FontWeight.bold, color: color)),
+    );
+  }
+}
+
+/// Costo variable del mes (admin y directora): totales y las unidades que más cuestan.
+class _CostosMes extends StatelessWidget {
+  final Fila c;
+  final VoidCallback alAbrir;
+  const _CostosMes({required this.c, required this.alAbrir});
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final t = Map<String, dynamic>.from(c['totales'] as Map);
+    final top = [for (final u in c['top'] as List) Map<String, dynamic>.from(u as Map)];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(pesos(t['costo_total'] as num?), style: tema.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+          Text('Diésel ${pesos(t['costo_diesel'] as num?)} · Mantenimiento ${pesos(t['costo_mant'] as num?)}'
+              '${t['costo_km'] != null ? ' · ${pesos(t['costo_km'] as num?)}/km' : ''}',
+              style: tema.textTheme.bodySmall),
+          if (top.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('Las que más cuestan', style: tema.textTheme.labelLarge),
+            for (final u in top)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(children: [
+                  Icon(iconoUnidad(u['tipo'] as String?), size: 16, color: colorUnidad(u['tipo'] as String?)),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text('${u['tipo'] == 'caja' ? 'Caja' : 'Tracto'} ${u['numero']}', overflow: TextOverflow.ellipsis)),
+                  Text(pesos(u['costo_total'] as num?)),
+                ]),
+              ),
+          ],
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: alAbrir,
+              icon: const Icon(Icons.bar_chart),
+              label: const Text('Ver costo por unidad'),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }

@@ -4,6 +4,7 @@ library;
 
 export 'ajustes_taller_screen.dart';
 export 'analisis_screen.dart';
+export 'costo_unidades_screen.dart';
 export 'diesel_screen.dart';
 export 'entrada_taller_screen.dart';
 export 'flota_screen.dart';

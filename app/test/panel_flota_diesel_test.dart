@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stx_control_patio/taller/costo_unidades_screen.dart';
 import 'package:stx_control_patio/taller/flota_screen.dart';
 import 'package:stx_control_patio/taller/ordenes_screen.dart' show PermisosOt;
 import 'package:stx_control_patio/taller/panel_taller_screen.dart';
@@ -25,6 +26,16 @@ Widget _app(Widget hijo, {double ancho = 400}) => MaterialApp(
     );
 
 void main() {
+  test('Periodos del costo por unidad', () {
+    final hoy = DateTime(2026, 3, 15);
+    expect(rangoPeriodo('mes', hoy), (DateTime(2026, 3, 1), DateTime(2026, 3, 15)));
+    expect(rangoPeriodo('mes_pasado', hoy), (DateTime(2026, 2, 1), DateTime(2026, 2, 28)));
+    expect(rangoPeriodo('mes_pasado', DateTime(2026, 1, 10)), (DateTime(2025, 12, 1), DateTime(2025, 12, 31)));
+    expect(rangoPeriodo('3m', hoy).$1, DateTime(2026, 1, 1));
+    expect(rangoPeriodo('anio', hoy).$1, DateTime(2026, 1, 1));
+  });
+
+
   for (final ancho in [320.0, 900.0]) {
     testWidgets('Panel en la pantalla principal de taller (ancho $ancho)', (t) async {
       final d = _json('panel');
@@ -57,6 +68,53 @@ void main() {
       expect(find.textContaining('Lo más urgente'), findsOneWidget);
       await t.scrollUntilVisible(find.text('Tractos sin operador'), 300);
       expect(find.text('Tractos sin operador'), findsOneWidget);
+      await t.binding.setSurfaceSize(null);
+    });
+
+    testWidgets('Panel con reportes de operadores y costo del mes (ancho $ancho)', (t) async {
+      final d = _json('panel_costos');
+      await t.binding.setSurfaceSize(Size(ancho, 900));
+      await t.pumpWidget(_app(PanelTallerScreen(permisos: _permisos, cargar: () async => d), ancho: ancho));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      expect(find.text('Reportes de operadores (24 h)'), findsOneWidget);
+      final lista = find.byType(Scrollable).first;
+      await t.scrollUntilVisible(find.textContaining('Últimos reportes de operadores'), 300, scrollable: lista);
+      await t.scrollUntilVisible(find.text('Fallas reportadas sin pasar a tarea'), 300, scrollable: lista);
+      await t.scrollUntilVisible(find.text('Revisiones de llantas pendientes'), 300, scrollable: lista);
+      await t.scrollUntilVisible(find.text('Ver costo por unidad'), 300, scrollable: lista);
+      expect(find.text(r'$180,441.85'), findsOneWidget);
+      expect(find.text('Tracto 702'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.binding.setSurfaceSize(null);
+    });
+
+    testWidgets('Costo por unidad: tractos, cajas y orden (ancho $ancho)', (t) async {
+      final d = _json('costo_unidades');
+      DateTime? desde;
+      await t.binding.setSurfaceSize(Size(ancho, 900));
+      await t.pumpWidget(_app(CostoUnidadesScreen(cargar: (a, b) async {
+        desde = a;
+        return d;
+      }), ancho: ancho));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      expect(find.text(r'Costo variable: $180,441.85'), findsOneWidget);
+      expect(desde!.day, 1);
+      await t.scrollUntilVisible(find.textContaining('Tracto 702'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining('Tracto 702'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('Mes pasado'), -300, scrollable: find.byType(Scrollable).first);
+      await t.ensureVisible(find.text('Mes pasado'));
+      await t.pump();
+      await t.tap(find.text('Mes pasado'));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.scrollUntilVisible(find.text('Cajas'), 300, scrollable: find.byType(Scrollable).first);
+      await t.tap(find.text('Cajas'));
+      await t.pump();
+      await t.scrollUntilVisible(find.textContaining('Caja ').first, 300, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining('Caja '), findsWidgets);
+      expect(find.textContaining('Tracto 702'), findsNothing);
+      expect(t.takeException(), isNull);
       await t.binding.setSurfaceSize(null);
     });
 

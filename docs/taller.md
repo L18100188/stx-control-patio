@@ -548,3 +548,26 @@ Migración `20270118000054_graficas_por_falla.sql`.
   el costo total de las correctivas.
 - "Última" falla de cada unidad toma el sistema de la falla más reciente reportada.
 - Los conteos de OT, fallas por unidad y días entre fallas siguen contando visitas a taller (una por OT).
+
+### Versión 2.19.0: Fase 6, panel de taller pulido y costo por unidad
+
+Migración `20270119000055_panel_costos.sql`.
+
+**Panel de taller**
+- Cifra nueva **Reportes de operadores (24 h)**; al tocarla abre *Link para operadores*.
+- *En taller* y *Por liberar* abren las órdenes; *En taller* dice cuántas llevan más días que el aviso de ajustes.
+- **Últimos reportes de operadores** (los 5 más recientes de la semana); al tocar uno abre su OT.
+- En pendientes: **Fallas reportadas sin pasar a tarea** y **Revisiones de llantas pendientes** (vencidas o nunca hechas).
+- Solo admin y directora: **Costo variable del mes** (total, diésel, mantenimiento, costo por km) y las 5 unidades
+  que más cuestan, con el botón *Ver costo por unidad*.
+
+**Costo por unidad** (admin y directora; *Taller › Costo por unidad* o desde el panel)
+- Periodo: este mes, mes pasado, últimos 3 meses o este año. Tractos y cajas por separado; ordenar por mayor costo,
+  costo por km, mantenimiento o km.
+- **Diésel**: litros cargados en el patio × precio de la pipa (las cargas sin precio no suman y se avisa cuántas).
+  **Km** y km/L solo con rellenos de rendimiento creíble.
+- **Mantenimiento**: costo final de las OT terminadas en el periodo (correctivo y preventivo).
+- Costo total, costo por km, resumen por mes y descarga a Excel.
+- Solo costos variables: no incluye viajes, nómina ni gastos fijos.
+- RPC `costo_por_unidad(desde, hasta)`; `panel_taller` suma `reportes_operador_hoy`, `fallas_sin_tarea`,
+  `llantas_vencidas`, `ot_muchos_dias`, `reportes_operador` y `costos` (este último solo para admin y directora).

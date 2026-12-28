@@ -2684,6 +2684,43 @@ select pruebas.ok(
   'FAL-12 El costo de la OT se reparte entre sus fallas sin pasar el total');
 reset role;
 
+-- =====================================================================
+-- Fase 6: panel pulido y costo por unidad (2.19.0)
+-- =====================================================================
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok((select (p -> 'cifras') ?& array['reportes_operador_hoy', 'fallas_sin_tarea', 'llantas_vencidas', 'ot_muchos_dias']
+                          and (p -> 'cifras' ->> 'reportes_operador_hoy')::int >= 4
+                          and jsonb_array_length(p -> 'reportes_operador') between 1 and 5
+                          and not p ? 'costos'
+                     from panel_taller() p),
+  'PAN-1 El panel trae reportes de operadores, fallas sin tarea y llantas; taller no ve costos');
+select pruebas.ok((select (panel_taller() -> 'cifras' ->> 'fallas_sin_tarea')::int >= 1),
+  'PAN-2 Cuenta las fallas de OT abiertas que no son tarea');
+select pruebas.falla('select costo_por_unidad(current_date - 30, current_date)', 'Solo el administrador',
+  'PAN-3 Taller no ve el costo por unidad');
+select pruebas.como('00000000-0000-0000-0000-0000000000a4');
+select set_config('pruebas.costo', costo_por_unidad(current_date - 60, current_date)::text, false);
+select pruebas.ok(
+  (select (current_setting('pruebas.costo')::jsonb -> 'totales' ->> 'costo_total')::numeric
+        = (current_setting('pruebas.costo')::jsonb -> 'totales' ->> 'costo_diesel')::numeric
+        + (current_setting('pruebas.costo')::jsonb -> 'totales' ->> 'costo_mant')::numeric)
+  and (current_setting('pruebas.costo')::jsonb -> 'totales' ->> 'costo_diesel')::numeric > 0
+  and exists (select 1 from jsonb_array_elements(current_setting('pruebas.costo')::jsonb -> 'unidades') e
+               where e ->> 'tipo' = 'caja')
+  and jsonb_array_length(current_setting('pruebas.costo')::jsonb -> 'meses') >= 2,
+  'PAN-4 La directora ve el costo por unidad: diésel + mantenimiento, tractos y cajas, por mes');
+select pruebas.ok((select (e ->> 'costo_km')::numeric = round((e ->> 'costo_total')::numeric / (e ->> 'km')::numeric, 2)
+                     from jsonb_array_elements(current_setting('pruebas.costo')::jsonb -> 'unidades') e
+                    where (e ->> 'km')::numeric > 0 limit 1),
+  'PAN-5 Costo por km = costo total entre km recorridos');
+select pruebas.ok((select p ? 'costos' and (p -> 'costos' -> 'totales') ? 'costo_total' from panel_taller() p),
+  'PAN-6 Admin y directora ven el costo del mes en el panel');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla('select costo_por_unidad(current_date - 30, current_date)', 'Solo el administrador',
+  'PAN-7 El despachador no ve costos');
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off

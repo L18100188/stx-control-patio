@@ -98,6 +98,8 @@ class DatosTaller {
       .limit(100));
 
   /// Panel de taller: cifras, lo urgente y las unidades en taller.
+  static Future<Fila> costoPorUnidad(DateTime desde, DateTime hasta) =>
+      _rpcFila('costo_por_unidad', {'p_desde': fechaIso(desde), 'p_hasta': fechaIso(hasta)});
   static Future<Fila> panelTaller() async => Map<String, dynamic>.from(await _db.rpc('panel_taller') as Map);
 
   /// Unidades registradas con operador asignado y estado (taller, externo o libre).

@@ -323,6 +323,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (perfil.administraTaller)
       _Opcion('Análisis y gráficas', Icons.query_stats, 'Rendimiento, fallas, costos y operadores', const Color(0xFF6A1B9A),
           () => _abrirTaller(() => taller.AnalisisTallerScreen(permisos: _permisosOt))),
+    if (perfil.esAdmin && perfil.tieneTaller)
+      _Opcion('Costo por unidad', Icons.payments_outlined, 'Diésel y mantenimiento por tracto y caja', const Color(0xFF2E7D32),
+          () => _abrirTaller(() => taller.CostoUnidadesScreen())),
     if (perfil.administraTaller)
       _Opcion('Reportes de taller', Icons.insights_outlined, 'Por unidad, mecánico y diésel por operador',
           const Color(0xFF283593), () => _abrirTaller(() => taller.ReportesTallerScreen(permisos: _permisosOt))),
