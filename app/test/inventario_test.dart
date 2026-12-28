@@ -91,18 +91,36 @@ void main() {
       await _montar(t, FacturaAlmacenScreen(documentoId: 'x', cargar: () async => d), ancho);
       expect(find.text('Filtro de aceite'), findsOneWidget);
       expect(find.text('Mano de obra'), findsOneWidget);
+      expect(find.textContaining('Servicio: se queda en la OT'), findsOneWidget);
+      expect(find.byType(Checkbox), findsOneWidget); // la mano de obra no se puede marcar
       expect(find.text('Marca lo que no se usó'), findsOneWidget);
       await t.tap(find.byType(Checkbox).first);
       await t.pump();
       expect(find.text('FL-77 · Filtro de aceite'), findsOneWidget); // ya sugerida por la clave
       expect(find.text(r'La OT baja $1,044.00'), findsOneWidget);
-      await t.enterText(find.widgetWithText(TextField, 'De la factura'), '1');
+      // misma unidad (pieza): un solo cuadro
+      expect(find.widgetWithText(TextField, 'Entran al almacén'), findsNothing);
+      await t.enterText(find.widgetWithText(TextField, 'Cuántas van al almacén'), '1');
       await t.pump();
       expect(find.text(r'La OT baja $348.00'), findsOneWidget);
-      expect(t.widget<TextField>(find.widgetWithText(TextField, 'Entran al almacén')).controller!.text, '1');
-      await t.enterText(find.widgetWithText(TextField, 'De la factura'), '5');
+      expect(find.text('1 pza al almacén · 2 se quedan en la OT'), findsOneWidget);
+      await t.enterText(find.widgetWithText(TextField, 'Cuántas van al almacén'), '5');
       await t.pump();
       expect(find.text('La factura trae 3'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('Factura de OT: cubetas que entran en litros (ancho $ancho)', (t) async {
+      final d = _json('almacen_factura_aceite');
+      await _montar(t, FacturaAlmacenScreen(documentoId: 'x', cargar: () async => d), ancho);
+      await t.tap(find.byType(Checkbox).first);
+      await t.pump();
+      // la factura dice cubetas y el almacén cuenta litros: dos cuadros
+      await t.enterText(find.widgetWithText(TextField, 'De la factura'), '1');
+      await t.enterText(find.widgetWithText(TextField, 'Entran al almacén'), '19');
+      await t.pump();
+      expect(find.text('1 cub al almacén (19 litro) · 1 se quedan en la OT'), findsOneWidget);
+      expect(find.text(r'La OT baja $1,740.00'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
 
@@ -171,6 +189,16 @@ void main() {
       expect(find.text('Balata de freno 4515Q'), findsOneWidget);
     });
   }
+
+  test('Unidad de factura contra unidad del almacén', () {
+    expect(unidadDeFactura('PZA'), 'pieza');
+    expect(unidadDeFactura('Pieza', 'H87'), 'pieza');
+    expect(unidadDeFactura('CUB', 'XBJ'), 'cubeta');
+    expect(unidadDeFactura('LTS'), 'litro');
+    expect(unidadDeFactura('JGO'), 'juego');
+    expect(unidadDeFactura('SERVICIO', 'E48'), isNull);
+    expect(unidadDeFactura(null), isNull);
+  });
 
   test('Cargos que se reparten en el costo', () {
     expect(pareceCargoExtra('Flete PRUEBA'), isTrue);

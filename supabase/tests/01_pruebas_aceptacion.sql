@@ -2511,6 +2511,15 @@ select pruebas.ok((select f.folio_factura = 'R-983' and p.rfc = 'RFA020202CD2' a
 select pruebas.falla($q$ select agregar_documento_ot(jsonb_build_object('ot_id', (select id from ordenes_trabajo where folio = 17),
     'tipo', 'factura', 'xml', (select xml from cfdi_alm where n = 983))) $q$,
   'ya está registrada en la entrada de compra E-', 'FAC-10 Una factura de compra no se registra también en una OT');
+select pruebas.ok((select (a -> 'conceptos' -> 1 ->> 'es_servicio')::boolean and not (a -> 'conceptos' -> 0 ->> 'es_servicio')::boolean
+                     from almacen_de_factura(current_setting('stx.doc')::uuid) a),
+  'FAC-12 La mano de obra se reconoce como servicio');
+select pruebas.falla(format($q$ select factura_al_almacen('{"documento_id":"%s","lineas":[{"concepto":1,"refaccion_id":"%s"}]}') $q$,
+    current_setting('stx.doc'), (select id from refacciones where codigo = 'FL-77')),
+  'es un servicio', 'FAC-13 Un servicio no se manda al almacén');
+select pruebas.ok(_es_servicio('{"clave_sat":"78101802","descripcion":"Traslado"}') and _es_servicio('{"clave_unidad":"E48"}')
+              and not _es_servicio('{"clave_sat":"25174800","descripcion":"Kit de servicio de frenos","unidad":"PZA"}'),
+  'FAC-14 Servicio por clave SAT o unidad; una refacción no');
 select pruebas.como('00000000-0000-0000-0000-00000000000d');
 select pruebas.falla(format($q$ select almacen_de_factura('%s') $q$, current_setting('stx.doc')), 'permiso',
   'FAC-11 El despachador no manda facturas al almacén');

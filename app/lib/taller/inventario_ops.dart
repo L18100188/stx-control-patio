@@ -21,6 +21,27 @@ bool pareceCargoExtra(String? descripcion) => RegExp(
       caseSensitive: false,
     ).hasMatch(descripcion ?? '');
 
+/// Unidad del almacén que corresponde a la unidad de un concepto de factura (null si no se reconoce).
+String? unidadDeFactura(String? unidad, [String? claveUnidad]) {
+  const porClave = {
+    'H87': 'pieza', 'EA': 'pieza', 'C62': 'pieza', 'LTR': 'litro', 'A76': 'galon', 'GLL': 'galon',
+    'MTR': 'metro', 'SET': 'juego', 'KT': 'kit', 'XBJ': 'cubeta', 'XDR': 'tambo',
+  };
+  final k = porClave[(claveUnidad ?? '').trim().toUpperCase()];
+  if (k != null) return k;
+  final u = (unidad ?? '').trim().toUpperCase().replaceAll('.', '');
+  if (u.isEmpty) return null;
+  if (RegExp(r'^(PZA?S?|PIEZAS?|UNIDAD(ES)?|EA|PZ)$').hasMatch(u)) return 'pieza';
+  if (RegExp(r'^(L|LT|LTS|LTR|LITROS?)$').hasMatch(u)) return 'litro';
+  if (RegExp(r'^(GAL|GALON(ES)?|GALÓN)$').hasMatch(u)) return 'galon';
+  if (RegExp(r'^(M|MT|MTS|MTR|METROS?)$').hasMatch(u)) return 'metro';
+  if (RegExp(r'^(JGO|JUEGOS?|SET)$').hasMatch(u)) return 'juego';
+  if (RegExp(r'^(KIT|KITS|KT)$').hasMatch(u)) return 'kit';
+  if (RegExp(r'^(CUB|CUBETAS?)$').hasMatch(u)) return 'cubeta';
+  if (RegExp(r'^(TB|TAMBOS?)$').hasMatch(u)) return 'tambo';
+  return null;
+}
+
 /// Número para un campo de texto, sin ceros de más.
 String _txt(num? n) {
   if (n == null) return '';
@@ -200,7 +221,7 @@ class _CompraScreenState extends State<CompraScreen> {
           final r = todas.where((t) => t['id'] == x['refaccion_id']).firstOrNull;
           if (r == null) {
             _sinLigar.add(x);
-            if (pareceCargoExtra(x['descripcion'] as String?)) _repartir.add(x['indice']);
+            if (x['es_servicio'] == true || pareceCargoExtra(x['descripcion'] as String?)) _repartir.add(x['indice']);
           } else {
             _renglones.add(_deConcepto(r, x, (x['cantidad_almacen'] as num?) ?? (x['cantidad'] as num?) ?? 1));
           }
@@ -453,10 +474,12 @@ class _CompraScreenState extends State<CompraScreen> {
                         if (x['clave'] != null) 'Clave ${x['clave']}',
                         pesos(x['neto_mxn'] as num?),
                       ].join(' · ')),
-                      trailing: Wrap(spacing: 4, children: [
-                        TextButton(onPressed: () => _ligar(x), child: const Text('Elegir')),
-                        TextButton(onPressed: () => _ligar(x, nueva: true), child: const Text('Nueva')),
-                      ]),
+                      trailing: x['es_servicio'] == true
+                          ? const Text('Servicio', style: TextStyle(fontStyle: FontStyle.italic))
+                          : Wrap(spacing: 4, children: [
+                              TextButton(onPressed: () => _ligar(x), child: const Text('Elegir')),
+                              TextButton(onPressed: () => _ligar(x, nueva: true), child: const Text('Nueva')),
+                            ]),
                     ),
                   if (_extra > 0 && _subtotal > 0)
                     Padding(
@@ -535,6 +558,15 @@ class _ConceptoAlmacen {
   final Fila c;
   bool va = false;
   Fila? r;
+  bool otraUnidadManual = false;
+
+  /// Dos cuadros solo si la factura y el almacén cuentan distinto (cubeta → litros, caja → piezas).
+  bool get dosCuadros {
+    if (otraUnidadManual || factor != 1) return true;
+    final u = unidadDeFactura(c['unidad'] as String?, c['clave_unidad'] as String?);
+    return u != null && r != null && u != r!['unidad_medida'];
+  }
+
   final deFactura = TextEditingController();
   final cantidad = TextEditingController();
   _ConceptoAlmacen(this.c, this.r) {
@@ -603,7 +635,7 @@ class _FacturaAlmacenScreenState extends State<FacturaAlmacenScreen> {
         _error = null;
         _lineas = [
           for (final m in d['conceptos'] as List? ?? const [])
-            if ((m as Map)['enviado'] == null)
+            if ((m as Map)['enviado'] == null && m['es_servicio'] != true)
               _ConceptoAlmacen(
                 Map<String, dynamic>.from(m),
                 m['refaccion_id'] == null
@@ -616,6 +648,15 @@ class _FacturaAlmacenScreenState extends State<FacturaAlmacenScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
+  }
+
+  /// "1 al almacén · 2 se quedan en la OT"
+  String _reparto(_ConceptoAlmacen l) {
+    final f = _num(l.deFactura.text) ?? 0;
+    final u = '${l.c['unidad'] ?? ''}'.toLowerCase();
+    final queda = l.enFactura - f;
+    final alm = l.dosCuadros && l.r != null ? ' (${_txt(_num(l.cantidad.text))} ${_um(l.r!)})' : '';
+    return '${_txt(f)} $u al almacén$alm · ${_txt(queda < 0 ? 0 : queda)} se quedan en la OT';
   }
 
   Future<void> _elegir(_ConceptoAlmacen l, {bool nueva = false}) async {
@@ -698,6 +739,10 @@ class _FacturaAlmacenScreenState extends State<FacturaAlmacenScreen> {
     final marcadas = _lineas.where((l) => l.va).toList();
     final descuento = marcadas.fold<num>(0, (a, l) => a + l.importeOt);
     final listo = marcadas.isNotEmpty && marcadas.every((l) => l.valido);
+    final servicios = [
+      for (final m in d?['conceptos'] as List? ?? const [])
+        if ((m as Map)['enviado'] == null && m['es_servicio'] == true) Map<String, dynamic>.from(m),
+    ];
     final enviados = [
       for (final m in d?['conceptos'] as List? ?? const [])
         if ((m as Map)['enviado'] != null) Map<String, dynamic>.from(m),
@@ -752,6 +797,15 @@ class _FacturaAlmacenScreenState extends State<FacturaAlmacenScreen> {
                             trailing: TextButton(onPressed: () => _regresar(c), child: const Text('Regresar')),
                           ),
                         ),
+                      for (final c in servicios)
+                        Card(
+                          child: ListTile(
+                            enabled: false,
+                            leading: const Icon(Icons.build_outlined),
+                            title: Text('${c['descripcion'] ?? '—'}'),
+                            subtitle: Text('Servicio: se queda en la OT · con IVA ${pesos(c['importe_ot'] as num?)}'),
+                          ),
+                        ),
                       for (final l in _lineas)
                         Card(
                           child: Padding(
@@ -786,6 +840,7 @@ class _FacturaAlmacenScreenState extends State<FacturaAlmacenScreen> {
                                     Row(children: [
                                       Expanded(
                                         child: TextField(
+                                          key: ValueKey('fac-${l.c['indice']}'),
                                           controller: l.deFactura,
                                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                           onChanged: (t) => setState(() {
@@ -793,7 +848,7 @@ class _FacturaAlmacenScreenState extends State<FacturaAlmacenScreen> {
                                             if (f != null) l.cantidad.text = _txt(f * l.factor);
                                           }),
                                           decoration: InputDecoration(
-                                            labelText: 'De la factura',
+                                            labelText: l.dosCuadros ? 'De la factura' : 'Cuántas van al almacén',
                                             suffixText: '${l.c['unidad'] ?? ''}',
                                             errorText: (_num(l.deFactura.text) ?? 0) > l.enFactura
                                                 ? 'La factura trae ${_txt(l.enFactura)}'
@@ -801,19 +856,29 @@ class _FacturaAlmacenScreenState extends State<FacturaAlmacenScreen> {
                                           ),
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: TextField(
-                                          controller: l.cantidad,
-                                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                          onChanged: (_) => setState(() {}),
-                                          decoration: InputDecoration(
-                                            labelText: 'Entran al almacén',
-                                            suffixText: l.r == null ? null : _um(l.r!),
+                                      if (l.dosCuadros) ...[
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: l.cantidad,
+                                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                            onChanged: (_) => setState(() {}),
+                                            decoration: InputDecoration(
+                                              labelText: 'Entran al almacén',
+                                              suffixText: l.r == null ? null : _um(l.r!),
+                                            ),
                                           ),
                                         ),
-                                      ),
+                                      ],
                                     ]),
+                                    const SizedBox(height: 6),
+                                    Text(_reparto(l), style: tema.textTheme.bodySmall),
+                                    if (!l.dosCuadros)
+                                      TextButton(
+                                        style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                                        onPressed: () => setState(() => l.otraUnidadManual = true),
+                                        child: const Text('¿En el almacén se cuenta distinto? (cubetas → litros, cajas → piezas)'),
+                                      ),
                                   ]),
                                 ),
                             ]),

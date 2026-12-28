@@ -475,3 +475,17 @@ Migración `20270114000050_facturas_almacen.sql`. Una factura se captura **una s
   "Con lo repartido: $…" y la nota del movimiento dice cuánto se repartió y de qué.
 - La tarjeta de conceptos sin refacción (y la de conceptos ya en el almacén) se lee bien en modo oscuro.
 - XML de prueba con un proveedor ficticio en `docs/pruebas-xml`.
+
+### Versión 2.16.2: un solo cuadro y servicios fuera del almacén
+
+Migración `20270115000051_conceptos_servicio.sql`.
+
+- *Mandar al almacén* (factura de OT): un solo cuadro, "Cuántas van al almacén", cuando la factura y el almacén
+  cuentan igual. El segundo cuadro ("Entran al almacén") sale solo si cuentan distinto (cubeta → litros,
+  caja → piezas, o una equivalencia ya aprendida), o si se toca "¿En el almacén se cuenta distinto?". Debajo
+  dice cuántas van al almacén y cuántas se quedan en la OT.
+- Los **servicios** (mano de obra, flete, maniobras) salen en gris, "Servicio: se queda en la OT", y no se
+  pueden mandar al almacén; el servidor también lo impide. Se reconocen por la clave SAT del concepto
+  (70 en adelante), la clave de unidad E48/ACT, la unidad "SERVICIO" o la descripción.
+- `leer_cfdi` guarda `clave_sat` y `clave_unidad` de cada concepto; `sugerir_refacciones` regresa `es_servicio`.
+- En *Entrada de compra* los servicios no tienen "Elegir/Nueva" y se marcan solos para repartirse en el costo.

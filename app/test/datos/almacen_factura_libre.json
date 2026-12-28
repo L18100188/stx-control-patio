@@ -1,7 +1,7 @@
 {
  "ot": "OT-000017",
  "folio": "R-982",
- "ot_id": "86c2e284-f0aa-4316-a995-22b9aff37a93",
+ "ot_id": "58d75b0c-f47e-4994-b057-3c8ff8a445c8",
  "conceptos": [
   {
    "clave": "FL-77",
@@ -13,11 +13,14 @@
    "cantidad": 3,
    "neto_mxn": 900.0,
    "aprendida": true,
+   "clave_sat": null,
    "refaccion": "Filtro de aceite",
-   "existencia": 3,
+   "existencia": 4,
    "importe_ot": 1044.0,
    "descripcion": "Filtro de aceite",
-   "refaccion_id": "88293c76-923a-4637-877d-9c63e35e679a",
+   "es_servicio": false,
+   "clave_unidad": null,
+   "refaccion_id": "d0ac958b-2512-4b2a-bee0-114dd44a5580",
    "unidad_medida": "pieza",
    "cantidad_almacen": 3.0
   },
@@ -31,10 +34,13 @@
    "cantidad": 1,
    "neto_mxn": 300.0,
    "aprendida": false,
+   "clave_sat": null,
    "refaccion": null,
    "existencia": null,
    "importe_ot": 348.0,
    "descripcion": "Mano de obra",
+   "es_servicio": true,
+   "clave_unidad": null,
    "refaccion_id": null,
    "unidad_medida": null,
    "cantidad_almacen": 1.0
@@ -45,6 +51,6 @@
  "proveedor": "REFACCIONES FRONTERA",
  "total_mxn": 1392.0,
  "tipo_cambio": 1,
- "documento_id": "cf352b9e-b281-4450-877f-99cd64bf5e53",
- "proveedor_id": "0e64c3f3-4ee1-474f-9c23-42bc3e170bcc"
+ "documento_id": "da793d0b-c933-4b66-b99d-c41659529bc3",
+ "proveedor_id": "c9242816-ff0a-49b5-a1ec-a4663b43693b"
 }
