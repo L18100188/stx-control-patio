@@ -19,5 +19,8 @@ class Config {
     return t.contains('@') ? t : '$t@$dominioUsuarios';
   }
 
+  /// Dirección del panel web (opcional), para mostrar el link de reportes en la app Android.
+  static const panelUrl = String.fromEnvironment('PANEL_URL');
+
   static bool get completa => supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty;
 }

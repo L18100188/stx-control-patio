@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -6,6 +7,7 @@ import 'config.dart';
 import 'data/cola.dart';
 import 'data/push.dart';
 import 'screens/auth_gate.dart';
+import 'screens/reporte_falla_screen.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -46,7 +48,12 @@ class StxApp extends StatelessWidget {
       ],
       theme: temaStx(Brightness.light),
       darkTheme: temaStx(Brightness.dark),
-      home: Config.completa ? const AuthGate() : const _FaltaConfiguracion(),
+      // Link para operadores (…/?reportar): reporte de falla sin cuenta
+      home: !Config.completa
+          ? const _FaltaConfiguracion()
+          : kIsWeb && Uri.base.queryParameters.containsKey('reportar')
+              ? const ReporteFallaScreen()
+              : const AuthGate(),
     );
   }
 }

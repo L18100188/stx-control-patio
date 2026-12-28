@@ -489,3 +489,33 @@ Migración `20270115000051_conceptos_servicio.sql`.
   (70 en adelante), la clave de unidad E48/ACT, la unidad "SERVICIO" o la descripción.
 - `leer_cfdi` guarda `clave_sat` y `clave_unidad` de cada concepto; `sugerir_refacciones` regresa `es_servicio`.
 - En *Entrada de compra* los servicios no tienen "Elegir/Nueva" y se marcan solos para repartirse en el costo.
+
+### Versión 2.17.0: reporte de falla del operador y revisión de llantas
+
+Migración `20270116000052_reporte_operador_llantas.sql`.
+
+**Reporte de falla del operador (sin cuenta)**
+- Link del panel web: `https://<tu-panel>/?reportar`. El operador lo guarda en sus marcadores o escanea el QR.
+  También hay un botón "¿Eres operador? Reportar una falla" debajo de *Entrar*.
+- Pantalla sencilla: tracto o caja y número, nombre y teléfono (10 dígitos), qué falla (botones por sistema),
+  descripción, si puede rodar y hasta 3 fotos opcionales. Al enviar ve el folio.
+- **Solo unidades en el patio STX**: la unidad debe estar registrada dentro (patio o taller) en la caseta.
+  Si está fuera, dice que el reporte se hace con la unidad en el patio o que llame a despacho.
+- Si el teléfono es de un operador dado de alta, la OT dice "operador registrado"; si no, "no registrado".
+- Crea una **solicitud de OT** (origen operador; urgente si no puede rodar) o, si la unidad ya tiene OT abierta,
+  se agrega al historial de esa OT. Aviso a taller (🚨 si no puede rodar).
+- Contra abuso: 3 reportes por unidad por hora, 6 por teléfono al día, 40 al día en total. Sin cuenta no se puede
+  leer nada; las fotos van a un bucket privado que solo ve taller.
+- *Taller › Link para operadores*: link, QR para imprimir, copiar link, encender/apagar los reportes y los últimos 50.
+  En la app Android el link sale si se compila con `PANEL_URL` en `config.json`; en el panel web sale siempre.
+- RPCs: `reportar_falla` (anon), `reportes_operador_activo` (anon), `activar_reportes_operador`, `reportes_operador_lista`.
+  Tabla `reportes_operador`. Política de Storage `reportes_subir` (solo `reportes/<uuid>.jpg`).
+
+**Revisión de llantas (Preventivo)**
+- Servicio nuevo "Revisión de llantas" cada 30 días para tractos y cajas (no se controla cada llanta).
+- En el preventivo de la unidad, "Registrar revisión": por eje (tracto: Dirección, Tracción 1, Tracción 2;
+  caja: Eje 1, Eje 2) Bien / Regular / Cambiar, con presión y dibujo opcionales, km y nota.
+- Lo marcado "Cambiar" abre una OT de Llantas (o se agrega a la OT abierta) con una tarea por eje.
+- La revisión reinicia el contador del servicio y queda en "Revisiones de llantas" de la unidad.
+- RPCs: `registrar_revision_llantas`, `revisiones_llantas_de`; `preventivo_de_unidad` regresa
+  `llantas_servicio_id` y `revisiones_llantas`. Tabla `revisiones_llantas`; `servicios_preventivos.clave`.

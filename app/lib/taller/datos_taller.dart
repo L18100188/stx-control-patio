@@ -55,6 +55,7 @@ class DatosTaller {
         'p': {'unidad_id': unidad, 'servicios': servicios, 'km': ?km},
       }) as String;
   static Future<List<Fila>> preventivoUnidades() async => _lista(await _db.rpc('preventivo_unidades'));
+  static Future<Fila> registrarRevisionLlantas(Fila p) => _rpcFila('registrar_revision_llantas', {'p': p});
   static Future<Fila> preventivoDeUnidad(String id) => _rpcFila('preventivo_de_unidad', {'p_unidad': id});
   static Future<Fila> reportePreventivo(DateTime d, DateTime h) =>
       _rpcFila('reporte_preventivo', {'p_desde': fechaIso(d), 'p_hasta': fechaIso(h)});

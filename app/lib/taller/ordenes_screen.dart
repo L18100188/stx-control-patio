@@ -851,6 +851,10 @@ class _OtDetalleScreenState extends State<OtDetalleScreen> {
                   const SizedBox(height: 6),
                   const Etiqueta('Pedida por despacho', Color(0xFF455A64), icono: Icons.support_agent),
                 ],
+                if (o['origen'] == 'operador') ...[
+                  const SizedBox(height: 6),
+                  const Etiqueta('Reportada por el operador (link de reportes)', Color(0xFF455A64), icono: Icons.phone_android),
+                ],
                 if (o['origen'] == 'caseta') ...[
                   const SizedBox(height: 6),
                   const Etiqueta('Reportada en caseta al entrar', Color(0xFF455A64), icono: Icons.security),

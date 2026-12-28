@@ -1,7 +1,7 @@
 name: stx_control_patio
 description: "A new Flutter project."
 publish_to: 'none'
-version: 2.16.2+40
+version: 2.17.0+41
 
 environment:
   sdk: ^3.10.7
@@ -20,6 +20,7 @@ dependencies:
     sdk: flutter
   image: ^4.3.0
   image_picker: ^1.2.3
+  qr_flutter: ^4.1.0
   shared_preferences: ^2.5.5
   supabase_flutter: ^2.18.3
   url_launcher: ^6.3.2

@@ -2248,15 +2248,15 @@ reset role;
 
 -- 2.13.0: Fase 3 Preventivo
 select pruebas.como('00000000-0000-0000-0000-0000000000a2');
-select pruebas.ok((select count(*) filter (where s ->> 'tipo_unidad' = 'tractocamion') = 8
-                          and count(*) filter (where s ->> 'tipo_unidad' = 'caja') = 6
+select pruebas.ok((select count(*) filter (where s ->> 'tipo_unidad' = 'tractocamion') = 9
+                          and count(*) filter (where s ->> 'tipo_unidad' = 'caja') = 7
                      from jsonb_array_elements((select servicios_preventivos_lista() -> 'servicios')) s),
-  'PREV-1 Viene cargado el plan típico (8 servicios de tracto y 6 de caja)');
+  'PREV-1 Viene cargado el plan típico (9 servicios de tracto y 7 de caja, con la revisión de llantas)');
 select pruebas.ok((select bool_and(s ->> 'estado' = 'sin_dato')
                      from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = '701' and propia)) -> 'servicios')) s),
   'PREV-2 Sin capturar, los servicios salen "sin dato"');
 select iniciar_preventivo((select id from unidades where numero = '701' and propia));
-select pruebas.ok((select count(*) = 8 from preventivo_unidad where unidad_id = (select id from unidades where numero = '701' and propia))
+select pruebas.ok((select count(*) = 9 from preventivo_unidad where unidad_id = (select id from unidades where numero = '701' and propia))
                   and (select bool_and(s ->> 'estado' = 'al_dia')
                          from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = '701' and propia)) -> 'servicios')) s),
   'PREV-3 Empezar desde hoy: todos al día con el km actual');
@@ -2523,6 +2523,86 @@ select pruebas.ok(_es_servicio('{"clave_sat":"78101802","descripcion":"Traslado"
 select pruebas.como('00000000-0000-0000-0000-00000000000d');
 select pruebas.falla(format($q$ select almacen_de_factura('%s') $q$, current_setting('stx.doc')), 'permiso',
   'FAC-11 El despachador no manda facturas al almacén');
+reset role;
+
+-- =====================================================================
+-- Reporte de falla del operador y revisión de llantas (2.17.0)
+-- =====================================================================
+update operadores set telefono = '867-123-4567' where nombre = 'Operador Uno';
+set role anon;
+select set_config('request.jwt.claim.sub', '', false);
+select pruebas.ok(reportes_operador_activo(), 'OPR-1 Los reportes en línea vienen encendidos');
+select pruebas.falla($q$ select reportar_falla('{"tipo":"tractocamion","numero":"T-1","nombre":"Juan Pérez","telefono":"8671112233","falla":"No arranca"}') $q$,
+  'no está en el patio STX', 'OPR-2 Una unidad fuera del patio no se puede reportar');
+select pruebas.falla($q$ select reportar_falla('{"tipo":"tractocamion","numero":"702","nombre":"Juan Pérez","telefono":"12345","falla":"No arranca"}') $q$,
+  '10 dígitos', 'OPR-3 El teléfono va a 10 dígitos');
+select pruebas.ok((select r ->> 'folio_texto' like 'OT-%' and (r ->> 'nueva')::boolean
+                     from reportar_falla('{"tipo":"tractocamion","numero":"702","nombre":"Juan Pérez","telefono":"(867) 111-2233",
+                                           "sistema":"Frenos y aire","falla":"Fuga de aire en la llanta trasera","puede_rodar":false}') r),
+  'OPR-4 El operador reporta sin cuenta y se crea la solicitud de OT');
+select pruebas.ok((select count(*) = 0 from reportes_operador) and (select count(*) = 0 from ordenes_trabajo),
+  'OPR-5 Sin cuenta no se puede leer nada');
+reset role;
+select pruebas.ok((select o.origen = 'operador' and o.estado = 'solicitud' and o.prioridad = 'urgente' and o.puede_rodar = false
+                          and o.falla like '%Reportó: Juan Pérez (tel. 8671112233, no registrado)%'
+                     from ordenes_trabajo o join unidades u on u.id = o.unidad_id where u.numero = '702' and _ot_abierta(o.estado)),
+  'OPR-6 La OT dice quién reportó, que no puede rodar y va urgente');
+select pruebas.ok(exists (select 1 from push_cola where titulo like '🚨 Falla reportada por operador: unidad 702%'),
+  'OPR-7 Aviso a taller');
+set role anon;
+select pruebas.ok((select not (r ->> 'nueva')::boolean
+                     from reportar_falla('{"tipo":"tractocamion","numero":"702","nombre":"Operador Uno","telefono":"8671234567",
+                                           "falla":"También truena la suspensión"}') r),
+  'OPR-8 Con OT abierta el reporte se agrega a esa OT');
+select reportar_falla('{"tipo":"tractocamion","numero":"702","nombre":"Otro","telefono":"8670000001","falla":"Tercera falla"}');
+select pruebas.falla($q$ select reportar_falla('{"tipo":"tractocamion","numero":"702","nombre":"Otro","telefono":"8670000000","falla":"Otra falla más"}') $q$,
+  'se reportó hace poco', 'OPR-9 Máximo 3 reportes por unidad por hora');
+reset role;
+select pruebas.ok(exists (select 1 from ot_historial h join ordenes_trabajo o on o.id = h.ot_id join unidades u on u.id = o.unidad_id
+                           where u.numero = '702' and h.nota like '%Operador Uno (tel. 8671234567, operador registrado)%'),
+  'OPR-10 Si el teléfono es de un operador registrado, lo dice');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select activar_reportes_operador(false);
+set role anon;
+select pruebas.falla($q$ select reportar_falla('{"tipo":"caja","numero":"C-100","nombre":"Juan Pérez","telefono":"8671112233","falla":"Luces fundidas"}') $q$,
+  'apagados', 'OPR-11 Taller puede apagar los reportes en línea');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select activar_reportes_operador(true);
+select pruebas.ok((select (l ->> 'activo')::boolean and jsonb_array_length(l -> 'reportes') = 3
+                          and l -> 'reportes' @> '[{"nombre":"Operador Uno","registrado":true}]'
+                     from reportes_operador_lista() l),
+  'OPR-13 Taller ve los últimos reportes y quién los hizo');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla('select activar_reportes_operador(false)', 'permiso', 'OPR-12 El despachador no apaga los reportes');
+
+-- Revisión de llantas
+select pruebas.como('00000000-0000-0000-0000-0000000000a2');
+select pruebas.ok((select (p ->> 'llantas_servicio_id') is not null and jsonb_array_length(p -> 'revisiones_llantas') = 0
+                     from preventivo_de_unidad((select id from unidades where numero = 'CJ-77' and propia)) p),
+  'LLA-1 La caja tiene el servicio de revisión de llantas');
+select pruebas.falla(format($q$ select registrar_revision_llantas('{"unidad_id":"%s","ejes":[{"eje":"Eje 1","estado":"mal"}]}') $q$,
+    (select id from unidades where numero = 'CJ-77' and propia)), 'bien, regular o cambiar', 'LLA-2 Cada eje: bien, regular o cambiar');
+select pruebas.ok((select (r ->> 'folio_texto') like 'OT-%'
+                     from registrar_revision_llantas(jsonb_build_object('unidad_id', (select id from unidades where numero = 'CJ-77' and propia),
+                       'crear_ot', true, 'nota', 'Revisión mensual',
+                       'ejes', '[{"eje":"Eje 1","estado":"bien","presion":100,"profundidad":12},{"eje":"Eje 2","estado":"cambiar","profundidad":3}]'::jsonb)) r),
+  'LLA-3 Lo marcado "cambiar" abre una OT');
+select pruebas.ok((select o.sistema = 'Llantas' and o.tareas_total = 1
+                     from v_ordenes_trabajo o where o.unidad_numero = 'CJ-77' and _ot_abierta(o.estado)),
+  'LLA-4 La OT trae la tarea de cambiar las llantas del eje');
+select pruebas.ok((select s ->> 'estado' = 'al_dia' and (s ->> 'ultima_fecha')::date = current_date
+                     from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = 'CJ-77' and propia)) -> 'servicios')) s
+                    where s ->> 'servicio' = 'Revisión de llantas')
+              and (select jsonb_array_length(p -> 'revisiones_llantas') = 1 and p -> 'revisiones_llantas' -> 0 ->> 'ot' like 'OT-%'
+                     from preventivo_de_unidad((select id from unidades where numero = 'CJ-77' and propia)) p),
+  'LLA-5 La revisión cuenta como servicio hecho hoy y queda en el historial');
+select pruebas.falla(format($q$ select registrar_revision_llantas('{"unidad_id":"%s","km":5000,"ejes":[{"eje":"Eje 1","estado":"bien"}]}') $q$,
+    (select id from unidades where numero = 'CJ-77' and propia)), 'no llevan km', 'LLA-6 Las cajas no llevan km');
+select pruebas.como('00000000-0000-0000-0000-00000000000d');
+select pruebas.falla(format($q$ select registrar_revision_llantas('{"unidad_id":"%s","ejes":[{"eje":"Eje 1","estado":"bien"}]}') $q$,
+    (select id from unidades where numero = 'CJ-77' and propia)), 'permiso', 'LLA-7 El despachador no registra revisiones');
 reset role;
 
 -- Resumen final del patio

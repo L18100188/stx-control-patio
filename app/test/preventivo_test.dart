@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stx_control_patio/taller/ordenes_screen.dart' show PermisosOt;
 import 'package:stx_control_patio/taller/preventivo_screen.dart';
+import 'package:stx_control_patio/taller/revision_llantas_screen.dart';
 import 'package:stx_control_patio/theme.dart';
 
 // Los JSON salen de las funciones del preventivo en la base de pruebas.
@@ -57,6 +58,53 @@ void main() {
       final d = _json('prev_701');
       await _montar(t, PreventivoUnidadScreen(unidadId: 'x', permisos: _permisos, cargar: () async => d), ancho);
       await t.scrollUntilVisible(find.text('Servicios hechos'), 300);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('Caja con revisión de llantas e historial (ancho $ancho)', (t) async {
+      final d = _json('prev_llantas');
+      await _montar(t, PreventivoUnidadScreen(unidadId: 'x', permisos: _permisos, cargar: () async => d), ancho);
+      await t.scrollUntilVisible(find.text('Registrar revisión'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Registrar revisión'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('Revisiones de llantas'), 300, scrollable: find.byType(Scrollable).first);
+      await t.scrollUntilVisible(find.textContaining('Eje 2: Cambiar'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining('Eje 1: Bien · 100 PSI · 12 mm'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('Registrar revisión de llantas de un tracto (ancho $ancho)', (t) async {
+      Map<String, dynamic>? enviado;
+      await _montar(
+          t,
+          RevisionLlantasScreen(
+            unidad: const {'id': 'u1', 'tipo': 'tractocamion', 'numero': '702', 'km_actual': 1141174},
+            guardar: (p) async {
+              enviado = p;
+              return {'id': 'r1', 'ot_id': null};
+            },
+          ),
+          ancho);
+      expect(find.text('Dirección'), findsOneWidget);
+      await t.tap(find.text('Guardar revisión'));
+      await t.pump();
+      expect(find.textContaining('Marca cómo está'), findsOneWidget);
+      expect(enviado, isNull);
+      for (var i = 0; i < 3; i++) {
+        final boton = find.text(i == 1 ? 'Cambiar' : 'Bien').at(i);
+        await t.ensureVisible(boton);
+        await t.tap(boton);
+        await t.pump();
+      }
+      expect(find.text('Abrir OT para cambiarlas'), findsOneWidget);
+      expect(find.text('Guardar y mandar a OT'), findsOneWidget);
+      await t.enterText(find.widgetWithText(TextField, 'Presión').first, '105');
+      await t.tap(find.text('Guardar y mandar a OT'));
+      await t.pump();
+      expect(enviado!['crear_ot'], true);
+      expect(enviado!['km'], 1141174);
+      final ejes = enviado!['ejes'] as List;
+      expect([for (final e in ejes) (e as Map)['estado']], ['bien', 'cambiar', 'bien']);
+      expect((ejes.first as Map)['presion'], 105);
       expect(t.takeException(), isNull);
     });
 

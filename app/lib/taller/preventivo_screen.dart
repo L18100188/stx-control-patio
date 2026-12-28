@@ -4,6 +4,7 @@ import 'comun.dart';
 import 'datos_taller.dart';
 import 'ordenes_screen.dart';
 import 'ot_comun.dart';
+import 'revision_llantas_screen.dart';
 
 /// Estados del preventivo: texto, color e ícono.
 const estadosPreventivo = <String, (String, Color, IconData)>{
@@ -289,6 +290,18 @@ class _PreventivoUnidadScreenState extends State<PreventivoUnidadScreen> {
     }
   }
 
+  Future<void> _revisionLlantas(Fila u) async {
+    final r = await Navigator.push<Fila>(
+        context, MaterialPageRoute(builder: (_) => RevisionLlantasScreen(unidad: u)));
+    if (r == null || !mounted) return;
+    _recargar();
+    if (r['ot_id'] != null) {
+      await Navigator.push<void>(context,
+          MaterialPageRoute(builder: (_) => OtDetalleScreen(id: r['ot_id'] as String, permisos: widget.permisos)));
+      if (mounted) _recargar();
+    }
+  }
+
   Future<void> _registrar(Fila u, Fila s) async {
     final r = await showDialog<(num?, DateTime)>(
       context: context,
@@ -369,6 +382,10 @@ class _PreventivoUnidadScreenState extends State<PreventivoUnidadScreen> {
         final u = d == null ? null : Map<String, dynamic>.from(d['unidad'] as Map);
         final servicios = d == null ? const <Fila>[] : [for (final m in d['servicios'] as List) Map<String, dynamic>.from(m as Map)];
         final historial = d == null ? const <Fila>[] : [for (final m in d['historial'] as List) Map<String, dynamic>.from(m as Map)];
+        final llantasId = d?['llantas_servicio_id'] as String?;
+        final revisiones = d == null
+            ? const <Fila>[]
+            : [for (final m in d['revisiones_llantas'] as List? ?? const []) Map<String, dynamic>.from(m as Map)];
         final sinDato = servicios.where((s) => s['estado'] == 'sin_dato').length;
         return Scaffold(
           appBar: AppBar(
@@ -438,6 +455,8 @@ class _PreventivoUnidadScreenState extends State<PreventivoUnidadScreen> {
                       for (final s in servicios)
                         _TarjetaServicio(
                           s: s,
+                          llantas: s['servicio_id'] == llantasId && llantasId != null,
+                          alRevisar: _adm ? () => _revisionLlantas(u) : null,
                           elegible: _adm && const {'vencido', 'por_vencer', 'al_dia', 'sin_dato'}.contains(s['estado']),
                           elegido: _elegidos.contains(s['servicio_id']),
                           alElegir: (v) => setState(() {
@@ -450,6 +469,7 @@ class _PreventivoUnidadScreenState extends State<PreventivoUnidadScreen> {
                           acciones: !_adm
                               ? null
                               : (accion) => switch (accion) {
+                                    'registrar' when s['servicio_id'] == llantasId => _revisionLlantas(u),
                                     'registrar' => _registrar(u, s),
                                     'no_aplica' => _aplica(s, false),
                                     'aplica' => _aplica(s, true),
@@ -461,6 +481,11 @@ class _PreventivoUnidadScreenState extends State<PreventivoUnidadScreen> {
                                     _ => null,
                                   },
                         ),
+                      if (revisiones.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Text('Revisiones de llantas', style: Theme.of(context).textTheme.titleMedium),
+                        for (final r in revisiones) TarjetaRevisionLlantas(r: r),
+                      ],
                       if (historial.isNotEmpty) ...[
                         const SizedBox(height: 16),
                         Text('Servicios hechos', style: Theme.of(context).textTheme.titleMedium),
@@ -497,8 +522,16 @@ class _TarjetaServicio extends StatelessWidget {
   final bool elegido;
   final ValueChanged<bool> alElegir;
   final void Function(String accion)? acciones;
+  final bool llantas;
+  final VoidCallback? alRevisar;
   const _TarjetaServicio(
-      {required this.s, required this.elegible, required this.elegido, required this.alElegir, this.acciones});
+      {required this.s,
+      required this.elegible,
+      required this.elegido,
+      required this.alElegir,
+      this.acciones,
+      this.llantas = false,
+      this.alRevisar});
 
   @override
   Widget build(BuildContext context) {
@@ -516,7 +549,7 @@ class _TarjetaServicio extends StatelessWidget {
           if (s['proximo_km'] != null) '${miles(s['proximo_km'] as num?)} km',
           if (s['proxima_fecha'] != null) fechaCorta(s['proxima_fecha'] as String?),
         ].join(' o ')} (${_faltan(s['km_restantes'] as num?, s['dias_restantes'] as num?)})',
-      if (estado == 'sin_dato') 'Toca ⋮ para capturar cuándo se hizo',
+      if (estado == 'sin_dato' && !llantas) 'Toca ⋮ para capturar cuándo se hizo',
     ];
     return Card(
       color: estado == 'no_aplica' ? Colors.grey.withValues(alpha: 0.06) : null,
@@ -536,6 +569,14 @@ class _TarjetaServicio extends StatelessWidget {
               ]),
               const SizedBox(height: 2),
               Text(lineas.join('\n'), style: tema.textTheme.bodySmall),
+              if (llantas && alRevisar != null && estado != 'no_aplica') ...[
+                const SizedBox(height: 6),
+                FilledButton.tonalIcon(
+                  onPressed: alRevisar,
+                  icon: const Icon(Icons.tire_repair, size: 18),
+                  label: const Text('Registrar revisión'),
+                ),
+              ],
               if (avance > 0 && estado != 'no_aplica') ...[
                 const SizedBox(height: 6),
                 LinearProgressIndicator(
@@ -551,7 +592,8 @@ class _TarjetaServicio extends StatelessWidget {
             PopupMenuButton<String>(
               onSelected: acciones,
               itemBuilder: (_) => [
-                if (estado != 'no_aplica') const PopupMenuItem(value: 'registrar', child: Text('Registrar último servicio')),
+                if (estado != 'no_aplica')
+                  PopupMenuItem(value: 'registrar', child: Text(llantas ? 'Registrar revisión' : 'Registrar último servicio')),
                 if (s['en_ot_id'] != null) PopupMenuItem(value: 'ot', child: Text('Ver la ${s['en_ot']}')),
                 if (estado == 'no_aplica')
                   const PopupMenuItem(value: 'aplica', child: Text('Sí aplica a esta unidad'))

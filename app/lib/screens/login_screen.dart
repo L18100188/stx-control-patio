@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../config.dart';
 import '../theme.dart';
 import '../widgets/visual.dart';
+import 'reporte_falla_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -182,6 +183,16 @@ class _LoginScreenState extends State<LoginScreen> {
                                               ),
                                             )
                                           : const Text('Entrar'),
+                                    ),
+                                    const SizedBox(height: 20),
+                                    const Divider(),
+                                    const SizedBox(height: 8),
+                                    OutlinedButton.icon(
+                                      onPressed: () => Navigator.of(context).push(
+                                        MaterialPageRoute<void>(builder: (_) => const ReporteFallaScreen()),
+                                      ),
+                                      icon: const Icon(Icons.build_circle_outlined),
+                                      label: const Text('¿Eres operador? Reportar una falla'),
                                     ),
                                   ],
                                 ),

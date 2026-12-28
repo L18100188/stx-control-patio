@@ -327,6 +327,9 @@ class _HomeScreenState extends State<HomeScreen> {
       _Opcion('Reportes de taller', Icons.insights_outlined, 'Por unidad, mecánico y diésel por operador',
           const Color(0xFF283593), () => _abrirTaller(() => taller.ReportesTallerScreen(permisos: _permisosOt))),
     if (perfil.administraTaller)
+      _Opcion('Link para operadores', Icons.qr_code_2, 'Reportes de falla sin cuenta', const Color(0xFF00838F),
+          () => _abrirTaller(() => taller.LinkOperadoresScreen())),
+    if (perfil.administraTaller)
       _Opcion('Personal de taller', Icons.engineering_outlined, 'Mecánicos y ayudantes', const Color(0xFF5D4037),
           () => _abrirTaller(() => taller.PersonalTallerScreen())),
     if (perfil.tieneTaller) ...[
