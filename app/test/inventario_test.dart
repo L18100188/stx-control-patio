@@ -172,6 +172,44 @@ void main() {
     });
   }
 
+  test('Cargos que se reparten en el costo', () {
+    expect(pareceCargoExtra('Flete PRUEBA'), isTrue);
+    expect(pareceCargoExtra('ENVIO PAQUETERIA'), isTrue);
+    expect(pareceCargoExtra('Balata delantera'), isFalse);
+    expect(pareceCargoExtra(null), isFalse);
+  });
+
+  for (final ancho in [340.0, 1100.0]) {
+    testWidgets('Compra con XML: flete repartido, en modo oscuro (ancho $ancho)', (t) async {
+      final d = _json('compra_xml');
+      final refs = [for (final m in d['refacciones'] as List) Map<String, dynamic>.from(m as Map)];
+      final sug = [for (final m in d['sug'] as List) Map<String, dynamic>.from(m as Map)];
+      await t.binding.setSurfaceSize(Size(ancho, 1400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(MaterialApp(
+        theme: temaStx(Brightness.dark),
+        home: CompraScreen(cargar: () async => refs, xmlPrueba: ('<xml/>', Map<String, dynamic>.from(d['cfdi'] as Map), sug)),
+      ));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      expect(find.text('Conceptos sin refacción (2)'), findsOneWidget);
+      // la balata no se marca sola; el flete sí: $200 sobre $1,360 del filtro
+      expect(find.textContaining(r'Se reparten $200.00'), findsOneWidget);
+      expect(find.textContaining('+14.7 %'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('1. Filtro de aceite PRUEBA'), 300, scrollable: find.byType(Scrollable).first);
+      expect(t.widget<TextField>(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Costo c/u', skipOffstage: false)).decoration!.helperText, r'Con lo repartido: $390.00'); // 340 × 1560 / 1360
+      expect(find.text(r'Total $1,560.00'), findsOneWidget);
+      // quitar el flete del reparto
+      await t.tap(find.byType(Checkbox).last);
+      await t.pump();
+      expect(find.textContaining('Se reparten'), findsNothing);
+      expect(find.text(r'Total $1,360.00'), findsOneWidget);
+      // el texto de la tarjeta se lee en oscuro: usa el color normal del tema
+      final titulo = t.widget<Text>(find.text('Conceptos sin refacción (2)'));
+      expect(titulo.style?.color, isNot(const Color(0xFF000000)));
+    });
+  }
+
   testWidgets('Alta de refacción: el formulario cabe en teléfono', (t) async {
     await _montar(
         t,

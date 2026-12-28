@@ -466,3 +466,12 @@ Migración `20270114000050_facturas_almacen.sql`. Una factura se captura **una s
 - RPCs nuevas: `sugerir_refacciones`, `almacen_de_factura`, `factura_al_almacen`, `regresar_del_almacen`,
   `xml_factura_compra`. Cambian `entrada_compra` (XML), `leer_cfdi` (descuento por concepto y candado),
   `documentos_ot` (`al_almacen`, `con_conceptos`) y `refacciones_de_ot` (renglones de origen factura).
+
+### Versión 2.16.1: flete repartido en el costo
+
+- En *Entrada de compra* con XML, los conceptos sin refacción tienen una casilla para **repartir su importe
+  en el costo de las piezas**, en proporción a su importe. Se marcan solos los que parecen flete, envío,
+  paquetería, maniobras, traslado o seguro; las refacciones sin ligar no se marcan. Cada renglón muestra
+  "Con lo repartido: $…" y la nota del movimiento dice cuánto se repartió y de qué.
+- La tarjeta de conceptos sin refacción (y la de conceptos ya en el almacén) se lee bien en modo oscuro.
+- XML de prueba con un proveedor ficticio en `docs/pruebas-xml`.

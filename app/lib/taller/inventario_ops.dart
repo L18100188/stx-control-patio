@@ -15,6 +15,12 @@ num? _num(String t) => num.tryParse(t.replaceAll(',', '').replaceAll(r'$', '').t
 
 String _um(Fila r) => (unidadesMedida[r['unidad_medida']] ?? '').toLowerCase();
 
+/// Conceptos de factura que no son piezas pero son parte del costo de traerlas.
+bool pareceCargoExtra(String? descripcion) => RegExp(
+      r'flete|env[ií]o|paqueter|maniobra|traslado|transporte|seguro|embalaje|acarreo|mensajer',
+      caseSensitive: false,
+    ).hasMatch(descripcion ?? '');
+
 /// Número para un campo de texto, sin ceros de más.
 String _txt(num? n) {
   if (n == null) return '';
@@ -122,15 +128,19 @@ class _Renglon {
 // Compra: una factura con varias refacciones
 // =====================================================================
 class CompraScreen extends StatefulWidget {
-  const CompraScreen({super.key});
+  /// Pruebas: refacciones del almacén y una factura ya leída (xml, cfdi, sugerencias).
+  final Future<List<Fila>> Function()? cargar;
+  final (String, Fila, List<Fila>)? xmlPrueba;
+  const CompraScreen({super.key, this.cargar, this.xmlPrueba});
 
   @override
   State<CompraScreen> createState() => _CompraScreenState();
 }
 
 class _CompraScreenState extends State<CompraScreen> {
-  late Future<List<Fila>> _refacciones = DatosTaller.inventario();
-  late final Future<List<Fila>> _proveedores = DatosTaller.proveedores().catchError((_) => <Fila>[]);
+  late Future<List<Fila>> _refacciones = (widget.cargar ?? DatosTaller.inventario)();
+  late final Future<List<Fila>> _proveedores =
+      widget.cargar != null ? Future.value(<Fila>[]) : DatosTaller.proveedores().catchError((_) => <Fila>[]);
   final _factura = TextEditingController();
   final _nota = TextEditingController();
   String? _proveedor;
@@ -141,6 +151,7 @@ class _CompraScreenState extends State<CompraScreen> {
   String? _xml;
   Fila? _cfdi;
   final List<Fila> _sinLigar = []; // conceptos del XML que no están ligados a una refacción
+  final Set<Object?> _repartir = {}; // índices de conceptos sin ligar que se reparten en el costo (flete, envío…)
   bool _leyendo = false;
 
   Future<void> _cargarXml() async {
@@ -158,12 +169,29 @@ class _CompraScreenState extends State<CompraScreen> {
           tipoCambio: (c['tipo_cambio'] as num?) ?? 1);
       final todas = await _refacciones;
       if (!mounted) return;
+      _aplicarXml(xml, c, sug, todas);
+    } catch (e) {
+      if (mounted) avisar(context, mensajeDeError(e));
+    } finally {
+      if (mounted) setState(() => _leyendo = false);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.xmlPrueba;
+    if (p != null) _refacciones.then((t) => mounted ? _aplicarXml(p.$1, p.$2, p.$3, t) : null);
+  }
+
+  void _aplicarXml(String xml, Fila c, List<Fila> sug, List<Fila> todas) {
       setState(() {
         for (final r in _renglones) {
           r.dispose();
         }
         _renglones.clear();
         _sinLigar.clear();
+        _repartir.clear();
         _xml = xml;
         _cfdi = c;
         _factura.text = '${c['folio'] ?? ''}';
@@ -172,16 +200,12 @@ class _CompraScreenState extends State<CompraScreen> {
           final r = todas.where((t) => t['id'] == x['refaccion_id']).firstOrNull;
           if (r == null) {
             _sinLigar.add(x);
+            if (pareceCargoExtra(x['descripcion'] as String?)) _repartir.add(x['indice']);
           } else {
             _renglones.add(_deConcepto(r, x, (x['cantidad_almacen'] as num?) ?? (x['cantidad'] as num?) ?? 1));
           }
         }
       });
-    } catch (e) {
-      if (mounted) avisar(context, mensajeDeError(e));
-    } finally {
-      if (mounted) setState(() => _leyendo = false);
-    }
   }
 
   _Renglon _deConcepto(Fila r, Fila x, num cantidad) {
@@ -197,6 +221,7 @@ class _CompraScreenState extends State<CompraScreen> {
       _xml = null;
       _cfdi = null;
       _sinLigar.clear();
+      _repartir.clear();
       _proveedor = null;
       _factura.clear();
       for (final r in _renglones) {
@@ -227,6 +252,7 @@ class _CompraScreenState extends State<CompraScreen> {
     final rr = r;
     setState(() {
       _sinLigar.remove(x);
+      _repartir.remove(x['indice']);
       _renglones.add(_deConcepto(rr, x, (x['cantidad'] as num?) ?? 1));
     });
   }
@@ -249,7 +275,13 @@ class _CompraScreenState extends State<CompraScreen> {
     setState(() => _renglones.add(_Renglon(r, costoInicial: r['ultimo_costo'] as num?)));
   }
 
-  num get _total => _renglones.fold<num>(0, (a, x) => a + (_num(x.cantidad.text) ?? 0) * (_num(x.costo.text) ?? 0));
+  num get _subtotal => _renglones.fold<num>(0, (a, x) => a + (_num(x.cantidad.text) ?? 0) * (_num(x.costo.text) ?? 0));
+
+  /// Flete, maniobras, etc. que no entran al almacén pero se reparten en el costo de las piezas.
+  List<Fila> get _repartidos => [for (final x in _sinLigar) if (_repartir.contains(x['indice'])) x];
+  num get _extra => _repartidos.fold<num>(0, (a, x) => a + ((x['neto_mxn'] as num?) ?? 0));
+  num get _factor => _subtotal > 0 ? (_subtotal + _extra) / _subtotal : 1;
+  num get _total => _subtotal + (_subtotal > 0 ? _extra : 0);
 
   bool get _listo =>
       _renglones.isNotEmpty &&
@@ -257,19 +289,26 @@ class _CompraScreenState extends State<CompraScreen> {
 
   Future<void> _guardar() async {
     setState(() => _enviando = true);
+    final f = _factor;
+    final extra = _extra;
+    final nota = [
+      _nota.text.trim(),
+      if (extra > 0 && f != 1)
+        'Incluye ${pesos(extra)} de ${_repartidos.map((x) => x['descripcion'] ?? 'otros').join(', ')} repartido en el costo',
+    ].where((t) => t.isNotEmpty).join('. ');
     String? folio;
     final ok = await intentar(context, () async {
       folio = await DatosTaller.entradaCompra({
         'proveedor_id': _proveedor,
         'factura': _factura.text,
-        'nota': _nota.text,
+        'nota': nota,
         if (_xml != null) 'xml': _xml,
         'lineas': [
           for (final x in _renglones)
             {
               'refaccion_id': x.r['id'],
               'cantidad': _num(x.cantidad.text),
-              'costo_unitario': _num(x.costo.text),
+              'costo_unitario': ((_num(x.costo.text) ?? 0) * f * 10000).round() / 10000,
               if (x.concepto != null) 'concepto': x.concepto,
             },
         ],
@@ -381,17 +420,33 @@ class _CompraScreenState extends State<CompraScreen> {
           const Text('Costos sin IVA. El costo se llena con el último que se pagó.', style: TextStyle(fontSize: 12, color: Colors.grey)),
           if (_sinLigar.isNotEmpty)
             Card(
-              color: const Color(0xFFFFF3E0),
+              color: Colors.orange.withValues(alpha: 0.14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: Colors.orange.withValues(alpha: 0.5)),
+              ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('Conceptos sin refacción (${_sinLigar.length})', style: tema.textTheme.titleSmall),
-                  const Text('Lígalos a una refacción o dala de alta. Los que dejes así (flete, mano de obra) no entran al almacén.',
+                  const Text(
+                      'Lígalos a una refacción o dala de alta. Los que dejes así (flete, mano de obra) no entran al almacén; '
+                      'los marcados (flete, envío) se reparten en el costo de las piezas.',
                       style: TextStyle(fontSize: 12)),
                   for (final x in _sinLigar)
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
+                      leading: Checkbox(
+                        value: _repartir.contains(x['indice']),
+                        onChanged: (v) => setState(() {
+                          if (v == true) {
+                            _repartir.add(x['indice']);
+                          } else {
+                            _repartir.remove(x['indice']);
+                          }
+                        }),
+                      ),
                       title: Text('${x['descripcion'] ?? '—'}'),
                       subtitle: Text([
                         '${_txt(x['cantidad'] as num?)} ${x['unidad'] ?? ''}'.trim(),
@@ -402,6 +457,15 @@ class _CompraScreenState extends State<CompraScreen> {
                         TextButton(onPressed: () => _ligar(x), child: const Text('Elegir')),
                         TextButton(onPressed: () => _ligar(x, nueva: true), child: const Text('Nueva')),
                       ]),
+                    ),
+                  if (_extra > 0 && _subtotal > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        'Se reparten ${pesos(_extra)} en el costo de las piezas '
+                        '(+${((_factor - 1) * 100).toStringAsFixed(1)} %).',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                 ]),
               ),
@@ -444,7 +508,13 @@ class _CompraScreenState extends State<CompraScreen> {
                           controller: x.costo,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(labelText: 'Costo c/u', prefixText: r'$ '),
+                          decoration: InputDecoration(
+                            labelText: 'Costo c/u',
+                            prefixText: r'$ ',
+                            helperText: _factor != 1 && _num(x.costo.text) != null
+                                ? 'Con lo repartido: ${pesos(_num(x.costo.text)! * _factor)}'
+                                : null,
+                          ),
                         ),
                       ),
                     ]),
@@ -673,7 +743,7 @@ class _FacturaAlmacenScreenState extends State<FacturaAlmacenScreen> {
                       const SizedBox(height: 8),
                       for (final c in enviados)
                         Card(
-                          color: const Color(0xFFE8F5E9),
+                          color: Colors.green.withValues(alpha: 0.14),
                           child: ListTile(
                             leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF2E7D32)),
                             title: Text('${c['descripcion'] ?? '—'}'),

@@ -1178,7 +1178,7 @@ class _RefaccionesOtState extends State<RefaccionesOt> {
                             '${(unidadesMedida[l['unidad_medida']] ?? '').toLowerCase()}'),
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       Text(pesos(l['importe'] as num?),
-                          style: TextStyle(color: ((l['importe'] as num?) ?? 0) < 0 ? const Color(0xFF2E7D32) : null)),
+                          style: TextStyle(color: ((l['importe'] as num?) ?? 0) < 0 ? const Color(0xFF43A047) : null)),
                       if (widget.administra && l['origen'] != 'factura')
                         IconButton(
                           tooltip: 'Devolver al almacén',
