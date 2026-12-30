@@ -1,4 +1,7 @@
+import 'package:excel/excel.dart' as xls;
 import 'package:flutter/material.dart';
+
+import '../data/descarga.dart';
 
 import '../data/elegir_archivo.dart';
 import '../data/repositorio.dart' show mensajeDeError;
@@ -24,9 +27,10 @@ List<Fila> leerTarifas(String texto, {String moneda = 'USD'}) {
   var cDestino = col((h) => h.contains('DESTINO') && !h.contains('EDO'));
   var cFlete = col((h) => h.contains('CARRIER') || h.contains('FLETE') || h.contains('TARIFA'));
   var cCruce = col((h) => h.contains('CRUCE') || h.contains('CROSS'));
+  var cMoneda = col((h) => h.contains('MONEDA') || h.contains('CURRENCY'));
   final conEncabezado = cCliente >= 0 && cOrigen >= 0 && cDestino >= 0;
   if (!conEncabezado) {
-    (cCliente, cOrigen, cEdoOrigen, cDestino, cEdoDestino, cFlete, cCruce) = (0, 1, 2, 3, 4, 5, 6);
+    (cCliente, cOrigen, cEdoOrigen, cDestino, cEdoDestino, cFlete, cCruce, cMoneda) = (0, 1, 2, 3, 4, 5, 6, 7);
   }
   String celda(List<String> f, int i) => i < 0 || i >= f.length ? '' : f[i].trim();
   return [
@@ -40,9 +44,54 @@ List<Fila> leerTarifas(String texto, {String moneda = 'USD'}) {
           'edo_destino': celda(partir(l), cEdoDestino),
           'flete': leerDinero(celda(partir(l), cFlete)),
           'cruce': leerDinero(celda(partir(l), cCruce)),
-          'moneda': moneda,
+          'moneda': switch (normal(celda(partir(l), cMoneda))) {
+            final m when m.contains('MXN') || m.contains('PESO') => 'MXN',
+            final m when m.contains('USD') || m.contains('DLL') || m.contains('DOLAR') => 'USD',
+            _ => moneda,
+          },
         }
   ];
+}
+
+/// Columnas del formato de tarifas (el mismo orden que lee [leerTarifas]).
+const columnasFormatoTarifas = ['Cliente', 'Origen', 'Edo. Origen', 'Destino', 'Edo. Destino', 'Carrier', 'Cruce', 'Moneda'];
+
+/// Formato de Excel para llenar las tarifas: hoja "Tarifas" con los
+/// encabezados e "Instrucciones" con un ejemplo.
+List<int>? formatoTarifas() {
+  final libro = xls.Excel.createExcel();
+  libro.rename('Sheet1', 'Tarifas');
+  final h = libro['Tarifas'];
+  final enc = xls.CellStyle(
+    bold: true,
+    backgroundColorHex: xls.ExcelColor.fromHexString('FF1F3864'),
+    fontColorHex: xls.ExcelColor.fromHexString('FFFFFFFF'),
+  );
+  h.appendRow([for (final c in columnasFormatoTarifas) xls.TextCellValue(c)]);
+  for (var i = 0; i < columnasFormatoTarifas.length; i++) {
+    h.cell(xls.CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0)).cellStyle = enc;
+    h.setColumnWidth(i, i == 0 ? 30 : (i == 7 ? 10 : 18));
+  }
+  final ins = libro['Instrucciones'];
+  for (final r in [
+    ['Cómo llenar la hoja "Tarifas"'],
+    ['Un renglón por ruta de cada cliente. No cambies los encabezados ni el orden de las columnas.'],
+    ['Cliente: como se escribe en los servicios. Si no está en el catálogo, el sistema lo crea.'],
+    ['Origen y Destino: nombre del lugar (igual que en Lugares, para que el precio se sugiera solo).'],
+    ['Edo. Origen / Edo. Destino: estado (opcional).'],
+    ['Carrier: importe del flete. Cruce: importe del cruce (vacío si no cruza). Solo números, sin texto.'],
+    ['Moneda: USD o MXN (vacío = la que elijas al importar).'],
+    ['Si la ruta ya existe (mismo cliente, origen y destino) se actualiza el precio.'],
+    [''],
+    ['Ejemplo (no lo copies a la hoja Tarifas):'],
+    columnasFormatoTarifas,
+    ['CLIENTE EJEMPLO', 'BODEGA EJEMPLO', 'NUEVO LEON', 'STX', 'TAMAULIPAS', '850', '120', 'USD'],
+  ]) {
+    ins.appendRow([for (final c in r) xls.TextCellValue(c)]);
+  }
+  ins.setColumnWidth(0, 30);
+  libro.setDefaultSheet('Tarifas');
+  return libro.encode();
 }
 
 /// Tarifas de todos los clientes, con búsqueda e importación del Excel de facturación.
@@ -64,6 +113,17 @@ class _TarifasScreenState extends State<TarifasScreen> {
     });
   }
 
+  void _descargarFormato() {
+    if (!puedeDescargar) {
+      avisar(context, 'Descarga el formato desde el panel web (PC) y súbelo lleno desde ahí');
+      return;
+    }
+    final bytes = formatoTarifas();
+    if (bytes != null) {
+      descargarArchivo('Formato_tarifas_STX.xlsx', bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    }
+  }
+
   Future<void> _importar() async {
     final a = await elegirArchivo(const ['xlsx', 'xls', 'csv', 'txt']);
     if (a == null || !mounted) return;
@@ -72,13 +132,13 @@ class _TarifasScreenState extends State<TarifasScreen> {
       final n = a.nombre.toLowerCase();
       texto = n.endsWith('.xlsx') || n.endsWith('.xls') ? textoDeExcel(a.bytes) : String.fromCharCodes(a.bytes);
     } catch (e) {
-      avisar(context, 'No se pudo leer el archivo: ${mensajeDeError(e)}');
+      avisar(context, 'No se pudo leer el archivo. Descarga el formato (menú de Excel), llénalo y súbelo.');
       return;
     }
     var moneda = 'USD';
     var filas = leerTarifas(texto, moneda: moneda);
     if (filas.isEmpty) {
-      avisar(context, 'No se encontraron tarifas en el archivo');
+      avisar(context, 'No se encontraron tarifas. Descarga el formato (menú de Excel), llénalo y súbelo.');
       return;
     }
     final clientes = {for (final f in filas) normal('${f['cliente']}')}.length;
@@ -113,7 +173,7 @@ class _TarifasScreenState extends State<TarifasScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    filas = [for (final f in filas) {...f, 'moneda': moneda}];
+    filas = leerTarifas(texto, moneda: moneda); // la moneda elegida aplica a los renglones sin moneda
     try {
       final r = await widget.fuente.importarTarifas(filas);
       if (!mounted) return;
@@ -133,7 +193,15 @@ class _TarifasScreenState extends State<TarifasScreen> {
         title: const Text('Tarifas'),
         actions: [
           if (FuenteOps.comercial)
-            TextButton.icon(onPressed: _importar, icon: const Icon(Icons.upload_file), label: const Text('Importar Excel')),
+            PopupMenuButton<String>(
+              tooltip: 'Excel de tarifas',
+              icon: const Icon(Icons.table_view_outlined),
+              onSelected: (v) => v == 'formato' ? _descargarFormato() : _importar(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'formato', child: ListTile(leading: Icon(Icons.download), title: Text('Descargar formato'))),
+                PopupMenuItem(value: 'importar', child: ListTile(leading: Icon(Icons.upload_file), title: Text('Subir formato lleno'))),
+              ],
+            ),
           IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar),
         ],
       ),
@@ -159,8 +227,8 @@ class _TarifasScreenState extends State<TarifasScreen> {
               if (snap.data!.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24),
-                  child: Text('Sin tarifas. Importa el Excel que comparte Facturación (Cliente, Origen, Edo. Origen, Destino, '
-                      'Edo. Destino, Carrier, Cruce).', textAlign: TextAlign.center),
+                  child: Text('Sin tarifas. En el menú de Excel (arriba) descarga el formato, llénalo con las tarifas de '
+                      'Facturación y súbelo.', textAlign: TextAlign.center),
                 ),
               for (final t in lista)
                 Card(

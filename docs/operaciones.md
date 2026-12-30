@@ -274,3 +274,12 @@ Quién hace qué:
 - **Indicadores por cliente**: servicios, % a tiempo contra la cita (tolerancia 15 min),
   rojos, imprevistos, espera promedio en carga, sin POD, por facturar, facturados, importes y
   reclamos. Excel con hoja de indicadores y servicios por semana.
+
+## 3.5.1 · Formato de tarifas
+
+- **Tarifas → menú de Excel**: **Descargar formato** (hoja "Tarifas" con las columnas
+  Cliente, Origen, Edo. Origen, Destino, Edo. Destino, Carrier, Cruce, Moneda, y hoja
+  "Instrucciones" con un ejemplo) y **Subir formato lleno**. La descarga es en el panel web (PC).
+- Se arregló el error "Reached Max (16384) or (XFD) columns" al subir un Excel con formato
+  aplicado a columnas o filas enteras: si el lector normal no puede, se usa uno de respaldo.
+  Aplica también a "Subir Excel" de Pegar lista.

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/elegir_archivo.dart';
-
+import '../data/leer_xlsx.dart';
 import '../data/repositorio.dart' show mensajeDeError;
 import '../taller/comun.dart';
 import '../taller/datos_taller.dart' show Fila, fechaIso;
@@ -55,7 +55,13 @@ class _Renglon {
 
 /// Primera hoja de un Excel como texto separado por tabuladores.
 String textoDeExcel(List<int> bytes) {
-  final x = Excel.decodeBytes(bytes);
+  final Excel x;
+  try {
+    x = Excel.decodeBytes(bytes);
+  } catch (_) {
+    // Archivos que el paquete no abre (formato en columnas enteras, etc.)
+    return leerXlsxComoTexto(bytes);
+  }
   final hoja = x.tables.values.firstOrNull;
   if (hoja == null) return '';
   String celda(Data? d) {

@@ -1,12 +1,13 @@
 name: stx_control_patio
 description: "A new Flutter project."
 publish_to: 'none'
-version: 3.5.0+53
+version: 3.5.1+54
 
 environment:
   sdk: ^3.10.7
 
 dependencies:
+  archive: ^3.6.1
   excel: ^4.0.6
   file_picker: ^10.3.3
   firebase_app_installations: ^0.5.1
@@ -26,6 +27,7 @@ dependencies:
   url_launcher: ^6.3.2
   uuid: ^4.6.0
   web: ^1.1.1
+  xml: ^6.6.1
 
 dev_dependencies:
   flutter_test:

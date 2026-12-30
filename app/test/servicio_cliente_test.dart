@@ -1,13 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
+import 'package:excel/excel.dart' as xls;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stx_control_patio/operaciones/clientes_screen.dart';
 import 'package:stx_control_patio/operaciones/datos_ops.dart';
 import 'package:stx_control_patio/operaciones/detalle_ops_screen.dart';
 import 'package:stx_control_patio/operaciones/indicadores_clientes_screen.dart';
+import 'package:stx_control_patio/data/leer_xlsx.dart';
 import 'package:stx_control_patio/operaciones/movimiento_ops_screen.dart';
+import 'package:stx_control_patio/operaciones/pegar_lista_screen.dart' show textoDeExcel;
 import 'package:stx_control_patio/operaciones/servicio_cliente_screen.dart';
 import 'package:stx_control_patio/operaciones/tarifas_screen.dart';
 import 'package:stx_control_patio/theme.dart';
@@ -154,6 +158,47 @@ void main() {
       expect(sin.single['destino'], 'DALLAS');
       expect(sin.single['flete'], 2000);
       expect(sin.single['moneda'], 'MXN');
+    });
+
+    test('el formato de tarifas se llena y se vuelve a leer', () {
+      final libro = xls.Excel.decodeBytes(formatoTarifas()!);
+      expect(libro.tables.keys.first, 'Tarifas');
+      expect(leerTarifas(textoDeExcel(formatoTarifas()!)), isEmpty, reason: 'el formato vacío no trae tarifas');
+      libro['Tarifas'].appendRow([
+        for (final v in ['CLIENTE UNO', 'BODEGA A', 'NL', 'STX', 'TAMPS']) xls.TextCellValue(v),
+        xls.DoubleCellValue(850),
+        xls.DoubleCellValue(120),
+        xls.TextCellValue('MXN'),
+      ]);
+      final t = leerTarifas(textoDeExcel(libro.encode()!));
+      expect(t.single['cliente'], 'CLIENTE UNO');
+      expect(t.single['flete'], 850);
+      expect(t.single['cruce'], 120);
+      expect(t.single['moneda'], 'MXN');
+    });
+
+    test('lee un xlsx con formato en columnas enteras (hasta XFD)', () {
+      List<int> u(String x) => x.codeUnits;
+      final zip = Archive()
+        ..addFile(ArchiveFile.string('xl/workbook.xml',
+            '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Hoja" sheetId="1" r:id="rId1"/></sheets></workbook>'))
+        ..addFile(ArchiveFile.string('xl/_rels/workbook.xml.rels',
+            '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'))
+        ..addFile(ArchiveFile.string('xl/sharedStrings.xml',
+            '<sst><si><t>Cliente</t></si><si><t>Origen</t></si><si><t>Destino</t></si><si><t>Carrier</t></si><si><t>CRUCE</t></si>'
+            '<si><r><t>CLIENTE </t></r><r><t>DOS</t></r></si><si><t>BODEGA B</t></si><si><t>LAREDO</t></si></sst>'))
+        ..addFile(ArchiveFile('xl/worksheets/sheet1.xml', 0, u(
+            '<worksheet><cols><col min="1" max="16384" width="12" style="1"/></cols><sheetData>'
+            '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c><c r="E1" t="s"><v>4</v></c><c r="XFD1" s="1"/></row>'
+            '<row r="2"><c r="A2" t="s"><v>5</v></c><c r="B2" t="s"><v>6</v></c><c r="C2" t="s"><v>7</v></c><c r="D2"><v>1750</v></c><c r="E2"><v>120.5</v></c></row>'
+            '<row r="3"><c r="A3" s="1"/></row>'
+            '</sheetData></worksheet>')));
+      final bytes = ZipEncoder().encode(zip)!;
+      expect(leerXlsxComoTexto(bytes), 'Cliente\tOrigen\tDestino\tCarrier\tCRUCE\nCLIENTE DOS\tBODEGA B\tLAREDO\t1750\t120.5');
+      final t = leerTarifas(leerXlsxComoTexto(bytes));
+      expect(t.single['cliente'], 'CLIENTE DOS');
+      expect(t.single['flete'], 1750);
+      expect(t.single['cruce'], 120.5);
     });
 
     test('busca la tarifa por ruta sin importar acentos ni nombre parcial', () {
