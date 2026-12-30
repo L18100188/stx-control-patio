@@ -3164,6 +3164,72 @@ select pruebas.ok((select l ->> 'estado' = 'NUEVO LEÓN' and l ->> 'ciudad' = 'A
                     where l ->> 'nombre' = 'BODEGA ESTADO'), 'OPS-74 El lugar guarda país, estado, ciudad y dirección');
 reset role;
 
+-- 3.5.0: servicio a cliente completo
+update perfiles set activo = true, rol = 'consulta', modulos = '{ops_servicio}' where id = '00000000-0000-0000-0000-0000000000b5';
+update perfiles set activo = true, rol = 'consulta', modulos = '{ops_consulta}' where id = '00000000-0000-0000-0000-0000000000b4';
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+create temp table _cli (id uuid, mov uuid);
+grant all on _cli to authenticated;
+insert into _cli (id) select ops_guardar_cliente(jsonb_build_object('nombre', 'Cliente Prueba Uno', 'rfc', 'cpu010101aaa',
+  'contactos', jsonb_build_array(jsonb_build_object('nombre', 'Contacto Uno', 'whatsapp', '5550000001', 'correo', 'c1@ejemplo.test', 'recibe_estatus', true)),
+  'correos', 'c1@ejemplo.test', 'instrucciones', 'Llamar antes de llegar'));
+select pruebas.ok((select c ->> 'nombre' = 'CLIENTE PRUEBA UNO' and c ->> 'rfc' = 'CPU010101AAA' and jsonb_array_length(c -> 'contactos') = 1
+                     from ops_cliente((select id from _cli)) c), 'OPS-75 Servicio a cliente da de alta un cliente con contactos');
+select pruebas.falla(format('select ops_guardar_cliente(%L)', '{"nombre": "cliente prueba uno"}'), 'Ya existe el cliente',
+  'OPS-76 No se duplica un cliente');
+select pruebas.ok((select (r ->> 'nuevas')::int = 2 and (r ->> 'clientes_nuevos')::int = 1 and (r ->> 'omitidas')::int = 1
+                     from ops_importar_tarifas(jsonb_build_array(
+                       jsonb_build_object('cliente', 'Cliente Prueba Uno', 'origen', 'Bodega A', 'edo_origen', 'NL', 'destino', 'Laredo TX', 'edo_destino', 'TX', 'flete', 400, 'cruce', 100),
+                       jsonb_build_object('cliente', 'Cliente Prueba Dos', 'origen', 'Bodega B', 'destino', 'Laredo TX', 'flete', 1500.5, 'cruce', 100),
+                       jsonb_build_object('cliente', '', 'origen', 'X', 'destino', 'Y'))) r),
+  'OPS-77 Importa el Excel de tarifas y crea el cliente que falta');
+select pruebas.ok((select (r ->> 'actualizadas')::int = 1 from ops_importar_tarifas(jsonb_build_array(
+                     jsonb_build_object('cliente', 'CLIENTE PRUEBA UNO', 'origen', 'bodega a', 'destino', 'laredo tx', 'flete', 420, 'cruce', 110))) r),
+  'OPS-78a Volver a importar cuenta como actualizada');
+select pruebas.ok((select count(*) = 1 and min(flete) = 420 and min(cruce) = 110 from ops_tarifas
+                    where cliente_id = (select id from _cli) and origen = 'BODEGA A'),
+  'OPS-78 Volver a importar actualiza la tarifa (no la duplica)');
+select ops_guardar_plantilla(jsonb_build_object('cliente_id', (select id from _cli), 'nombre', 'Expo Laredo',
+  'datos', jsonb_build_object('tipo', 'viaje_nacional', 'area', 'nacional', 'origen', 'BODEGA A', 'destino', 'STX')));
+select pruebas.ok((select jsonb_array_length(c -> 'lista_plantillas') = 1 and jsonb_array_length(c -> 'lista_tarifas') = 1
+                     from ops_cliente((select id from _cli)) c), 'OPS-79 Plantillas y tarifas del cliente');
+-- Servicio con precio, documentos y cierre
+update _cli set mov = (ops_guardar_movimiento(jsonb_build_object('tipo', 'viaje_nacional', 'area', 'nacional', 'caja', 'CLI-1',
+  'cliente', 'Cliente Prueba Uno', 'origen', 'BODEGA A', 'destino', 'STX', 'linea_id', (select id from empresas where nombre = 'STX'),
+  'hora_cita', '10:00')) ->> 'id')::uuid;
+select ops_precio((select mov from _cli), 420, 'USD');
+select pruebas.falla(format('select ops_facturacion(%L, ''listo'')', (select mov from _cli)), 'no está entregado',
+  'OPS-80 No se cierra para facturar si no está entregado');
+reset role;
+update ops_movimientos set estado_op = 'entregado', hora_llegada = (current_date + time '09:50') at time zone 'America/Matamoros'
+ where id = (select mov from _cli);
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+select pruebas.falla(format('select ops_facturacion(%L, ''listo'')', (select mov from _cli)), 'Falta el POD', 'OPS-81 Sin POD no se cierra');
+select ops_agregar_documento((select mov from _cli), 'pod', 'POD firmado', 'mov/' || (select mov from _cli) || '/pod.pdf');
+select ops_facturacion((select mov from _cli), 'listo');
+select pruebas.ok((select f ->> 'precio' = '420.00' and (f ->> 'listo_facturar')::boolean and (f ->> 'documentos')::int = 1
+                          and (f ->> 'pod_recibido')::boolean
+                     from ops_movimiento((select mov from _cli)) f), 'OPS-82 Con POD queda listo para facturar');
+select pruebas.falla(format('select ops_facturacion(%L, ''facturado'', ''F-1'')', (select mov from _cli)), 'Solo facturación',
+  'OPS-83 Servicio a cliente no marca facturado');
+select pruebas.como('00000000-0000-0000-0000-0000000000b4');
+select ops_facturacion((select mov from _cli), 'facturado', 'f-100');
+select pruebas.falla(format('select ops_guardar_cliente(%L)', '{"nombre": "Otro"}'), 'Solo servicio a cliente',
+  'OPS-84 Facturación no da de alta clientes');
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+select pruebas.falla(format('select ops_precio(%L, 1, ''USD'')', (select mov from _cli)), 'Ya está facturado',
+  'OPS-85 Facturado ya no cambia de precio');
+select ops_guardar_llamada(jsonb_build_object('cliente_id', (select id from _cli), 'tipo', 'reclamo', 'nota', 'Llegó tarde la caja',
+  'mov_id', (select mov from _cli)));
+select pruebas.ok((select x ->> 'cliente' = 'CLIENTE PRUEBA UNO' and (x ->> 'servicios')::int = 1 and (x ->> 'a_tiempo')::int = 1
+                          and (x ->> 'facturados')::int = 1 and (x ->> 'importe_usd')::numeric = 420 and (x ->> 'reclamos')::int = 1
+                     from jsonb_array_elements(ops_indicadores_clientes(current_date - 1, current_date + 1)) x
+                    where x ->> 'cliente' = 'CLIENTE PRUEBA UNO'), 'OPS-86 Indicadores por cliente: a tiempo, facturado, importe y reclamos');
+reset role;
+drop table _cli;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off
