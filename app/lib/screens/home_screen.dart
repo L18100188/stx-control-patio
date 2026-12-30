@@ -205,6 +205,8 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (!mounted) return;
+    ops.FuenteOps.comercial = perfil.comercialOps;
+    ops.FuenteOps.factura = perfil.facturaOps;
     await _abrir(crear());
   }
 
@@ -411,6 +413,20 @@ class _HomeScreenState extends State<HomeScreen> {
           const Color(0xFF00695C),
           () => _abrirOps(() => ops.TableroCrucesScreen(
               area: 'nacional', opera: perfil.operaNacional, servicio: perfil.esServicioCliente && !perfil.operaNacional))),
+    if (perfil.comercialOps || perfil.facturaOps)
+      _Opcion(perfil.comercialOps ? 'Mi tablero de servicio' : 'Por facturar', Icons.traffic_outlined,
+          perfil.comercialOps ? 'Semáforo, alertas, estatus al cliente y cierre' : 'Servicios listos para facturar',
+          const Color(0xFFC62828),
+          () => _abrirOps(() => ops.ServicioClienteScreen(filtroInicial: perfil.comercialOps ? null : ops.Semaforo.listo))),
+    if (perfil.comercialOps || perfil.facturaOps)
+      _Opcion('Clientes y tarifas', Icons.business_outlined, 'Catálogo de clientes, contactos, tarifas y plantillas',
+          const Color(0xFF1565C0), () => _abrirOps(() => ops.ClientesScreen())),
+    if (perfil.comercialOps)
+      _Opcion('Llamadas de clientes', Icons.phone_in_talk_outlined, 'Pedidos y reclamos ligados al servicio',
+          const Color(0xFF00838F), () => _abrirOps(() => ops.LlamadasScreen())),
+    if (perfil.comercialOps || perfil.facturaOps)
+      _Opcion('Indicadores por cliente', Icons.insights_outlined, 'Puntualidad, incidencias, cierre y Excel',
+          const Color(0xFF2E7D32), () => _abrirOps(() => ops.IndicadoresClientesScreen())),
     _Opcion('Servicios armados', Icons.assignment_outlined, 'Servicio completo, redondos y stops con sus tramos',
         const Color(0xFF4527A0),
         () => _abrirOps(() => ops.OrdenesScreen(

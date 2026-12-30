@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -73,6 +75,59 @@ class FuenteOps {
       _db.rpc('ops_entregar_turno', params: {'p_area': area, 'p_recibe': recibe, 'p_notas': notas});
 
   Future<void> recibirTurno(String id) => _db.rpc('ops_recibir_turno', params: {'p_id': id});
+
+  // --- 3.5.0: servicio a cliente
+  /// Permisos del usuario en servicio a cliente (se fijan al abrir Operaciones).
+  static bool comercial = false; // clientes, tarifas, precios y cierre
+  static bool factura = false; // marca lo facturado
+
+  Future<List<Fila>> clientes() async => _lista(await _db.rpc('ops_clientes'));
+  Future<Fila> cliente(String id) async => _fila(await _db.rpc('ops_cliente', params: {'p_id': id}));
+  Future<String> guardarCliente(Fila p) async => await _db.rpc('ops_guardar_cliente', params: {'p': p}) as String;
+  Future<List<Fila>> tarifas() async => _lista(await _db.rpc('ops_tarifas'));
+  Future<String> guardarTarifa(Fila p) async => await _db.rpc('ops_guardar_tarifa', params: {'p': p}) as String;
+  Future<Fila> importarTarifas(List<Fila> filas) async => _fila(await _db.rpc('ops_importar_tarifas', params: {'p_filas': filas}));
+  Future<List<Fila>> plantillas() async => _lista(await _db.rpc('ops_plantillas'));
+  Future<String> guardarPlantilla(Fila p) async => await _db.rpc('ops_guardar_plantilla', params: {'p': p}) as String;
+  Future<void> borrarPlantilla(String id) => _db.rpc('ops_borrar_plantilla', params: {'p_id': id});
+  Future<void> precio(String id, num? precio, String moneda) =>
+      _db.rpc('ops_precio', params: {'p_id': id, 'p_precio': precio, 'p_moneda': moneda});
+  Future<List<Fila>> documentos(String mov) async => _lista(await _db.rpc('ops_documentos', params: {'p_mov': mov}));
+  Future<void> facturacion(String id, String accion, {String? folio}) =>
+      _db.rpc('ops_facturacion', params: {'p_id': id, 'p_accion': accion, 'p_folio': folio});
+  Future<String> guardarLlamada(Fila p) async => await _db.rpc('ops_guardar_llamada', params: {'p': p}) as String;
+  Future<void> resolverLlamada(String id, bool resuelta) =>
+      _db.rpc('ops_resolver_llamada', params: {'p_id': id, 'p_resuelta': resuelta});
+  Future<List<Fila>> llamadas(DateTime desde, DateTime hasta) async =>
+      _lista(await _db.rpc('ops_llamadas', params: {'p_desde': fechaIso(desde), 'p_hasta': fechaIso(hasta)}));
+  Future<List<Fila>> indicadoresClientes(DateTime desde, DateTime hasta) async => _lista(
+      await _db.rpc('ops_indicadores_clientes', params: {'p_desde': fechaIso(desde), 'p_hasta': fechaIso(hasta)}));
+
+  /// Sube un documento del movimiento (POD, carta porte, factura, evidencia) y lo registra.
+  Future<void> subirDocumento(String mov, String tipo, String nombre, Uint8List bytes) async {
+    final n = nombre.toLowerCase();
+    final (ext, mime) = n.endsWith('.pdf')
+        ? ('pdf', 'application/pdf')
+        : n.endsWith('.png')
+            ? ('png', 'image/png')
+            : n.endsWith('.webp')
+                ? ('webp', 'image/webp')
+                : ('jpg', 'image/jpeg');
+    final ruta = 'mov/$mov/${DateTime.now().microsecondsSinceEpoch}.$ext';
+    await _db.storage.from('operaciones').uploadBinary(ruta, bytes, fileOptions: FileOptions(contentType: mime));
+    await _db.rpc('ops_agregar_documento', params: {'p_mov': mov, 'p_tipo': tipo, 'p_nombre': nombre, 'p_ruta': ruta});
+  }
+
+  Future<void> borrarDocumento(String id) async {
+    final ruta = await _db.rpc('ops_borrar_documento', params: {'p_id': id}) as String?;
+    if (ruta != null) {
+      try {
+        await _db.storage.from('operaciones').remove([ruta]);
+      } catch (_) {}
+    }
+  }
+
+  Future<String> urlDocumento(String ruta) => _db.storage.from('operaciones').createSignedUrl(ruta, 600);
 
   Future<void> guardarJornada(String operador, DateTime fecha, String? estado, {String? nota}) => _db.rpc(
       'ops_guardar_jornada',
@@ -350,4 +405,84 @@ String mensajeUnidadesTsi(List<Fila> unidades, DateTime fecha) {
       '• ${u['numero']}${u['operador_asignado'] != null ? ' · ${u['operador_asignado']}' : ''}'
           '${u['libre_en'] != null ? ' · libre en ${u['libre_en']}' : (u['ubicacion'] == 'patio' ? ' · en patio STX' : '')}',
   ].join('\n');
+}
+
+// --- Servicio a cliente
+const tiposDocumentoOps = {
+  'pod': 'POD',
+  'carta_porte': 'Carta porte',
+  'factura': 'Factura',
+  'evidencia': 'Evidencia',
+  'otro': 'Otro',
+};
+
+const tiposLlamada = {
+  'pedido': 'Pedido',
+  'reclamo': 'Reclamo',
+  'consulta': 'Consulta',
+  'seguimiento': 'Seguimiento',
+  'otro': 'Otro',
+};
+
+/// "$1,750.00 USD"
+String dinero(Object? v, [String? moneda]) {
+  final n = v is num ? v : num.tryParse('$v');
+  if (n == null) return '';
+  final partes = n.toStringAsFixed(2).split('.');
+  final ent = partes[0].replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},');
+  return '\$$ent.${partes[1]}${moneda == null ? '' : ' $moneda'}';
+}
+
+/// "$1,750.00", "1750", "1.750,00" → 1750
+num? leerDinero(String s) {
+  var t = s.replaceAll(RegExp(r'[^0-9.,-]'), '');
+  if (t.isEmpty) return null;
+  if (t.contains(',') && t.contains('.')) {
+    t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replaceAll('.', '').replaceAll(',', '.') : t.replaceAll(',', '');
+  } else if (t.contains(',')) {
+    final dec = t.split(',').last;
+    t = dec.length == 2 ? t.replaceAll(',', '.') : t.replaceAll(',', '');
+  }
+  return num.tryParse(t);
+}
+
+/// Semáforo de servicio a cliente para un movimiento.
+enum Semaforo {
+  atencion('Atención', Color(0xFFC62828)),
+  porAsignar('Por asignar', Color(0xFFEF6C00)),
+  enRuta('En ruta', Color(0xFF1565C0)),
+  sinPod('Entregado sin POD', Color(0xFF6A1B9A)),
+  porCerrar('Por cerrar', Color(0xFF00838F)),
+  listo('Listo para facturar', Color(0xFF2E7D32)),
+  facturado('Facturado', Color(0xFF546E7A));
+
+  final String titulo;
+  final Color color;
+  const Semaforo(this.titulo, this.color);
+}
+
+bool sinPodRequerido(Fila m) => const ['trompo', 'recepcion_externo', 'entrega_externo'].contains(m['tipo']);
+
+Semaforo? semaforoDe(Fila m) {
+  final op = m['estado_op'];
+  if (op == 'cancelado') return null;
+  if (m['facturado'] == true) return Semaforo.facturado;
+  if (m['listo_facturar'] == true) return Semaforo.listo;
+  if (op == 'entregado') {
+    return m['pod_recibido'] == true || sinPodRequerido(m) ? Semaforo.porCerrar : Semaforo.sinPod;
+  }
+  if (motivoAtencion(m).isNotEmpty) return Semaforo.atencion;
+  if (op == 'pendiente') return Semaforo.porAsignar;
+  return Semaforo.enRuta;
+}
+
+/// Por qué un movimiento pide atención (rojo, imprevisto o cita).
+String motivoAtencion(Fila m) {
+  final u = m['ultimo_seguimiento'];
+  return [
+    if (u is Map && u['tipo'] == 'rojo') 'Rojo en aduana',
+    if (u is Map && u['tipo'] == 'imprevisto') 'Imprevisto${u['nota'] != null ? ': ${u['nota']}' : ''}',
+    if (m['cita_estado'] == 'vencida') 'Cita vencida',
+    if (m['cita_estado'] == 'en_riesgo') 'Cita en riesgo',
+  ].join(' · ');
 }

@@ -4,7 +4,9 @@ import '../data/repositorio.dart' show mensajeDeError;
 import '../taller/comun.dart';
 import '../taller/datos_taller.dart' show Fila, fechaCorta;
 import '../util.dart';
+import 'cierre_ops.dart';
 import 'datos_ops.dart';
+import 'llamadas_screen.dart' show registrarLlamada;
 import 'mensajes_ops.dart';
 import 'movimiento_ops_screen.dart';
 
@@ -135,6 +137,12 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
             title: Text(m == null ? 'Movimiento' : '${m['folio']}'),
             actions: [
               if (m != null) ...[
+                IconButton(
+                  tooltip: 'Registrar llamada del cliente',
+                  icon: const Icon(Icons.add_call),
+                  onPressed: () => registrarLlamada(context, _f,
+                      cliente: texto(m['cliente']).isEmpty ? null : texto(m['cliente']), movId: widget.id, folio: '${m['folio']}'),
+                ),
                 IconButton(
                   tooltip: 'Mensaje para WhatsApp o correo',
                   icon: const Icon(Icons.forum_outlined),
@@ -356,6 +364,8 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
           ]),
         ),
       ],
+      if (m['estado_op'] != 'cancelado' && (FuenteOps.comercial || FuenteOps.factura || widget.opera))
+        CierreOps(fuente: _f, m: m, opera: widget.opera, alCambiar: _recargar),
       const SizedBox(height: 8),
       Text('Horas', style: tema.textTheme.titleMedium),
       Card(
@@ -403,7 +413,15 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
         'docs' => 'Documentos: ${estadosDocs[h['de']] ?? '—'} → ${estadosDocs[h['a']] ?? h['a']}',
         'op' => '${estadosOp[h['de']] ?? '—'} → ${estadosOp[h['a']] ?? h['a']}',
         'asignacion' => 'Asignación: ${h['de'] ?? 'sin asignar'} → ${h['a'] ?? 'sin asignar'}',
-        'marca' => 'Marcas actualizadas',
+        'marca' => switch (h['a']) {
+            'listo' => 'Listo para facturar',
+            'facturado' => 'Facturado',
+            'quitar_listo' => 'Se quitó "listo para facturar"',
+            'quitar_facturado' => 'Se quitó "facturado"',
+            final String a when tiposDocumentoOps.containsKey(a) => 'Documento ${tiposDocumentoOps[a]}',
+            _ when '${h['nota']}'.startsWith('Precio') => 'Precio: ${h['de'] ?? '—'} → ${h['a'] ?? '—'}',
+            _ => 'Marcas actualizadas',
+          },
         'seguimiento' => tiposSeguimiento[h['a']]?.$1 ?? '${h['a']}',
         'oferta' => switch (h['a']) {
             'ofrecido' => 'Ofrecido',

@@ -60,6 +60,14 @@ class Perfil {
   bool get veNacional => operaNacional || !operaCruces;
 
   /// Servicio a cliente: da de alta solicitudes de STX; despacho asigna.
+  /// Servicio a cliente comercial: clientes, tarifas, precios y cierre (igual que _ops_comercial).
+  bool get comercialOps =>
+      esAdmin || modulos.any((m) => const {'ops_servicio', 'ops_supervisor', 'ops_manager'}.contains(m));
+
+  /// Facturación (consulta de operaciones): marca lo facturado (igual que _ops_factura).
+  bool get facturaOps =>
+      esAdmin || modulos.any((m) => const {'ops_consulta', 'ops_supervisor', 'ops_manager'}.contains(m));
+
   bool get esServicioCliente => !operaCruces && modulos.contains('ops_servicio');
 
   bool get autorizaAnomalias => esAdmin || (rol == Rol.despachador && puedeAutorizar);

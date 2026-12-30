@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import '../data/repositorio.dart' show mensajeDeError;
 import '../taller/comun.dart';
 import '../taller/datos_taller.dart' show Fila, fechaIso;
+import 'clientes_screen.dart' show resumenPlantilla;
 import 'datos_ops.dart';
+import 'tarifas_screen.dart' show tarifaPara;
 import 'lugares_screen.dart' show elegirEstado, tiposLugar, ubicacionLugar;
 
 /// Alta, edición o copia de un movimiento. Revisa la disponibilidad
@@ -109,6 +111,12 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   final _notas = TextEditingController();
 
   final Map<String, Fila> _rec = {};
+  // Servicio a cliente: catálogo, tarifas, plantillas y precio
+  List<Fila> _catClientes = const [];
+  List<Fila> _catTarifas = const [];
+  List<Fila> _catPlantillas = const [];
+  final _precio = TextEditingController();
+  String _moneda = 'USD';
   Object? _error;
   bool _guardando = false;
 
@@ -153,6 +161,8 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       _t.carga = m['carga'] as String? ?? 'cargada';
       _lineaId = m['linea_id'] as String?;
       _cliente.text = texto(m['cliente']);
+      if (!widget.copiar && m['precio'] != null) _precio.text = '${m['precio']}';
+      _moneda = m['moneda'] as String? ?? 'USD';
       _t.origen = _nulo(texto(m['origen']));
       _t.destino = _nulo(texto(m['destino']));
       _avcTipo = m['avc_tipo'] as String?;
@@ -186,7 +196,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     for (final t in _tramos) {
       t.dispose();
     }
-    for (final c in [_caja, _guia, _cliente, _autorizo, _notas, _refExterna]) {
+    for (final c in [_caja, _guia, _cliente, _autorizo, _notas, _refExterna, _precio]) {
       c.dispose();
     }
     super.dispose();
@@ -199,6 +209,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       for (final a in areas) {
         _rec[a] = await _f.recursos(_t.fecha, a);
       }
+      if (_catClientes.isEmpty) await _cargarCatalogo();
       if (!mounted) return;
       setState(() {
         if (widget.servicio && !_externo) _lineaId = _recursos?['linea_stx'] as String? ?? _lineaId;
@@ -211,6 +222,135 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
+  }
+
+  /// Clientes, tarifas y plantillas (si el usuario no los ve, el formulario sigue sin ellos).
+  Future<void> _cargarCatalogo() async {
+    try {
+      final r = await Future.wait([_f.clientes(), _f.tarifas(), _f.plantillas()]);
+      _catClientes = [for (final c in r[0]) if (c['activo'] != false) c];
+      _catTarifas = r[1];
+      _catPlantillas = r[2];
+    } catch (_) {}
+  }
+
+  Fila? get _clienteCat {
+    final n = _cliente.text.trim().toUpperCase();
+    return n.isEmpty ? null : _catClientes.where((c) => '${c['nombre']}'.toUpperCase() == n).firstOrNull;
+  }
+
+  bool get _ponePrecio => FuenteOps.comercial;
+
+  /// Precio sugerido por la tarifa del cliente: carrier, más el cruce si el servicio cruza.
+  (num, String, String)? get _sugerido {
+    final c = _clienteCat;
+    if (c == null) return null;
+    final tarifas = [for (final t in _catTarifas) if (t['cliente_id'] == c['id']) t];
+    final viaje = _t.esViaje ? _t : (_otro?.esViaje == true ? _otro! : _t);
+    final t = tarifaPara(tarifas, viaje.origen, viaje.destino) ??
+        (_otro != null ? tarifaPara(tarifas, _t.origen ?? _otro!.origen, _otro!.destino ?? _t.destino) : null);
+    if (t == null) return null;
+    final cruza = _cruceT != null;
+    final flete = (t['flete'] as num?) ?? 0;
+    final cruce = cruza ? (t['cruce'] as num?) ?? 0 : 0;
+    final detalle = cruza && cruce > 0 ? 'Carrier ${dinero(flete)} + cruce ${dinero(cruce)}' : 'Carrier ${dinero(flete)}';
+    return (flete + cruce, '${t['moneda'] ?? 'USD'}', detalle);
+  }
+
+  // --- Plantillas
+  Fila _datosPlantilla() => {
+        'tipo': _t.tipo,
+        'area': _t.area,
+        'sentido': _sentido,
+        'carga': _t.carga,
+        'origen': _t.origen,
+        'destino': _t.destino,
+        'paradas': [for (final x in _t.paradas) if (x != null && x.isNotEmpty) x],
+        'linea_id': _lineaId,
+        'cliente': _cliente.text.trim(),
+        'notas': _notas.text.trim(),
+        'servicio_completo': _otro != null,
+        if (_otro != null) ...{'otro_origen': _otro!.origen, 'otro_destino': _otro!.destino},
+        'redondo': _reg != null,
+        'ext': _ext,
+        'ext_linea': _extLinea,
+      };
+
+  Future<void> _guardarPlantilla() async {
+    final c = _clienteCat;
+    final nombre = await pedirMotivo(context, 'Guardar como plantilla',
+        ayuda: c == null ? 'Nombre (para todos los clientes)' : 'Nombre (de ${c['nombre']})');
+    if (nombre == null || !mounted) return;
+    if (await intentar(context,
+        () => _f.guardarPlantilla({'cliente_id': c?['id'], 'nombre': nombre, 'datos': _datosPlantilla()}),
+        exito: 'Plantilla guardada')) {
+      _catPlantillas = await _f.plantillas().catchError((_) => _catPlantillas);
+    }
+  }
+
+  Future<void> _usarPlantilla() async {
+    final c = _clienteCat;
+    final lista = [
+      for (final p in _catPlantillas)
+        if (c == null || p['cliente_id'] == null || p['cliente_id'] == c['id']) p
+    ];
+    final p = await showModalBottomSheet<Fila>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SizedBox(
+        height: MediaQuery.of(ctx).size.height * 0.6,
+        child: lista.isEmpty
+            ? const Center(child: Text('Sin plantillas. Llena el formulario y usa "Guardar como plantilla".'))
+            : ListView(children: [
+                for (final x in lista)
+                  ListTile(
+                    leading: const Icon(Icons.bookmark_outline),
+                    title: Text('${x['nombre']}${x['cliente'] != null ? ' · ${x['cliente']}' : ''}'),
+                    subtitle: Text(resumenPlantilla(Map<String, dynamic>.from(x['datos'] as Map? ?? const {}))),
+                    onTap: () => Navigator.pop(ctx, x),
+                  ),
+              ]),
+      ),
+    );
+    if (p == null || !mounted) return;
+    _aplicarPlantilla(Map<String, dynamic>.from(p['datos'] as Map? ?? const {}));
+  }
+
+  void _aplicarPlantilla(Fila d) {
+    final area = d['area'] as String? ?? _t.area;
+    if (area != _t.area && !widget.elegirArea) {
+      avisar(context, 'La plantilla es de ${area == 'nacional' ? 'nacional' : 'cruces'}');
+      return;
+    }
+    _quitarNac();
+    _quitarReg();
+    setState(() {
+      _t.area = area;
+      _t.tipo = d['tipo'] as String? ?? _t.tipo;
+      _sentido = d['sentido'] as String? ?? _sentido;
+      _t.carga = d['carga'] as String? ?? _t.carga;
+      _t.origen = d['origen'] as String?;
+      _t.destino = d['destino'] as String?;
+      _t.paradas
+        ..clear()
+        ..addAll([for (final x in (d['paradas'] as List? ?? const [])) '$x']);
+      if (!widget.servicio || _externo) _lineaId = d['linea_id'] as String? ?? _lineaId;
+      if (texto(d['cliente']).isNotEmpty) _cliente.text = texto(d['cliente']);
+      if (texto(d['notas']).isNotEmpty && _notas.text.trim().isEmpty) _notas.text = texto(d['notas']);
+      _ext = _esViaje ? d['ext'] as String? : null;
+      _extLinea = d['ext_linea'] as String? ?? _extLinea;
+    });
+    if (d['servicio_completo'] == true && _armable) {
+      _alternarNac(true);
+      setState(() {
+        _otro!.origen = d['otro_origen'] as String? ?? _otro!.origen;
+        _otro!.destino = d['otro_destino'] as String? ?? _otro!.destino;
+      });
+    }
+    if (d['redondo'] == true && _armable && _viajeBase != null) _alternarReg(true);
+    _cargarRecursos();
+    avisar(context, 'Plantilla aplicada: revisa caja, fecha y asignación');
   }
 
   List<Fila> _de(String k, [String? area]) =>
@@ -338,11 +478,15 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           'tramos': tramos,
         });
         if (!mounted) return;
-        final n = (r['tramos'] as List? ?? const []).length;
+        final tr = [for (final x in (r['tramos'] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
+        await _guardarPrecio(tr.where((x) => x['tipo'] == 'viaje_nacional').firstOrNull?['id'] ?? tr.firstOrNull?['id']);
+        if (!mounted) return;
+        final n = tr.length;
         avisar(context, '${r['folio']} guardado con $n tramos');
         Navigator.pop(context, r['id']);
       } else {
         final r = await _f.guardar(_datos(_t));
+        await _guardarPrecio(r['id']);
         if (!mounted) return;
         final avisos = [for (final x in (r['avisos'] as List? ?? const [])) '$x'];
         avisar(context, '${r['folio']} guardado${avisos.isEmpty ? '' : ' · revisa: ${avisos.join('; ')}'}');
@@ -352,6 +496,20 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       if (mounted) avisar(context, mensajeDeError(e));
     } finally {
       if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  /// El precio va en el movimiento principal (en un servicio armado, en el viaje nacional).
+  Future<void> _guardarPrecio(Object? id) async {
+    if (!_ponePrecio || id == null) return;
+    final p = leerDinero(_precio.text);
+    final antes = widget.copiar ? null : widget.inicial?['precio'];
+    if (p == null && antes == null) return;
+    if (p == antes && _moneda == (widget.inicial?['moneda'] ?? 'USD')) return;
+    try {
+      await _f.precio('$id', p, _moneda);
+    } catch (e) {
+      if (mounted) avisar(context, 'Guardado, pero el precio no: ${mensajeDeError(e)}');
     }
   }
 
@@ -435,7 +593,19 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     final bloqueado = _tramos.any((t) => t.bloqueos.isNotEmpty);
     final forzado = _tramos.any((t) => t.bloqueos.isNotEmpty && t.forzar.text.trim().isNotEmpty);
     return Scaffold(
-      appBar: AppBar(title: Text(titulo)),
+      appBar: AppBar(title: Text(titulo), actions: [
+        if (_recursos != null && _id == null && _ordenId == null)
+          PopupMenuButton<String>(
+            tooltip: 'Plantillas',
+            icon: const Icon(Icons.bookmarks_outlined),
+            onSelected: (v) => v == 'usar' ? _usarPlantilla() : _guardarPlantilla(),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'usar', child: ListTile(leading: Icon(Icons.bookmark_outline), title: Text('Usar plantilla'))),
+              PopupMenuItem(
+                  value: 'guardar', child: ListTile(leading: Icon(Icons.bookmark_add_outlined), title: Text('Guardar como plantilla'))),
+            ],
+          ),
+      ]),
       body: _recursos == null
           ? (_error != null
               ? EstadoCarga(snap: AsyncSnapshot.withError(ConnectionState.done, _error!), reintentar: _cargarRecursos)
@@ -611,7 +781,23 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         onChanged: widget.servicio && !_externo ? null : (v) => setState(() => _lineaId = v),
       ),
       const SizedBox(height: 8),
-      _Sugerencias(controlador: _cliente, etiqueta: 'Cliente', opciones: clientes),
+      _Sugerencias(
+        controlador: _cliente,
+        etiqueta: 'Cliente',
+        opciones: {...[for (final c in _catClientes) '${c['nombre']}'], ...clientes}.toList(),
+        alCambiar: () => setState(() {}),
+      ),
+      if (texto(_clienteCat?['instrucciones']).isNotEmpty)
+        Card(
+          color: const Color(0xFFFFF8E1),
+          margin: const EdgeInsets.only(top: 6),
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.info_outline, color: Color(0xFFEF6C00)),
+            title: Text('Instrucciones de ${_clienteCat!['nombre']}'),
+            subtitle: Text('${_clienteCat!['instrucciones']}'),
+          ),
+        ),
       if (!_esTrompo) ...[
         const SizedBox(height: 8),
         Row(children: [
@@ -769,6 +955,46 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         textCapitalization: TextCapitalization.sentences,
         decoration: const InputDecoration(labelText: 'Notas'),
       ),
+      if (_ponePrecio) ..._campoPrecio(),
+    ];
+  }
+
+  List<Widget> _campoPrecio() {
+    final sug = _sugerido;
+    return [
+      const SizedBox(height: 12),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: TextField(
+            controller: _precio,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Precio al cliente',
+              prefixText: '\$ ',
+              helperText: sug == null ? 'Sin tarifa para esta ruta' : 'Tarifa: ${sug.$3}',
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SegmentedButton<String>(
+          showSelectedIcon: false,
+          segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'MXN', label: Text('MXN'))],
+          selected: {_moneda},
+          onSelectionChanged: (x) => setState(() => _moneda = x.first),
+        ),
+      ]),
+      if (sug != null && leerDinero(_precio.text) != sug.$1)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => setState(() {
+              _precio.text = sug.$1.toStringAsFixed(2);
+              _moneda = sug.$2;
+            }),
+            icon: const Icon(Icons.auto_fix_high),
+            label: Text('Usar tarifa ${dinero(sug.$1, sug.$2)}'),
+          ),
+        ),
     ];
   }
 
@@ -1325,7 +1551,8 @@ class _Sugerencias extends StatefulWidget {
   final TextEditingController controlador;
   final String etiqueta;
   final List<String> opciones;
-  const _Sugerencias({required this.controlador, required this.etiqueta, required this.opciones});
+  final VoidCallback? alCambiar;
+  const _Sugerencias({required this.controlador, required this.etiqueta, required this.opciones, this.alCambiar});
 
   @override
   State<_Sugerencias> createState() => _SugerenciasState();
@@ -1354,6 +1581,7 @@ class _SugerenciasState extends State<_Sugerencias> {
           focusNode: foco,
           textCapitalization: TextCapitalization.words,
           decoration: InputDecoration(labelText: widget.etiqueta),
+          onChanged: (_) => widget.alCambiar?.call(),
         ),
         optionsViewBuilder: (context, alElegir, opciones) => Align(
           alignment: Alignment.topLeft,
@@ -1364,7 +1592,16 @@ class _SugerenciasState extends State<_Sugerencias> {
               child: ListView(
                 padding: EdgeInsets.zero,
                 shrinkWrap: true,
-                children: [for (final o in opciones) ListTile(dense: true, title: Text(o), onTap: () => alElegir(o))],
+                children: [
+                  for (final o in opciones)
+                    ListTile(
+                        dense: true,
+                        title: Text(o),
+                        onTap: () {
+                          alElegir(o);
+                          widget.alCambiar?.call();
+                        })
+                ],
               ),
             ),
           ),

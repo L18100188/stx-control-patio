@@ -232,3 +232,45 @@ Migración `20270128000064_operaciones_lugares_estado.sql`. Prueba OPS-74.
 - **Lugares**: país, **estado** (lista con buscador de estados de México o EE.UU.), ciudad (a mano)
   y dirección. Al elegir origen, destino o stop se busca por nombre, estado, ciudad o dirección y
   se ve "País · Estado · Ciudad · Dirección". El lugar nuevo desde el formulario también los pide.
+
+## 3.5.0 · Servicio a cliente completo
+
+Migración `20270129000065_servicio_cliente_completo.sql` (crea también el bucket privado
+`operaciones` para POD y documentos, 5 MB, PDF o imagen). Pruebas OPS-75 a OPS-86.
+
+Quién hace qué:
+
+| | Servicio a cliente (ops_servicio) | Facturación (ops_consulta) | Supervisor / manager / admin |
+|---|---|---|---|
+| Clientes, tarifas, plantillas, precio | Sí | Solo ve | Sí |
+| Subir POD y documentos | Sí (también el despacho del área) | — | Sí |
+| Listo para facturar | Sí (entregado y con POD) | — | Sí |
+| Facturado con folio | — | Sí | Sí |
+
+- **Clientes y tarifas** (menú): catálogo de clientes dado de alta uno a uno: nombre, razón
+  social, RFC, WhatsApp, correos para estatus, dirección, **contactos** (puesto, teléfono,
+  WhatsApp, correo y si recibe el estatus), **lugares habituales** e **instrucciones fijas**.
+  La ficha tiene pestañas de Datos, Tarifas, Plantillas y Llamadas.
+- **Tarifas**: se importa el Excel que comparte Facturación (Cliente, Origen, Edo. Origen,
+  Destino, Edo. Destino, Carrier, Cruce; con o sin encabezado; importes como "$1,750.00").
+  Si la tarifa ya existe (mismo cliente, origen y destino) se actualiza; si el cliente no está
+  en el catálogo se crea. Se elige si los importes son USD o MXN. También se capturan a mano.
+- **Formulario**: al escribir el cliente salen sus **instrucciones**; el **precio al cliente**
+  se sugiere con la tarifa de la ruta (carrier, más el cruce si el servicio cruza) y se aplica
+  con un toque. Menú de **plantillas**: "Usar plantilla" llena tipo, ruta, stops, servicio
+  completo y redondo; "Guardar como plantilla" guarda lo capturado para el cliente.
+- **Mi tablero de servicio**: cada servicio de los últimos 7 días (o hoy, o 30 días) con su
+  **semáforo**: Atención (rojo, imprevisto, cita vencida o en riesgo), Por asignar, En ruta,
+  Entregado sin POD, Por cerrar, Listo para facturar y Facturado. Filtros por semáforo y por
+  cliente. Se actualiza cada minuto y **avisa en la app** cuando un servicio entra a Atención.
+  Facturación lo ve como **Por facturar**.
+- **Estatus al cliente** con un toque (botón de megáfono): elige el cliente y arma el mensaje con
+  todos sus servicios abiertos o entregados hoy; botones de **WhatsApp** por cada contacto que
+  recibe estatus, **Correo** a sus correos, o Copiar.
+- **Cierre en el detalle**: precio, documentos (subir, ver y borrar POD, carta porte, factura,
+  evidencias), **Listo para facturar** y **Facturado** con folio.
+- **Llamadas de clientes**: bitácora de pedidos, reclamos y consultas, ligada al servicio
+  (botón de teléfono en el detalle) y al cliente; se marcan como resueltas.
+- **Indicadores por cliente**: servicios, % a tiempo contra la cita (tolerancia 15 min),
+  rojos, imprevistos, espera promedio en carga, sin POD, por facturar, facturados, importes y
+  reclamos. Excel con hoja de indicadores y servicios por semana.
