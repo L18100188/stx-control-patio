@@ -14,8 +14,18 @@ class MovimientoOpsScreen extends StatefulWidget {
   final Fila? inicial; // edición o copia
   final bool copiar;
   final bool servicio; // servicio a cliente: solo la solicitud, sin asignar (STX)
+  final String? area; // americano | nacional (si no, el del movimiento o americano)
+  final String? ordenId; // tramo nuevo de una orden de servicio
+  final String? tipoInicial;
   const MovimientoOpsScreen(
-      {super.key, this.fuente = const FuenteOps(), this.inicial, this.copiar = false, this.servicio = false});
+      {super.key,
+      this.fuente = const FuenteOps(),
+      this.inicial,
+      this.copiar = false,
+      this.servicio = false,
+      this.area,
+      this.ordenId,
+      this.tipoInicial});
 
   @override
   State<MovimientoOpsScreen> createState() => _MovimientoOpsScreenState();
@@ -25,6 +35,11 @@ const mediosAutorizacion = ['Correo', 'WhatsApp', 'Teléfono', 'En persona'];
 
 class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   late String _tipo;
+  late String _area;
+  bool _corto = false, _redondo = false, _cpLista = false;
+  final _cpFolio = TextEditingController();
+  final _refExterna = TextEditingController();
+  final List<TextEditingController> _paradas = [];
   String _sentido = 'expo';
   String _carga = 'cargada';
   String? _lineaId;
@@ -53,6 +68,10 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   String? get _id => widget.copiar ? null : widget.inicial?['id'] as String?;
   bool get _esTrompo => _tipo == 'trompo';
   bool get _esB1 => _tipo == 'cruce_b1';
+  bool get _nacional => _area == 'nacional';
+  bool get _esViaje => _tipo == 'viaje_nacional';
+  bool get _externo => esExterno(_tipo);
+  String? get _ordenId => widget.ordenId ?? (widget.copiar ? null : widget.inicial?['orden_id'] as String?);
 
   @override
   void initState() {
@@ -60,9 +79,17 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     final m = widget.inicial;
     final h = DateTime.now();
     _fecha = DateTime(h.year, h.month, h.day);
-    _tipo = 'cruce_transfer';
+    _area = widget.area ?? m?['area'] as String? ?? 'americano';
+    _tipo = widget.tipoInicial ?? (_nacional ? 'viaje_nacional' : 'cruce_transfer');
     if (m != null) {
-      _tipo = '${m['tipo']}';
+      _tipo = m['tipo'] as String? ?? _tipo;
+      _corto = m['corto'] == true;
+      _cpLista = !widget.copiar && m['carta_porte_lista'] == true;
+      if (!widget.copiar) _cpFolio.text = texto(m['carta_porte_folio']);
+      _refExterna.text = widget.copiar ? '' : texto(m['ref_externa']);
+      for (final pa in (m['paradas'] as List? ?? const [])) {
+        _paradas.add(TextEditingController(text: texto((pa as Map)['lugar'])));
+      }
       _sentido = m['sentido'] as String? ?? 'expo';
       _carga = m['carga'] as String? ?? 'cargada';
       _lineaId = m['linea_id'] as String?;
@@ -84,6 +111,10 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         _fecha = DateTime.tryParse(texto(m['fecha'])) ?? _fecha;
         final c = texto(m['hora_cita']);
         if (c.length >= 5) _cita = TimeOfDay(hour: int.parse(c.substring(0, 2)), minute: int.parse(c.substring(3, 5)));
+      } else if (widget.ordenId != null) {
+        // Tramo nuevo de una orden: misma caja y referencia
+        _caja.text = texto(m['caja']);
+        _guia.text = texto(m['guia']);
       }
     }
     _cargarRecursos();
@@ -92,7 +123,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   @override
   void dispose() {
     _espera?.cancel();
-    for (final c in [_caja, _guia, _cliente, _origen, _destino, _autorizo, _notas, _forzar]) {
+    for (final c in [_caja, _guia, _cliente, _origen, _destino, _autorizo, _notas, _forzar, _cpFolio, _refExterna, ..._paradas]) {
       c.dispose();
     }
     super.dispose();
@@ -100,11 +131,11 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
 
   Future<void> _cargarRecursos() async {
     try {
-      final r = await _f.recursos(_fecha, 'americano');
+      final r = await _f.recursos(_fecha, _area);
       if (!mounted) return;
       setState(() {
         _recursos = r;
-        if (widget.servicio) _lineaId = r['linea_stx'] as String? ?? _lineaId;
+        if (widget.servicio && !_externo) _lineaId = r['linea_stx'] as String? ?? _lineaId;
         _error = null;
       });
       _revisar();
@@ -120,7 +151,19 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   Fila _datos() => {
         if (_id != null) 'id': _id,
         'tipo': _tipo,
-        'area': 'americano',
+        'area': _area,
+        if (_ordenId != null) 'orden_id': _ordenId,
+        if (_esViaje) ...{
+          'corto': _corto,
+          if (_id == null) 'redondo': _redondo,
+          'carta_porte_folio': _cpFolio.text.trim(),
+          'carta_porte_lista': _cpLista,
+          'paradas': [
+            for (final c in _paradas)
+              if (c.text.trim().isNotEmpty) {'lugar': c.text.trim()}
+          ],
+        },
+        'ref_externa': _refExterna.text.trim(),
         'sentido': _esTrompo ? null : _sentido,
         'carga': _esTrompo ? 'trompo' : _carga,
         'linea_id': _lineaId,
@@ -129,13 +172,13 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         'guia': _guia.text.trim(),
         'origen': _origen.text.trim(),
         'destino': _destino.text.trim(),
-        'unidad_id': _unidadId,
-        'operador_id': _operadorId,
+        'unidad_id': _externo ? null : _unidadId,
+        'operador_id': _externo ? null : _operadorId,
         'operador2_id': _esB1 ? _operador2Id : null,
         'fecha': fechaIso(_fecha),
         'hora_cita': _cita == null ? null : '${_cita!.hour.toString().padLeft(2, '0')}:${_cita!.minute.toString().padLeft(2, '0')}',
-        'avc_tipo': _avcTipo,
-        'avc_fecha': _avcTipo == null ? null : _avcFecha,
+        'avc_tipo': _nacional ? null : _avcTipo,
+        'avc_fecha': _nacional || _avcTipo == null ? null : _avcFecha,
         'autorizo': _autorizo.text.trim(),
         'autorizo_medio': _medio,
         'notas': _notas.text.trim(),
@@ -170,7 +213,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
 
   Future<void> _guardar() async {
     if (!_esTrompo && _caja.text.trim().isEmpty) {
-      avisar(context, 'Escribe la caja (o elige Trompo)');
+      avisar(context, _externo ? 'Escribe la caja' : 'Escribe la caja (o elige Trompo)');
       return;
     }
     setState(() => _guardando = true);
@@ -234,7 +277,9 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   Widget build(BuildContext context) {
     final titulo = _id != null
         ? 'Editar ${widget.inicial?['folio'] ?? ''}'
-        : (widget.copiar ? 'Copia de movimiento' : (widget.servicio ? 'Nueva solicitud' : 'Nuevo movimiento'));
+        : (widget.copiar
+            ? 'Copia de movimiento'
+            : (_ordenId != null ? 'Nuevo tramo' : (widget.servicio ? 'Nueva solicitud' : 'Nuevo movimiento')));
     return Scaffold(
       appBar: AppBar(title: Text(titulo)),
       body: _recursos == null
@@ -268,23 +313,54 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     final op1 = _buscarEn('operadores', _operadorId);
     final op2 = _buscarEn('operadores', _operador2Id);
     final superviso = _recursos?['superviso'] == true;
+    final tipos = _nacional
+        ? const ['viaje_nacional', 'recepcion_externo', 'entrega_externo', 'trompo']
+        : (widget.servicio ? const ['cruce_transfer', 'colocacion', 'trompo'] : tiposAmericano);
     return [
+      // Servicio a cliente y tramos de una orden eligen el área; despacho usa la de su tablero
+      if ((widget.servicio || _ordenId != null) && _id == null) ...[
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'americano', label: Text('Internacional'), icon: Icon(Icons.swap_horiz)),
+            ButtonSegment(value: 'nacional', label: Text('Nacional'), icon: Icon(Icons.route)),
+          ],
+          selected: {_area},
+          onSelectionChanged: (s) {
+            setState(() {
+              _area = s.first;
+              _tipo = _nacional ? 'viaje_nacional' : 'cruce_transfer';
+            });
+            _cargarRecursos();
+          },
+        ),
+        const SizedBox(height: 12),
+      ],
       Text('Tipo', style: Theme.of(context).textTheme.titleSmall),
       const SizedBox(height: 6),
       Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final t in widget.servicio
-            ? const ['cruce_transfer', 'colocacion', 'trompo']
-            : const ['cruce_transfer', 'cruce_b1', 'colocacion', 'trompo'])
+        for (final t in tipos)
           ChoiceChip(
             avatar: Icon(iconoTipo(t), size: 18),
             label: Text(tiposMovimiento[t]!),
             selected: _tipo == t,
             onSelected: (_) {
-              setState(() => _tipo = t);
+              setState(() {
+                _tipo = t;
+                if (widget.servicio && !_externo) _lineaId = _recursos?['linea_stx'] as String? ?? _lineaId;
+              });
               _revisar();
             },
           ),
       ]),
+      if (_externo) ...[
+        const SizedBox(height: 6),
+        Text(
+          _tipo == 'recepcion_externo'
+              ? 'El transfer externo deja la caja en STX. Se marca sola cuando caseta registra la entrada de la caja.'
+              : 'El transfer externo se lleva la caja de STX. Se marca sola cuando caseta registra la salida de la caja.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
       const SizedBox(height: 12),
       if (!_esTrompo)
         Wrap(spacing: 16, runSpacing: 8, children: [
@@ -306,12 +382,12 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       DropdownButtonFormField<String?>(
         isExpanded: true,
         initialValue: _lineaId,
-        decoration: const InputDecoration(labelText: 'Línea'),
+        decoration: InputDecoration(labelText: _externo ? 'Transfer externo (línea)' : 'Línea'),
         items: [
           const DropdownMenuItem(value: null, child: Text('Sin línea')),
           for (final l in _de('lineas')) DropdownMenuItem(value: '${l['id']}', child: Text('${l['nombre']}')),
         ],
-        onChanged: widget.servicio ? null : (v) => setState(() => _lineaId = v),
+        onChanged: widget.servicio && !_externo ? null : (v) => setState(() => _lineaId = v),
       ),
       const SizedBox(height: 8),
       _Sugerencias(controlador: _cliente, etiqueta: 'Cliente', opciones: clientes),
@@ -342,6 +418,53 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         const SizedBox(width: 12),
         Expanded(child: _Sugerencias(controlador: _destino, etiqueta: 'Destino', opciones: lugares, mayusculas: true)),
       ]),
+      if (_esViaje) ...[
+        const SizedBox(height: 8),
+        Text('Paradas (bodegas en orden, antes del destino)', style: Theme.of(context).textTheme.bodySmall),
+        for (var i = 0; i < _paradas.length; i++)
+          Row(children: [
+            Expanded(
+              child: _Sugerencias(
+                  key: ObjectKey(_paradas[i]), controlador: _paradas[i], etiqueta: 'Parada ${i + 1}', opciones: lugares, mayusculas: true),
+            ),
+            IconButton(
+              tooltip: 'Quitar parada',
+              icon: const Icon(Icons.remove_circle_outline),
+              onPressed: () => setState(() => _paradas.removeAt(i).dispose()),
+            ),
+          ]),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => setState(() => _paradas.add(TextEditingController())),
+            icon: const Icon(Icons.add_location_alt_outlined),
+            label: const Text('Agregar parada'),
+          ),
+        ),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          FilterChip(
+            avatar: const Icon(Icons.timelapse, size: 18),
+            label: const Text('Corto (mismo día)'),
+            selected: _corto,
+            onSelected: (v) => setState(() => _corto = v),
+          ),
+          if (_id == null)
+            FilterChip(
+              avatar: const Icon(Icons.loop, size: 18),
+              label: const Text('Redondo (crea el regreso)'),
+              selected: _redondo,
+              onSelected: (v) => setState(() => _redondo = v),
+            ),
+        ]),
+      ],
+      if (_nacional && !widget.servicio) ...[
+        const SizedBox(height: 8),
+        TextField(
+          controller: _refExterna,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(labelText: 'Número de viaje del cliente o de TSI'),
+        ),
+      ],
       const SizedBox(height: 8),
       Row(children: [
         Expanded(
@@ -378,7 +501,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         const SizedBox(height: 12),
         Text('Despacho asigna el tracto y el operador y lleva los estatus.', style: Theme.of(context).textTheme.bodySmall),
       ],
-      if (!widget.servicio) ...[
+      if (!widget.servicio && !_externo) ...[
       const SizedBox(height: 16),
       Text('Asignación', style: Theme.of(context).textTheme.titleSmall),
       const SizedBox(height: 4),
@@ -453,7 +576,29 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         ],
       ],
       ],
-      if (!_esTrompo) ...[
+      if (_esViaje && !widget.servicio) ...[
+        const SizedBox(height: 16),
+        Text('Carta porte', style: Theme.of(context).textTheme.titleSmall),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _cpFolio,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Folio de carta porte'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilterChip(
+            label: const Text('Lista'),
+            selected: _cpLista,
+            onSelected: (v) {
+              setState(() => _cpLista = v);
+              _revisar();
+            },
+          ),
+        ]),
+      ],
+      if (!_esTrompo && !_nacional) ...[
         const SizedBox(height: 16),
         Text('AVC', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 4),
@@ -479,7 +624,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             Expanded(child: CampoFecha(etiqueta: 'Fecha del AVC', valor: _avcFecha, alCambiar: (v) => setState(() => _avcFecha = v))),
         ]),
       ],
-      if (!widget.servicio) ...[
+      if (!widget.servicio && !_externo) ...[
       const SizedBox(height: 16),
       Text('Autorización', style: Theme.of(context).textTheme.titleSmall),
       Text(
@@ -651,7 +796,7 @@ class _Sugerencias extends StatefulWidget {
   final String etiqueta;
   final List<String> opciones;
   final bool mayusculas;
-  const _Sugerencias({required this.controlador, required this.etiqueta, required this.opciones, this.mayusculas = false});
+  const _Sugerencias({super.key, required this.controlador, required this.etiqueta, required this.opciones, this.mayusculas = false});
 
   @override
   State<_Sugerencias> createState() => _SugerenciasState();

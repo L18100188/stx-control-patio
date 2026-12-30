@@ -49,8 +49,17 @@ String _renglon(TipoMensaje t, Fila m) {
       return '📍 ${_caja(m)}$ref\n'
           '   ${estadosOp[op] ?? op}${cuando.isEmpty ? '' : ' $cuando'}'
           '${m['estado_docs'] != null && op != 'entregado' ? ' · Docs: ${estadosDocs[m['estado_docs']]}' : ''}'
-          '${rutaTexto(m).isEmpty ? '' : '\n   ${rutaTexto(m)}'}';
+          '${rutaTexto(m).isEmpty ? '' : '\n   ${rutaTexto(m)}'}'
+          '${_ultimo(m)}';
   }
+}
+
+/// Última actualización del operador (seguimiento), si la hay y el viaje sigue abierto.
+String _ultimo(Fila m) {
+  final u = m['ultimo_seguimiento'];
+  if (u is! Map || m['estado_op'] == 'entregado') return '';
+  final t = tiposSeguimiento[u['tipo']]?.$1 ?? texto(u['tipo']);
+  return '\n   Última actualización ${_hora(u['en'])}: $t${u['nota'] != null ? ' · ${u['nota']}' : ''}';
 }
 
 /// Texto completo del mensaje para uno o varios movimientos.
@@ -142,3 +151,41 @@ class _HojaMensajeState extends State<_HojaMensaje> {
     );
   }
 }
+
+/// Texto suelto para copiar (p. ej. unidades disponibles para TSI en Teams).
+Future<void> mostrarTextoCopiable(BuildContext context, String titulo, String texto, {String copiado = 'Copiado'}) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(titulo, style: Theme.of(ctx).textTheme.titleMedium),
+          const SizedBox(height: 12),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.5),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: SingleChildScrollView(child: SelectableText(texto)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: texto));
+              if (ctx.mounted) {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(copiado)));
+              }
+            },
+            icon: const Icon(Icons.copy),
+            label: const Text('Copiar'),
+          ),
+        ]),
+      ),
+    );

@@ -50,6 +50,10 @@ class Perfil {
   bool get operaCruces =>
       esAdmin || modulos.any((m) => const {'ops_americano', 'ops_supervisor', 'ops_manager'}.contains(m));
 
+  /// Opera viajes nacionales (despacho nacional, supervisor, manager o admin).
+  bool get operaNacional =>
+      esAdmin || modulos.any((m) => const {'ops_nacional', 'ops_supervisor', 'ops_manager'}.contains(m));
+
   /// Servicio a cliente: da de alta solicitudes de STX; despacho asigna.
   bool get esServicioCliente => !operaCruces && modulos.contains('ops_servicio');
 

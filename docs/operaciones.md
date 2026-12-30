@@ -99,3 +99,65 @@ lleva todos los estatus. Ve el tablero (filtrado a STX), los mensajes de estatus
 En la Fase 2 será quien capture las órdenes de servicio. Pruebas OPS-38 a OPS-46.
 
 Para publicar: correr la migración 61 y volver a desplegar `admin-usuarios`.
+
+## 3.2.0 · Fase 2: nacional y órdenes de servicio
+
+Migración `20270126000062_operaciones_nacional_ordenes.sql`. Pruebas OPS-47 a OPS-66.
+
+**Orden de servicio** (`OS-000001`). Servicio a cliente captura lo que pidió el cliente
+(cliente, referencia, contacto, caja y de quién es, cargada o vacía, origen, destino final,
+cita e instrucciones) y la arma con **tramos**. Las rutas típicas solo ahorran captura; los
+tramos se agregan, quitan y reordenan porque la operación no está escrita. Cada tramo es un
+movimiento que cae en el tablero de su área. Mientras el tramo anterior no termina, el
+siguiente aparece como "Espera el tramo anterior" (se puede asignar, con aviso).
+Estado de la orden: solicitada → confirmada → en proceso → terminada (o cancelada; cancelar
+la orden cancela los tramos que no han salido).
+
+**Tipos de tramo nuevos** (área nacional):
+
+| Tipo | Qué es | Cómo se marca |
+|---|---|---|
+| Recepción de transfer externo | Millennial u otro deja una impo en STX | Sola, con la **entrada** de la caja en caseta |
+| Entrega a transfer externo | Se lleva una expo de STX | Sola, con la **salida** de la caja en caseta |
+
+No llevan tracto ni operador de STX. Se compara por número de caja, aunque la caja venga
+con otra línea.
+
+**Viaje nacional**
+- **Corto** (mismo día: NLD–MTY, NLD–Ramos Arizpe, NLD–Celaya…): un operador hace varios
+  en un día y cada uno cuenta en la bitácora.
+- **Redondo**: al guardarlo se crea el regreso como su propio tramo (vacío, por asignar).
+- **Paradas** en varias bodegas, en orden, con llegada y salida.
+- **Hitos**: sale del patio (caseta), llegó a cargar, salió cargado, llegó a destino,
+  descargado (lo da por entregado). **POD recibido**.
+- **Carta porte**: folio y casilla "lista". Si se asigna sin ella aparece un aviso (no bloquea).
+- **Cita en riesgo**: si no ha salido y ya no alcanza a llegar. Usa las **horas de traslado**
+  del lugar (se capturan en Lugares; 1 hora si no tiene).
+
+**Seguimiento con un toque** (también en cruces): reporta ubicación, en ruta, fila, baño,
+comida, cargando, descargando, verde, rojo (marca inspeccionada) e imprevisto (pide nota).
+Guarda la hora, se ve en el tablero y entra al mensaje "Estatus al cliente".
+
+**Permisionarios**: en sus rutas contratadas se asignan como los propios. Fuera de ruta se
+les **ofrece** el viaje desde el detalle; despacho captura si aceptó (queda asignado con su
+tracto) o rechazó (con motivo). Queda el registro de cada oferta.
+
+**TSI**: en el tablero nacional, menú → "Unidades libres / para TSI" arma el mensaje para
+Teams. Sus asignaciones se capturan con **Pegar lista** (columna "No. viaje" se guarda como
+número de viaje de TSI).
+
+**Unidades libres por ciudad**: el tracto que entregó en otra ciudad y no ha regresado
+aparece como "libre en …".
+
+**Entrega de turno de despacho** (nacional e internacional): resumen automático de lo que
+queda por asignar, en ruta, con cita en las próximas 12 horas e imprevistos/rojos de 12
+horas, más las notas. Quien recibe lo confirma.
+
+**Funciones nuevas**: `ops_guardar_orden`, `ops_estado_orden`, `ops_ordenar_tramos`,
+`ops_ordenes`, `ops_orden`, `ops_seguimiento`, `ops_hito`, `ops_ofrecer`,
+`ops_responder_oferta`, `ops_resumen_turno`, `ops_entregar_turno`, `ops_recibir_turno`.
+
+**En la app**: Operaciones → Tablero nacional, Órdenes de servicio y Entrega de turno.
+
+Para publicar: correr la migración 62 (después de la 59, 60 y 61). No hay que volver a
+desplegar ninguna función.

@@ -11,6 +11,7 @@ enum CampoLista {
   placas('Placas'),
   vin('VIN'),
   guia('Guía / ref.'),
+  viaje('No. de viaje (TSI)'),
   linea('Línea'),
   origen('Origen'),
   destino('Destino'),
@@ -45,6 +46,7 @@ CampoLista campoDeEncabezado(String h) {
   if (tiene(['TEAM', 'OPERADOR(ES)?', 'DRIVERS?', 'CHOFER(ES)?'])) return CampoLista.team;
   if (tiene(['CAJA', 'TRAILER', 'REMOLQUE', 'CONTENEDOR'])) return CampoLista.caja;
   if (tiene(['UNIDAD', 'UNIT', 'TRUCK', 'TRACTO', 'TRACTOR', 'CAMION', 'ECO'])) return CampoLista.unidad;
+  if (tiene(['VIAJE', 'TRIP', 'NO\\.? ?VIAJE'])) return CampoLista.viaje;
   if (tiene(['GUIA', 'BOL', 'REF', 'REFERENCIA', 'SHIPMENT', 'PRO', 'LOAD'])) return CampoLista.guia;
   if (tiene(['LINEA', 'CARRIER', 'TRANSPORTISTA'])) return CampoLista.linea;
   if (tiene(['ORIGEN', 'ORIGIN', 'PICK ?UP', 'SHIPPER'])) return CampoLista.origen;

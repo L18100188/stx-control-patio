@@ -8,9 +8,11 @@ import 'package:stx_control_patio/operaciones/detalle_ops_screen.dart';
 import 'package:stx_control_patio/operaciones/lista_pegada.dart';
 import 'package:stx_control_patio/operaciones/mensajes_ops.dart';
 import 'package:stx_control_patio/operaciones/movimiento_ops_screen.dart';
+import 'package:stx_control_patio/operaciones/ordenes_screen.dart';
 import 'package:stx_control_patio/operaciones/pegar_lista_screen.dart';
 import 'package:stx_control_patio/operaciones/reportes_ops_screen.dart';
 import 'package:stx_control_patio/operaciones/tablero_cruces_screen.dart';
+import 'package:stx_control_patio/operaciones/turno_ops_screen.dart';
 import 'package:stx_control_patio/theme.dart';
 
 // Los JSON salen de ops_tablero/ops_recursos/ops_movimiento/ops_reporte() de la base de pruebas.
@@ -23,15 +25,41 @@ class FuenteFija extends FuenteOps {
   final pedidos = <String>[];
   final guardados = <Map<String, dynamic>>[];
   final estados = <String>[];
+  final String archivoMovimiento;
+  FuenteFija({this.archivoMovimiento = 'ops_movimiento'});
 
   @override
   Future<List<Map<String, dynamic>>> tablero(DateTime desde, DateTime hasta, {String? area}) async {
     pedidos.add('tablero');
-    return _lista('ops_tablero');
+    return _lista(area == 'nacional' ? 'ops_tablero_nacional' : 'ops_tablero');
   }
 
   @override
-  Future<Map<String, dynamic>> movimiento(String id) async => _fila('ops_movimiento');
+  Future<Map<String, dynamic>> movimiento(String id) async => _fila(archivoMovimiento);
+
+  @override
+  Future<void> seguimiento(String id, String tipo, {String? nota}) async => estados.add('seguimiento:$tipo');
+
+  @override
+  Future<void> hito(String id, String hito, {String? parada}) async => estados.add('hito:$hito');
+
+  @override
+  Future<List<Map<String, dynamic>>> ordenes(DateTime desde, DateTime hasta) async => _lista('ops_ordenes');
+
+  @override
+  Future<Map<String, dynamic>> orden(String id) async => _fila('ops_orden');
+
+  @override
+  Future<Map<String, dynamic>> guardarOrden(Map<String, dynamic> p) async {
+    guardados.add(p);
+    return {'id': 'orden-nueva', 'folio': 'OS-000099'};
+  }
+
+  @override
+  Future<Map<String, dynamic>> resumenTurno(String area) async => _fila('ops_turno');
+
+  @override
+  Future<void> entregarTurno(String area, String recibe, String? notas) async => estados.add('turno:$area:$recibe:$notas');
 
   @override
   Future<Map<String, dynamic>> recursos(DateTime fecha, String? area) async => _fila('ops_recursos');
@@ -275,6 +303,169 @@ void main() {
     expect(find.text('Nueva solicitud'), findsOneWidget);
     expect(find.byTooltip('Siguiente estatus de documentos'), findsNothing);
     expect(find.byTooltip('Pegar lista de asignaciones'), findsNothing);
+  });
+
+  group('Fase 2: nacional y órdenes de servicio', () {
+    test('Lista pegada reconoce el número de viaje de TSI', () {
+      expect(campoDeEncabezado('No. viaje'), CampoLista.viaje);
+      expect(campoDeEncabezado('Trip'), CampoLista.viaje);
+      expect(campoDeEncabezado('Referencia'), CampoLista.guia);
+    });
+
+    test('Mensaje de unidades libres para TSI: sin bloqueos ni permisionarios', () {
+      final unidades = [
+        {'numero': 'N-1', 'operador_asignado': 'Operador Uno', 'libre_en': 'MONTERREY', 'revision': {'bloqueos': []}, 'movimientos': 0},
+        {'numero': 'N-2', 'ubicacion': 'patio', 'revision': {'bloqueos': []}, 'movimientos': 0},
+        {'numero': 'N-3', 'revision': {'bloqueos': ['En taller']}, 'movimientos': 0},
+        {'numero': 'P-1', 'permisionario': true, 'revision': {'bloqueos': []}, 'movimientos': 0},
+        {'numero': 'N-4', 'revision': {'bloqueos': []}, 'movimientos': 2},
+      ];
+      final t = mensajeUnidadesTsi(unidades, DateTime(2026, 12, 30));
+      expect(t, contains('30/12'));
+      expect(t, contains('N-1 · Operador Uno · libre en MONTERREY'));
+      expect(t, contains('N-2 · en patio STX'));
+      expect(t, isNot(contains('N-3')));
+      expect(t, isNot(contains('P-1')));
+      expect(t, isNot(contains('N-4')));
+    });
+
+    testWidgets('Tablero nacional: orden, corto, redondo y carta porte', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(_app(TableroCrucesScreen(fuente: FuenteFija(), tiempoReal: false, area: 'nacional')));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      expect(find.text('Tablero nacional'), findsOneWidget);
+      expect(find.text('Docs pendientes'), findsNothing);
+      await t.ensureVisible(find.text('Todos'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Todos'));
+      await t.pump();
+      expect(find.textContaining('tramo 2 de 2'), findsWidgets);
+      expect(find.text('Corto'), findsWidgets);
+      expect(find.text('Redondo'), findsWidgets);
+      expect(find.text('Sin carta porte'), findsWidgets);
+    });
+
+    testWidgets('Detalle de viaje nacional: hitos, permisionarios y seguimiento con un toque', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 3000));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija(archivoMovimiento: 'ops_viaje');
+      await t.pumpWidget(_app(DetalleOpsScreen(id: 'x', fuente: f)));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      expect(find.text('Hitos del viaje'), findsOneWidget);
+      expect(find.text('Llegó a cargar'), findsOneWidget);
+      expect(find.text('Carta porte lista'), findsOneWidget);
+      expect(find.text('POD recibido'), findsOneWidget);
+      expect(find.textContaining('rechazó'), findsOneWidget);
+      expect(find.textContaining('aceptó'), findsOneWidget);
+      await t.tap(find.text('Comida'));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(f.estados, contains('seguimiento:comida'));
+      await t.tap(find.text('Marcar').first);
+      await t.pump(const Duration(milliseconds: 100));
+      expect(f.estados, contains('hito:llega_carga'));
+    });
+
+    testWidgets('Orden de servicio con sus tramos', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 1600));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(_app(DetalleOrdenScreen(id: 'x', fuente: FuenteFija())));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      expect(find.text('Cliente Sur'), findsOneWidget);
+      expect(find.textContaining('Recepción de transfer externo'), findsOneWidget);
+      expect(find.textContaining('Viaje nacional'), findsOneWidget);
+    });
+
+    testWidgets('Lista de órdenes', (t) async {
+      await t.pumpWidget(_app(OrdenesScreen(fuente: FuenteFija())));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      await t.tap(find.text('Todas'));
+      await t.pump();
+      expect(find.textContaining('Cliente Sur'), findsOneWidget);
+      expect(find.textContaining('Cliente Norte'), findsOneWidget);
+      expect(find.text('Nueva orden'), findsOneWidget);
+    });
+
+    testWidgets('Nueva orden con ruta típica: el transfer externo toma Millennial', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2200));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija();
+      await t.pumpWidget(_app(NuevaOrdenScreen(fuente: f)));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.enterText(find.widgetWithText(TextField, 'Cliente *'), 'Cliente Prueba');
+      await t.enterText(find.widgetWithText(TextField, 'Caja'), 'CJ-77');
+      await t.tap(find.text('Armar a mano'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Impo al sur (la deja un transfer externo)').last);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      await t.tap(find.text('Guardar'));
+      await t.pump(const Duration(milliseconds: 100));
+      final p = f.guardados.single;
+      final tramos = (p['tramos'] as List).cast<Map>();
+      expect(tramos.map((x) => x['tipo']), ['recepcion_externo', 'viaje_nacional']);
+      expect(tramos.map((x) => x['area']), ['nacional', 'nacional']);
+      final millennial = (_fila('ops_recursos')['lineas'] as List).cast<Map>().firstWhere((l) => l['nombre'] == 'MILLENNIAL')['id'];
+      expect(tramos.first['linea_id'], millennial);
+      expect(tramos.first['destino'], 'STX');
+      expect(p['sentido'], 'impo');
+    });
+
+    testWidgets('Viaje nacional nuevo: paradas, corto y carta porte; sin AVC', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2200));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija();
+      await t.pumpWidget(_app(MovimientoOpsScreen(fuente: f, area: 'nacional')));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      expect(find.text('AVC'), findsNothing);
+      expect(find.text('Carta porte'), findsOneWidget);
+      await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'CJ-5');
+      await t.tap(find.text('Agregar parada'));
+      await t.pump();
+      await t.enterText(find.widgetWithText(TextField, 'Parada 1'), 'BODEGA QRO');
+      await t.tap(find.text('Corto (mismo día)'));
+      await t.pump();
+      await t.enterText(find.widgetWithText(TextField, 'Folio de carta porte'), 'CP-9');
+      await t.tap(find.text('Guardar'));
+      await t.pump(const Duration(milliseconds: 500));
+      final p = f.guardados.single;
+      expect(p['tipo'], 'viaje_nacional');
+      expect(p['area'], 'nacional');
+      expect(p['corto'], isTrue);
+      expect(p['paradas'], [
+        {'lugar': 'BODEGA QRO'}
+      ]);
+      expect(p['carta_porte_folio'], 'CP-9');
+      expect(p['avc_tipo'], isNull);
+    });
+
+    testWidgets('Entrega de turno: resumen y a quién se entrega', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2000));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija();
+      await t.pumpWidget(_app(TurnoOpsScreen(fuente: f, area: 'nacional')));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      expect(find.text('En ruta'), findsOneWidget);
+      expect(find.text('Imprevistos y rojos (12 horas)'), findsOneWidget);
+      await t.tap(find.text('Entregar turno').last);
+      await t.pump(const Duration(milliseconds: 100));
+      expect(f.estados, isEmpty);
+      await t.tap(find.byType(DropdownButtonFormField<String?>));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Supervisor Ops').last);
+      await t.pumpAndSettle();
+      await t.enterText(find.widgetWithText(TextField, 'Notas para el siguiente turno'), 'Revisar OS-C2');
+      await t.tap(find.text('Entregar turno').last);
+      await t.pump(const Duration(milliseconds: 100));
+      expect(f.estados.single, startsWith('turno:nacional:'));
+      expect(f.estados.single, endsWith(':Revisar OS-C2'));
+    });
   });
 }
 

@@ -405,9 +405,23 @@ class _HomeScreenState extends State<HomeScreen> {
             : (perfil.esServicioCliente ? 'Solicitudes y estatus de STX' : 'Consulta de movimientos'),
         const Color(0xFF283593),
         () => _abrirOps(() => ops.TableroCrucesScreen(opera: perfil.operaCruces, servicio: perfil.esServicioCliente))),
+    _Opcion('Tablero nacional', Icons.route, perfil.operaNacional ? 'Viajes, tramos, seguimiento y POD' : 'Consulta de viajes nacionales',
+          const Color(0xFF00695C),
+          () => _abrirOps(() => ops.TableroCrucesScreen(
+              area: 'nacional', opera: perfil.operaNacional, servicio: perfil.esServicioCliente && !perfil.operaNacional))),
+    _Opcion('Órdenes de servicio', Icons.assignment_outlined,
+        perfil.esServicioCliente ? 'Lo que pide el cliente, con sus tramos' : 'Solicitudes de clientes y sus tramos',
+        const Color(0xFF4527A0),
+        () => _abrirOps(() => ops.OrdenesScreen(
+            opera: perfil.esServicioCliente || perfil.operaCruces || perfil.operaNacional,
+            servicio: perfil.esServicioCliente))),
     if (perfil.esServicioCliente)
-      _Opcion('Nueva solicitud', Icons.add_road, 'Transfer, colocación o trompo de STX', const Color(0xFF2E7D32),
+      _Opcion('Nueva solicitud', Icons.add_road, 'Un movimiento suelto de STX (sin orden)', const Color(0xFF2E7D32),
           () => _abrirOps(() => ops.MovimientoOpsScreen(servicio: true))),
+    if (perfil.operaCruces || perfil.operaNacional)
+      _Opcion('Entrega de turno', Icons.swap_horizontal_circle_outlined, 'Despacho: pendiente, en ruta e imprevistos',
+          const Color(0xFF5D4037),
+          () => _abrirOps(() => ops.TurnoOpsScreen(area: perfil.operaCruces ? 'americano' : 'nacional'))),
     if (perfil.operaCruces) ...[
       _Opcion('Nuevo movimiento', Icons.add_road, 'Cruce, B1, colocación o trompo', const Color(0xFF2E7D32),
           () => _abrirOps(() => ops.MovimientoOpsScreen())),

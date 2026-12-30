@@ -31,7 +31,9 @@ class _LugaresScreenState extends State<LugaresScreen> {
     _datos = widget.fuente.recursos(DateTime.now(), 'americano');
   }
 
-  void _recargar() => setState(() => _datos = widget.fuente.recursos(DateTime.now(), 'americano'));
+  void _recargar() => setState(() {
+        _datos = widget.fuente.recursos(DateTime.now(), 'americano');
+      });
 
   Future<void> _editar([Fila? l]) async {
     final guardado = await showDialog<bool>(context: context, builder: (_) => _DialogoLugar(fuente: widget.fuente, lugar: l));
@@ -98,13 +100,14 @@ class _DialogoLugarState extends State<_DialogoLugar> {
   late final _ciudad = TextEditingController(text: texto(widget.lugar?['ciudad']));
   late final _direccion = TextEditingController(text: texto(widget.lugar?['direccion']));
   late final _notas = TextEditingController(text: texto(widget.lugar?['notas']));
+  late final _horas = TextEditingController(text: texto(widget.lugar?['horas_traslado']));
   late String _tipo = widget.lugar?['tipo'] as String? ?? 'bodega';
   late String _lado = widget.lugar?['lado'] as String? ?? 'mx';
   late bool _activo = widget.lugar?['activo'] as bool? ?? true;
 
   @override
   void dispose() {
-    for (final c in [_nombre, _ciudad, _direccion, _notas]) {
+    for (final c in [_nombre, _ciudad, _direccion, _notas, _horas]) {
       c.dispose();
     }
     super.dispose();
@@ -137,6 +140,15 @@ class _DialogoLugarState extends State<_DialogoLugar> {
             onChanged: (v) => setState(() => _lado = v ?? 'mx'),
           ),
           TextField(controller: _ciudad, decoration: const InputDecoration(labelText: 'Ciudad')),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _horas,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Horas de traslado desde Nuevo Laredo',
+              helperText: 'Para avisar cuando una cita está en riesgo',
+            ),
+          ),
           TextField(controller: _direccion, decoration: const InputDecoration(labelText: 'Dirección')),
           TextField(controller: _notas, decoration: const InputDecoration(labelText: 'Notas (horario, contacto…)')),
           if (widget.lugar != null)
@@ -162,6 +174,7 @@ class _DialogoLugarState extends State<_DialogoLugar> {
                 'ciudad': _ciudad.text,
                 'direccion': _direccion.text,
                 'notas': _notas.text,
+                'horas_traslado': _horas.text.trim().replaceAll(',', '.'),
                 'activo': _activo,
               }),
             );

@@ -294,8 +294,10 @@ begin
             case when not (v_disp ->> 'puede')::boolean then v_forzar end,
             case when v_asign then auth.uid() end, _texto(p, 'notas'), auth.uid(),
             nullif(p ->> 'orden_id', '')::uuid,
-            coalesce(nullif(p ->> 'orden_paso', '')::int,
-                     (select coalesce(max(x.orden_paso), 0) + 1 from ops_movimientos x where x.orden_id = nullif(p ->> 'orden_id', '')::uuid)),
+            case when nullif(p ->> 'orden_id', '') is not null then
+              coalesce(nullif(p ->> 'orden_paso', '')::int,
+                       (select coalesce(max(x.orden_paso), 0) + 1 from ops_movimientos x where x.orden_id = nullif(p ->> 'orden_id', '')::uuid))
+            end,
             v_tipo = 'viaje_nacional' and coalesce((p ->> 'corto')::boolean, false),
             v_tipo = 'viaje_nacional' and coalesce((p ->> 'redondo')::boolean, false),
             nullif(p ->> 'regreso_de', '')::uuid,

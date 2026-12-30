@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/repositorio.dart' show mensajeDeError;
 import '../taller/comun.dart';
 import '../taller/datos_taller.dart' show Fila, fechaCorta;
 import '../util.dart';
@@ -31,7 +32,9 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
     _datos = _f.movimiento(widget.id);
   }
 
-  void _recargar() => setState(() => _datos = _f.movimiento(widget.id));
+  void _recargar() => setState(() {
+        _datos = _f.movimiento(widget.id);
+      });
 
   Future<void> _accion(Future<void> Function() a, {String? exito}) async {
     if (await intentar(context, a, exito: exito)) _recargar();
@@ -45,6 +48,66 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
       await Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => DetalleOpsScreen(id: r, fuente: _f)));
     } else {
       _recargar();
+    }
+  }
+
+  Future<void> _seguimiento(String tipo) async {
+    String? nota;
+    if (seguimientoConNota.contains(tipo)) {
+      nota = await pedirMotivo(context, tiposSeguimiento[tipo]!.$1, ayuda: tipo == 'reporte' ? 'Dónde va' : 'Qué pasó');
+      if (nota == null) return;
+    }
+    await _accion(() => _f.seguimiento(widget.id, tipo, nota: nota), exito: tiposSeguimiento[tipo]!.$1);
+  }
+
+  Future<void> _ofrecer() async {
+    final List<Fila> permis;
+    try {
+      final r = await _f.recursos(DateTime.now(), 'nacional');
+      permis = [
+        for (final o in (r['operadores'] as List? ?? const []))
+          if ((o as Map)['tipo'] == 'permisionario') Map<String, dynamic>.from(o)
+      ];
+    } catch (e) {
+      if (mounted) avisar(context, mensajeDeError(e));
+      return;
+    }
+    if (!mounted) return;
+    if (permis.isEmpty) {
+      avisar(context, 'No hay permisionarios activos');
+      return;
+    }
+    final elegido = await showModalBottomSheet<Fila>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => ListView(shrinkWrap: true, children: [
+        const ListTile(title: Text('Ofrecer el viaje a…'), subtitle: Text('Fuera de su ruta contratada: puede rechazarlo')),
+        for (final o in permis)
+          ListTile(
+            leading: const Icon(Icons.handshake_outlined),
+            title: Text('${o['nombre']}'),
+            subtitle: Text([if (o['linea'] != null) '${o['linea']}', if ((o['movimientos'] ?? 0) > 0) '${o['movimientos']} mov. hoy'].join(' · ')),
+            onTap: () => Navigator.pop(ctx, o),
+          ),
+      ]),
+    );
+    if (elegido == null) return;
+    await _accion(() => _f.ofrecer(widget.id, '${elegido['id']}'), exito: 'Ofrecido a ${elegido['nombre']}');
+  }
+
+  Future<void> _responder(Map oferta, bool acepto) async {
+    String? motivo;
+    if (!acepto) {
+      motivo = await pedirMotivo(context, 'Rechazó el viaje', ayuda: 'Por qué lo rechazó');
+      if (motivo == null) return;
+    }
+    try {
+      final r = await _f.responderOferta('${oferta['id']}', acepto, motivo: motivo);
+      if (!mounted) return;
+      avisar(context, r['aviso'] as String? ?? (acepto ? 'Aceptó: queda asignado' : 'Rechazo registrado'));
+      _recargar();
+    } catch (e) {
+      if (mounted) avisar(context, mensajeDeError(e));
     }
   }
 
@@ -170,6 +233,11 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
             dato('Línea', m['linea']),
             dato('Cliente', m['cliente']),
             dato('Guía / ref.', m['guia']),
+            dato('Orden', m['orden'] == null ? null : '${m['orden']} · tramo ${m['orden_paso']} de ${m['orden_tramos']}'),
+            dato('Viaje TSI/cliente', m['ref_externa']),
+            if (m['tipo'] == 'viaje_nacional')
+              dato('Viaje', [if (m['corto'] == true) 'Corto (mismo día)', if (m['redondo'] == true) 'Redondo', if (m['regreso_de'] != null) 'Regreso']
+                  .join(' · ')),
             dato('Ruta', rutaTexto(m)),
             dato('Fecha', '${fechaCorta(texto(m['fecha']))}${m['hora_cita'] != null ? ' · cita ${texto(m['hora_cita']).substring(0, 5)}' : ''}'),
             dato('Tracto', m['unidad']),
@@ -211,7 +279,15 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
               ),
           ]),
         ),
-      if (m['estado_op'] == 'pendiente' && activo)
+      if (m['espera_tramo'] == true && m['estado_op'] == 'pendiente')
+        const Card(
+          child: ListTile(
+            leading: Icon(Icons.hourglass_empty),
+            title: Text('Espera el tramo anterior'),
+            subtitle: Text('Se puede asignar desde ya, pero el tramo anterior de la orden no ha terminado'),
+          ),
+        ),
+      if (m['estado_op'] == 'pendiente' && activo && !esExterno(m['tipo']))
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: FilledButton.icon(
@@ -220,6 +296,24 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
             label: const Text('Asignar tracto y operador'),
           ),
         ),
+      ..._ofertas(m, activo),
+      if (activo && const {'asignado', 'en_camino', 'en_aduana', 'cruzando'}.contains(m['estado_op'])) ...[
+        const SizedBox(height: 8),
+        Text('Seguimiento', style: tema.textTheme.titleMedium),
+        Text('Lo que reporta el operador; guarda la hora', style: tema.textTheme.bodySmall),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final e in tiposSeguimiento.entries)
+            if (m['tipo'] == 'viaje_nacional' ? !const {'verde', 'rojo'}.contains(e.key) : true)
+              ActionChip(
+                avatar: Icon(e.value.$2, size: 18, color: colorSeguimiento(e.key)),
+                label: Text(e.value.$1),
+                onPressed: () => _seguimiento(e.key),
+              ),
+        ]),
+      ],
+      if (m['tipo'] == 'viaje_nacional') ..._viaje(m, activo),
+      ..._tramos(m),
       if (docs != null) ...[
         const SizedBox(height: 8),
         Text('Documentos', style: tema.textTheme.titleMedium),
@@ -287,6 +381,9 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
                 'asignacion' => Icons.person_outline,
                 'marca' => Icons.flag_outlined,
                 'alta' => Icons.add_circle_outline,
+                'seguimiento' => tiposSeguimiento[h['a']]?.$2 ?? Icons.chat_outlined,
+                'oferta' => Icons.handshake_outlined,
+                'hito' => Icons.place_outlined,
                 _ => Icons.local_shipping_outlined,
               }),
               title: Text(_textoHistorial(h)),
@@ -307,8 +404,171 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
         'op' => '${estadosOp[h['de']] ?? '—'} → ${estadosOp[h['a']] ?? h['a']}',
         'asignacion' => 'Asignación: ${h['de'] ?? 'sin asignar'} → ${h['a'] ?? 'sin asignar'}',
         'marca' => 'Marcas actualizadas',
+        'seguimiento' => tiposSeguimiento[h['a']]?.$1 ?? '${h['a']}',
+        'oferta' => switch (h['a']) {
+            'ofrecido' => 'Ofrecido',
+            'acepto' => 'Aceptó el viaje',
+            _ => 'Rechazó el viaje',
+          },
+        'hito' => switch (h['a']) {
+            'llega_parada' => 'Llegó a la parada',
+            'sale_parada' => 'Salió de la parada',
+            _ => hitosViaje[h['a']] ?? '${h['a']}',
+          },
         _ => '${h['campo']}',
       };
+
+  List<Widget> _ofertas(Fila m, bool activo) {
+    final ofertas = [for (final o in (m['ofertas'] as List? ?? const [])) Map<String, dynamic>.from(o as Map)];
+    final pendiente = ofertas.where((o) => o['respuesta'] == 'pendiente').firstOrNull;
+    final puedeOfrecer = activo && m['estado_op'] == 'pendiente' && m['area'] == 'nacional' && m['tipo'] == 'viaje_nacional';
+    if (ofertas.isEmpty && !puedeOfrecer) return const [];
+    return [
+      const SizedBox(height: 8),
+      Text('Permisionarios', style: Theme.of(context).textTheme.titleMedium),
+      Card(
+        child: Column(children: [
+          for (final o in ofertas)
+            ListTile(
+              dense: true,
+              leading: Icon(switch (o['respuesta']) {
+                'acepto' => Icons.check_circle_outline,
+                'rechazo' => Icons.cancel_outlined,
+                _ => Icons.hourglass_top,
+              }, color: switch (o['respuesta']) {
+                'acepto' => const Color(0xFF2E7D32),
+                'rechazo' => const Color(0xFFC62828),
+                _ => const Color(0xFFEF6C00),
+              }),
+              title: Text('${o['operador']} · ${switch (o['respuesta']) {
+                'acepto' => 'aceptó',
+                'rechazo' => 'rechazó',
+                _ => 'esperando respuesta',
+              }}'),
+              subtitle: Text([fechaHora(DateTime.parse('${o['en']}')), if (o['motivo'] != null) '${o['motivo']}'].join(' · ')),
+            ),
+          if (pendiente != null && activo)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _responder(pendiente, false),
+                    icon: const Icon(Icons.close),
+                    label: const Text('Rechazó'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => _responder(pendiente, true),
+                    icon: const Icon(Icons.check),
+                    label: const Text('Aceptó'),
+                  ),
+                ),
+              ]),
+            )
+          else if (puedeOfrecer)
+            ListTile(
+              leading: const Icon(Icons.handshake_outlined),
+              title: const Text('Ofrecer a un permisionario'),
+              subtitle: const Text('Para viajes fuera de su ruta contratada'),
+              onTap: _ofrecer,
+            ),
+        ]),
+      ),
+    ];
+  }
+
+  List<Widget> _viaje(Fila m, bool activo) {
+    final hitos = m['hitos'] as Map? ?? const {};
+    final paradas = [for (final p in (m['paradas'] as List? ?? const [])) Map<String, dynamic>.from(p as Map)];
+    final enRuta = activo && m['estado_op'] != 'pendiente';
+    String? hora(Object? v) => DateTime.tryParse(texto(v)) == null ? null : fechaHora(DateTime.parse(texto(v)));
+    return [
+      const SizedBox(height: 8),
+      Text('Hitos del viaje', style: Theme.of(context).textTheme.titleMedium),
+      Card(
+        child: Column(children: [
+          for (final e in hitosViaje.entries) ...[
+            ListTile(
+              dense: true,
+              leading: Icon(hitos[e.key] != null ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: hitos[e.key] != null ? const Color(0xFF2E7D32) : Colors.grey),
+              title: Text(e.value),
+              trailing: hitos[e.key] != null
+                  ? Text(hora(hitos[e.key])!, style: Theme.of(context).textTheme.bodySmall)
+                  : (enRuta
+                      ? TextButton(onPressed: () => _accion(() => _f.hito(widget.id, e.key), exito: e.value), child: const Text('Marcar'))
+                      : null),
+            ),
+            // Las paradas van después de salir cargado
+            if (e.key == 'sale_carga')
+              for (final p in paradas)
+                ListTile(
+                  dense: true,
+                  leading: Icon(p['salida'] != null ? Icons.check_circle : (p['llegada'] != null ? Icons.place : Icons.place_outlined),
+                      color: p['llegada'] != null ? const Color(0xFF2E7D32) : Colors.grey),
+                  title: Text('Parada ${p['orden']}: ${p['lugar']}'),
+                  subtitle: Text([
+                    if (p['llegada'] != null) 'llegó ${hora(p['llegada'])}',
+                    if (p['salida'] != null) 'salió ${hora(p['salida'])}',
+                  ].join(' · ')),
+                  trailing: !enRuta || p['salida'] != null
+                      ? null
+                      : TextButton(
+                          onPressed: () => _accion(
+                              () => _f.hito(widget.id, p['llegada'] == null ? 'llega_parada' : 'sale_parada', parada: '${p['id']}'),
+                              exito: p['llegada'] == null ? 'Llegó a ${p['lugar']}' : 'Salió de ${p['lugar']}'),
+                          child: Text(p['llegada'] == null ? 'Llegó' : 'Salió'),
+                        ),
+                ),
+          ],
+          SwitchListTile(
+            secondary: const Icon(Icons.receipt_long_outlined),
+            title: const Text('Carta porte lista'),
+            subtitle: Text(m['carta_porte_folio'] == null ? 'Sin folio' : 'Folio ${m['carta_porte_folio']}'),
+            value: m['carta_porte_lista'] == true,
+            onChanged: activo ? (v) => _accion(() => _f.marcar(widget.id, {'carta_porte_lista': v})) : null,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.task_outlined),
+            title: const Text('POD recibido'),
+            subtitle: Text(hitos['pod_en'] == null ? 'Prueba de entrega firmada' : 'Recibido ${hora(hitos['pod_en'])}'),
+            value: hitos['pod_recibido'] == true,
+            onChanged: widget.opera ? (v) => _accion(() => _f.marcar(widget.id, {'pod_recibido': v})) : null,
+          ),
+        ]),
+      ),
+    ];
+  }
+
+  List<Widget> _tramos(Fila m) {
+    final tramos = [for (final t in (m['tramos'] as List? ?? const [])) Map<String, dynamic>.from(t as Map)];
+    if (tramos.length < 2) return const [];
+    return [
+      const SizedBox(height: 8),
+      Text('Tramos de ${m['orden']}', style: Theme.of(context).textTheme.titleMedium),
+      Card(
+        child: Column(children: [
+          for (final t in tramos)
+            ListTile(
+              dense: true,
+              selected: t['id'] == widget.id,
+              leading: CircleAvatar(radius: 12, child: Text('${t['paso']}', style: const TextStyle(fontSize: 12))),
+              title: Text('${t['folio']} · ${tiposMovimiento[t['tipo']] ?? t['tipo']}'),
+              subtitle: Text([if (t['destino'] != null) '→ ${t['destino']}', t['area'] == 'nacional' ? 'Nacional' : 'Internacional']
+                  .join(' · ')),
+              trailing: Etiqueta(estadosOp[t['estado_op']] ?? '', colorOp(t['estado_op'] as String?)),
+              onTap: t['id'] == widget.id
+                  ? null
+                  : () => Navigator.push(context,
+                      MaterialPageRoute<void>(builder: (_) => DetalleOpsScreen(id: '${t['id']}', fuente: _f, opera: widget.opera))),
+            ),
+        ]),
+      ),
+    ];
+  }
 }
 
 class _PasoDocs extends StatelessWidget {

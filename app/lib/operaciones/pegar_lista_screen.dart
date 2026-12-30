@@ -12,7 +12,8 @@ import 'lista_pegada.dart';
 class PegarListaScreen extends StatefulWidget {
   final FuenteOps fuente;
   final String? textoInicial; // pruebas
-  const PegarListaScreen({super.key, this.fuente = const FuenteOps(), this.textoInicial});
+  final String area; // americano: listas de Millennial · nacional: asignaciones de TSI
+  const PegarListaScreen({super.key, this.fuente = const FuenteOps(), this.textoInicial, this.area = 'americano'});
 
   @override
   State<PegarListaScreen> createState() => _PegarListaScreenState();
@@ -31,7 +32,7 @@ class _Renglon {
 
 class _PegarListaScreenState extends State<PegarListaScreen> {
   final _texto = TextEditingController();
-  String _tipo = 'cruce_b1';
+  late String _tipo = widget.area == 'nacional' ? 'viaje_nacional' : 'cruce_b1';
   String? _lineaId;
   ListaPegada? _lista;
   List<CampoLista> _columnas = [];
@@ -56,11 +57,13 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
 
   Future<void> _cargarRecursos() async {
     try {
-      final r = await _f.recursos(DateTime.now(), 'americano');
+      final r = await _f.recursos(DateTime.now(), widget.area);
       if (!mounted) return;
       setState(() {
         _recursos = r;
-        _lineaId ??= _de('lineas').where((l) => normal('${l['nombre']}') == 'MILLENNIAL').firstOrNull?['id'] as String?;
+        _lineaId ??= _de('lineas')
+            .where((l) => normal('${l['nombre']}') == (widget.area == 'nacional' ? 'STX' : 'MILLENNIAL'))
+            .firstOrNull?['id'] as String?;
       });
       if (_texto.text.trim().isNotEmpty) _leer();
     } catch (e) {
@@ -129,7 +132,8 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
     ];
     return {
       'tipo': _tipo,
-      'area': 'americano',
+      'area': widget.area,
+      'ref_externa': _celda(r, CampoLista.viaje),
       'sentido': 'expo',
       'carga': 'cargada',
       'linea_id': linea,
@@ -211,6 +215,9 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
               ),
               const SizedBox(height: 8),
               Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                if (widget.area == 'nacional')
+                  const Chip(avatar: Icon(Icons.route, size: 18), label: Text('Viaje nacional'))
+                else
                 SegmentedButton<String>(
                   segments: const [
                     ButtonSegment(value: 'cruce_b1', label: Text('B1')),

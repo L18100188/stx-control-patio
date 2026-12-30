@@ -37,6 +37,39 @@ class FuenteOps {
 
   Future<String> guardarLugar(Fila p) async => await _db.rpc('ops_guardar_lugar', params: {'p': p}) as String;
 
+  // --- Fase 2: seguimiento, hitos, ofertas, órdenes y entrega de turno
+  Future<void> seguimiento(String id, String tipo, {String? nota}) =>
+      _db.rpc('ops_seguimiento', params: {'p_id': id, 'p_tipo': tipo, 'p_nota': nota});
+
+  Future<void> hito(String id, String hito, {String? parada}) =>
+      _db.rpc('ops_hito', params: {'p_id': id, 'p_hito': hito, 'p_parada': parada});
+
+  Future<void> ofrecer(String id, String operador, {String? nota}) =>
+      _db.rpc('ops_ofrecer', params: {'p_id': id, 'p_operador': operador, 'p_nota': nota});
+
+  Future<Fila> responderOferta(String oferta, bool acepto, {String? motivo}) async => _fila(await _db
+      .rpc('ops_responder_oferta', params: {'p_oferta': oferta, 'p_acepto': acepto, 'p_motivo': motivo}));
+
+  Future<List<Fila>> ordenes(DateTime desde, DateTime hasta) async =>
+      _lista(await _db.rpc('ops_ordenes', params: {'p_desde': fechaIso(desde), 'p_hasta': fechaIso(hasta)}));
+
+  Future<Fila> orden(String id) async => _fila(await _db.rpc('ops_orden', params: {'p_id': id}));
+
+  Future<Fila> guardarOrden(Fila p) async => _fila(await _db.rpc('ops_guardar_orden', params: {'p': p}));
+
+  Future<void> estadoOrden(String id, String estado, {String? motivo}) =>
+      _db.rpc('ops_estado_orden', params: {'p_id': id, 'p_estado': estado, 'p_motivo': motivo});
+
+  Future<void> ordenarTramos(String orden, List<String> ids) =>
+      _db.rpc('ops_ordenar_tramos', params: {'p_orden': orden, 'p_ids': ids});
+
+  Future<Fila> resumenTurno(String area) async => _fila(await _db.rpc('ops_resumen_turno', params: {'p_area': area}));
+
+  Future<void> entregarTurno(String area, String recibe, String? notas) =>
+      _db.rpc('ops_entregar_turno', params: {'p_area': area, 'p_recibe': recibe, 'p_notas': notas});
+
+  Future<void> recibirTurno(String id) => _db.rpc('ops_recibir_turno', params: {'p_id': id});
+
   Future<void> guardarJornada(String operador, DateTime fecha, String? estado, {String? nota}) => _db.rpc(
       'ops_guardar_jornada',
       params: {'p_operador': operador, 'p_fecha': fechaIso(fecha), 'p_estado': estado, 'p_nota': nota});
@@ -52,13 +85,23 @@ const tiposMovimiento = {
   'colocacion': 'Colocación',
   'trompo': 'Trompo',
   'viaje_nacional': 'Viaje nacional',
+  'recepcion_externo': 'Recepción de transfer externo',
+  'entrega_externo': 'Entrega a transfer externo',
 };
+
+/// Tipos que da de alta cada área.
+const tiposAmericano = ['cruce_transfer', 'cruce_b1', 'colocacion', 'trompo'];
+const tiposNacional = ['viaje_nacional', 'recepcion_externo', 'entrega_externo', 'trompo'];
+
+bool esExterno(Object? tipo) => tipo == 'recepcion_externo' || tipo == 'entrega_externo';
 
 IconData iconoTipo(String? t) => switch (t) {
       'cruce_transfer' => Icons.swap_horiz,
       'cruce_b1' => Icons.flag_outlined,
       'colocacion' => Icons.warehouse_outlined,
       'trompo' => Icons.local_shipping_outlined,
+      'recepcion_externo' => Icons.move_to_inbox_outlined,
+      'entrega_externo' => Icons.outbox_outlined,
       _ => Icons.route,
     };
 
@@ -121,6 +164,7 @@ Color colorOp(String? e) => switch (e) {
 
 /// Siguientes estatus de operación que tienen sentido desde el actual.
 List<String> siguientesOp(String? actual, String? tipo) {
+  if (esExterno(tipo)) return actual == 'pendiente' ? const ['entregado'] : const [];
   final cruza = tipo != 'viaje_nacional';
   return switch (actual) {
     'asignado' => ['en_camino'],
@@ -177,4 +221,128 @@ String rutaTexto(Fila m) {
   final o = texto(m['origen']), d = texto(m['destino']);
   if (o.isEmpty && d.isEmpty) return '';
   return '${o.isEmpty ? '?' : o} → ${d.isEmpty ? '?' : d}';
+}
+
+/// Seguimiento con un toque: lo que reporta el operador por WhatsApp.
+const tiposSeguimiento = <String, (String, IconData)>{
+  'reporte': ('Reporta ubicación', Icons.my_location),
+  'en_ruta': ('En ruta', Icons.route),
+  'fila': ('En fila', Icons.format_list_numbered),
+  'bano': ('Parada al baño', Icons.wc),
+  'comida': ('Comida', Icons.restaurant),
+  'cargando': ('Cargando', Icons.upload_outlined),
+  'descargando': ('Descargando', Icons.download_outlined),
+  'verde': ('Verde', Icons.check_circle_outline),
+  'rojo': ('Rojo (inspección)', Icons.report_outlined),
+  'imprevisto': ('Imprevisto', Icons.warning_amber_rounded),
+};
+
+/// Seguimiento que pide nota.
+const seguimientoConNota = {'reporte', 'imprevisto'};
+
+Color colorSeguimiento(String? t) => switch (t) {
+      'verde' => const Color(0xFF2E7D32),
+      'rojo' || 'imprevisto' => const Color(0xFFC62828),
+      _ => const Color(0xFF455A64),
+    };
+
+/// Hitos del viaje nacional en orden.
+const hitosViaje = <String, String>{
+  'llega_carga': 'Llegó a cargar',
+  'sale_carga': 'Salió cargado',
+  'llega_destino': 'Llegó a destino',
+  'descargado': 'Descargado',
+};
+
+const estadosOrden = <String, String>{
+  'solicitada': 'Solicitada',
+  'confirmada': 'Confirmada',
+  'en_proceso': 'En proceso',
+  'terminada': 'Terminada',
+  'cancelada': 'Cancelada',
+};
+
+Color colorOrden(String? e) => switch (e) {
+      'solicitada' => const Color(0xFFEF6C00),
+      'confirmada' => const Color(0xFF1565C0),
+      'en_proceso' => const Color(0xFF2E7D32),
+      'terminada' => Colors.blueGrey,
+      _ => Colors.grey,
+    };
+
+const cajaDe = <String, String>{
+  'stx': 'STX',
+  'cliente': 'Del cliente',
+  'tsi': 'TSI',
+  'millennial': 'Millennial',
+  'otro': 'Otro',
+};
+
+/// Un tramo de una plantilla de ruta.
+typedef Tramo = ({String tipo, String? sentido, String? origen, String? destino});
+
+/// Rutas típicas: solo ahorran captura; los tramos se agregan, quitan y reordenan.
+const plantillasRuta = <String, List<Tramo>>{
+  'Impo al sur (cruza STX)': [
+    (tipo: 'cruce_transfer', sentido: 'impo', origen: null, destino: 'STX'),
+    (tipo: 'viaje_nacional', sentido: 'impo', origen: 'STX', destino: null),
+  ],
+  'Impo al sur (la deja un transfer externo)': [
+    (tipo: 'recepcion_externo', sentido: 'impo', origen: null, destino: 'STX'),
+    (tipo: 'viaje_nacional', sentido: 'impo', origen: 'STX', destino: null),
+  ],
+  'Expo del sur (cruza STX)': [
+    (tipo: 'viaje_nacional', sentido: 'expo', origen: null, destino: 'STX'),
+    (tipo: 'cruce_transfer', sentido: 'expo', origen: 'STX', destino: null),
+  ],
+  'Expo del sur (se la lleva un transfer externo)': [
+    (tipo: 'viaje_nacional', sentido: 'expo', origen: null, destino: 'STX'),
+    (tipo: 'entrega_externo', sentido: 'expo', origen: 'STX', destino: null),
+  ],
+  'Expo con colocación en Laredo': [
+    (tipo: 'viaje_nacional', sentido: 'expo', origen: null, destino: 'STX'),
+    (tipo: 'cruce_transfer', sentido: 'expo', origen: 'STX', destino: null),
+    (tipo: 'colocacion', sentido: 'expo', origen: null, destino: null),
+  ],
+  'Puerta a puerta Jigsaw': [
+    (tipo: 'viaje_nacional', sentido: null, origen: null, destino: 'STX'),
+    (tipo: 'viaje_nacional', sentido: null, origen: 'STX', destino: 'JIGSAW'),
+  ],
+  'Solo cruce': [(tipo: 'cruce_transfer', sentido: null, origen: null, destino: null)],
+  'Solo viaje nacional': [(tipo: 'viaje_nacional', sentido: null, origen: null, destino: null)],
+};
+
+/// Área de un tipo de tramo.
+String areaDeTipo(String tipo) => tiposNacional.contains(tipo) && tipo != 'trompo' ? 'nacional' : 'americano';
+
+/// "Cita en riesgo" o "Cita vencida".
+({String texto, Color color})? citaEtiqueta(Fila m) => switch (m['cita_estado']) {
+      'en_riesgo' => (texto: 'Cita en riesgo', color: const Color(0xFFEF6C00)),
+      'vencida' => (texto: 'Cita vencida', color: const Color(0xFFC62828)),
+      _ => null,
+    };
+
+String horaCorta(Object? iso) {
+  final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+  if (d == null) return '';
+  return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
+/// Mensaje para Teams con las unidades que STX le puede dar a TSI.
+String mensajeUnidadesTsi(List<Fila> unidades, DateTime fecha) {
+  final libres = [
+    for (final u in unidades)
+      if (u['permisionario'] != true &&
+          (u['revision']?['bloqueos'] as List? ?? const []).isEmpty &&
+          (u['movimientos'] ?? 0) == 0)
+        u
+  ];
+  final f = '${fecha.day.toString().padLeft(2, '0')}/${fecha.month.toString().padLeft(2, '0')}';
+  if (libres.isEmpty) return 'Unidades disponibles $f: por el momento no hay unidades libres.';
+  return [
+    'Unidades disponibles $f:',
+    for (final u in libres)
+      '• ${u['numero']}${u['operador_asignado'] != null ? ' · ${u['operador_asignado']}' : ''}'
+          '${u['libre_en'] != null ? ' · libre en ${u['libre_en']}' : (u['ubicacion'] == 'patio' ? ' · en patio STX' : '')}',
+  ].join('\n');
 }
