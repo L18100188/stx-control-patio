@@ -1,3 +1,4 @@
+set timezone = 'America/Matamoros';  -- las fechas del sistema son de Nuevo Laredo
 -- =====================================================================
 -- Pruebas de aceptación del modelo de datos (sección 10 del plan)
 -- Ejecutar con: supabase/tests/correr_pruebas.sh
@@ -2264,7 +2265,7 @@ select pruebas.ok((select count(*) = 9 from preventivo_unidad where unidad_id = 
                   and (select bool_and(s ->> 'estado' = 'al_dia')
                          from jsonb_array_elements((select preventivo_de_unidad((select id from unidades where numero = '701' and propia)) -> 'servicios')) s),
   'PREV-3 Empezar desde hoy: todos al día con el km actual');
-select pruebas.falla(format('select registrar_servicio_hecho(%L, %L, 2000000, current_date)',
+select pruebas.falla(format('select registrar_servicio_hecho(%L, %L, 2000000, (now() at time zone ''America/Matamoros'')::date)',
   (select id from unidades where numero = '701' and propia),
   (select id from servicios_preventivos where nombre = 'Engrasado general')), 'mayor al km actual',
   'PREV-4 El km del último servicio no puede pasar el km actual');
@@ -2779,6 +2780,159 @@ select pruebas.ok((select abs(coalesce(sum((o ->> 'importe')::numeric), 0) - (r 
 select pruebas.ok((select bool_and(u ? 'principales' and u ? 'renglones') from _ri, jsonb_array_elements(r -> 'por_unidad') u),
   'RIC-6 Por unidad trae renglones y refacciones principales');
 drop table _ri;
+reset role;
+
+-- ---------------------------------------------------------------------
+-- Operaciones Fase 1: tablero de cruces
+-- ---------------------------------------------------------------------
+reset role;
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000000b1', 'opsus@prueba', '{"nombre":"Despacho Americano"}'),
+  ('00000000-0000-0000-0000-0000000000b2', 'opsmx@prueba', '{"nombre":"Despacho Nacional"}'),
+  ('00000000-0000-0000-0000-0000000000b3', 'opssup@prueba', '{"nombre":"Supervisor Ops"}'),
+  ('00000000-0000-0000-0000-0000000000b4', 'opsfac@prueba', '{"nombre":"Facturación"}');
+update perfiles set activo = true, rol = 'despachador' where id in ('00000000-0000-0000-0000-0000000000b1',
+  '00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000b3');
+update perfiles set activo = true, rol = 'consulta' where id = '00000000-0000-0000-0000-0000000000b4';
+update perfiles set modulos = '{ops_americano}' where id = '00000000-0000-0000-0000-0000000000b1';
+update perfiles set modulos = '{ops_nacional}' where id = '00000000-0000-0000-0000-0000000000b2';
+update perfiles set modulos = '{ops_supervisor}' where id = '00000000-0000-0000-0000-0000000000b3';
+update perfiles set modulos = '{ops_consulta}' where id = '00000000-0000-0000-0000-0000000000b4';
+insert into unidades (tipo, numero, propia, empresa_id, servicio) values
+  ('tractocamion', 'OPS-T1', true, (select id from empresas where nombre = 'MILLENNIAL'), 'b1_transfer'),
+  ('tractocamion', 'OPS-T2', true, (select id from empresas where nombre = 'MILLENNIAL'), 'b1_transfer'),
+  ('tractocamion', 'OPS-T3', true, (select id from empresas where nombre = 'STX'), 'b1_transfer');
+insert into operadores (nombre, propio, tipo_operador, empresa_id, licencia_vence, examen_medico_vence, visa_vence, fast_vence, gafete_anam_vence) values
+  ('Ops Cruce Uno', true, 'transfer', (select id from empresas where nombre = 'MILLENNIAL'), current_date + 300, current_date + 300, current_date + 300, current_date + 300, current_date + 300),
+  ('Ops Cruce Dos', true, 'b1', (select id from empresas where nombre = 'MILLENNIAL'), current_date + 300, current_date + 300, current_date + 300, current_date + 300, current_date + 300),
+  ('Ops Visa Vencida', true, 'transfer', (select id from empresas where nombre = 'MILLENNIAL'), current_date + 300, current_date + 300, current_date - 1, current_date + 300, current_date + 300);
+-- OPS-T3 con una OT abierta
+insert into ordenes_trabajo (folio, unidad_id, tipo, estado, falla)
+select (select max(folio) + 1 from ordenes_trabajo), id, 'correctiva', 'diagnostico', 'Prueba ops' from unidades where numero = 'OPS-T3';
+
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b2');
+select pruebas.falla($q$ select ops_guardar_movimiento('{"tipo":"cruce_transfer","caja":"OPS-C1"}') $q$,
+  'permiso', 'OPS-1 El despachador nacional no opera cruces');
+select pruebas.como('00000000-0000-0000-0000-0000000000b4');
+select pruebas.ok(jsonb_typeof(ops_tablero(current_date, current_date)) = 'array', 'OPS-2 Facturación consulta el tablero');
+select pruebas.falla($q$ select ops_guardar_lugar('{"nombre":"X"}') $q$, 'permiso', 'OPS-3 Facturación no edita catálogos');
+select pruebas.como('00000000-0000-0000-0000-0000000000a5');
+select pruebas.falla($q$ select ops_tablero(current_date, current_date) $q$, 'permiso', 'OPS-4 Un mecánico no ve operaciones');
+
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select ops_guardar_lugar('{"nombre":" protrans ","tipo":"bodega","lado":"us","ciudad":"Laredo, TX"}');
+select pruebas.ok((select lado = 'us' from ops_lugares where nombre = 'PROTRANS'), 'OPS-5 Alta de lugar en mayúsculas');
+select pruebas.falla($q$ select ops_guardar_lugar('{"nombre":"Protrans"}') $q$, 'Ya existe', 'OPS-6 No duplica lugares');
+
+create temp table _m (k text primary key, id uuid);
+grant all on _m to authenticated;
+insert into _m select 'a', (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_transfer', 'sentido', 'expo', 'caja', 'OPS-C1',
+  'linea_id', (select id from empresas where nombre = 'MILLENNIAL'), 'cliente', 'Cliente Prueba', 'guia', 'REF-1',
+  'origen', 'STX', 'destino', 'PROTRANS', 'avc_tipo', 'normal', 'avc_fecha', current_date)) ->> 'id')::uuid;
+select pruebas.ok((select estado_op = 'pendiente' and estado_docs = 'layout_pending' and avc_vence = current_date + 3
+                     and caja_id is not null from ops_movimientos where id = (select id from _m where k = 'a')),
+  'OPS-7 Cruce sin asignar: pendiente, LAYOUT PENDING y AVC normal a 3 días');
+select pruebas.ok(_ops_avc_vence('remesa', '2026-12-30') = '2027-01-03' and _ops_avc_vence('remesa', '2027-01-03') = '2027-01-03',
+  'OPS-8 AVC remesa vence el domingo de esa semana');
+select pruebas.falla($q$ select ops_guardar_movimiento('{"tipo":"cruce_transfer"}') $q$, 'Falta la caja', 'OPS-9 Cruce cargado pide caja');
+select pruebas.falla(format('select ops_cambiar_estado(%L, ''docs'', ''ready'')', (select id from _m where k = 'a')),
+  'asigna operador', 'OPS-10 No se entregan documentos sin operador');
+select ops_cambiar_estado((select id from _m where k = 'a'), 'docs', 'paper_pending');
+select ops_cambiar_estado((select id from _m where k = 'a'), 'docs', 'docs_in_process');
+select pruebas.ok((select count(*) = 3 from ops_historial where mov_id = (select id from _m where k = 'a')),
+  'OPS-11 Cada cambio de estatus queda en el historial con su hora');
+
+-- Disponibilidad conectada
+select pruebas.ok((select (d ->> 'puede')::boolean = false and d::text like '%OT%'
+                     from ops_disponibilidad(jsonb_build_object('unidad_id', (select id from unidades where numero = 'OPS-T3'))) d),
+  'OPS-12 Tracto con OT abierta no se puede asignar');
+select pruebas.ok((select (d ->> 'puede')::boolean = false and d::text like '%Visa vencido%'
+                     from ops_disponibilidad(jsonb_build_object('operador_id', (select id from operadores where nombre = 'Ops Visa Vencida'))) d),
+  'OPS-13 Operador con visa vencida no se puede asignar');
+select ops_guardar_jornada((select id from operadores where nombre = 'Ops Cruce Dos'), current_date, 'vacaciones');
+select pruebas.ok((select (d ->> 'puede')::boolean = false and d::text like '%vacaciones%'
+                     from ops_disponibilidad(jsonb_build_object('operador_id', (select id from operadores where nombre = 'Ops Cruce Dos'))) d),
+  'OPS-14 Operador de vacaciones no se puede asignar');
+select pruebas.ok((select (d -> 'bloqueos') ? (select 'Caja C-200 RETENIDA en caseta' ) or d::text like '%RETENIDA%'
+                     from ops_disponibilidad(jsonb_build_object('caja_id', (select unidad_id from estado_actual where situacion = 'retenida' limit 1))) d)
+                  or not exists (select 1 from estado_actual where situacion = 'retenida'),
+  'OPS-15 Caja retenida en caseta no se puede asignar');
+select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('id', (select id from _m where k = 'a'),
+  'tipo', 'cruce_transfer', 'caja', 'OPS-C1', 'unidad_id', (select id from unidades where numero = 'OPS-T3'),
+  'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))), 'Pide autorización',
+  'OPS-16 El despachador no puede forzar una asignación bloqueada');
+select pruebas.como('00000000-0000-0000-0000-0000000000b3');
+select pruebas.ok((ops_guardar_movimiento(jsonb_build_object('tipo', 'trompo', 'unidad_id', (select id from unidades where numero = 'OPS-T3'),
+  'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'), 'forzar_motivo', 'Autorizó supervisor Millennial por teléfono'))
+  ->> 'estado_op') = 'asignado', 'OPS-17 El supervisor fuerza con motivo y queda registrado');
+select pruebas.ok((select forzado_motivo is not null and carga = 'trompo' and caja_id is null and estado_docs is null
+                     from ops_movimientos where tipo = 'trompo' order by creado_en desc limit 1),
+  'OPS-18 Trompo: sin caja ni estatus de documentos');
+
+-- Asignar y avanzar
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select ops_guardar_movimiento(jsonb_build_object('id', (select id from _m where k = 'a'), 'tipo', 'cruce_transfer', 'sentido', 'expo',
+  'caja', 'OPS-C1', 'linea_id', (select id from empresas where nombre = 'MILLENNIAL'), 'cliente', 'Cliente Prueba', 'guia', 'REF-1',
+  'origen', 'STX', 'destino', 'PROTRANS', 'avc_tipo', 'normal', 'avc_fecha', current_date,
+  'unidad_id', (select id from unidades where numero = 'OPS-T1'), 'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno')));
+select pruebas.ok((select estado_op = 'asignado' and despachador_id = '00000000-0000-0000-0000-0000000000b1'
+                     from ops_movimientos where id = (select id from _m where k = 'a'))
+              and exists (select 1 from ops_historial where mov_id = (select id from _m where k = 'a') and campo = 'asignacion'),
+  'OPS-19 Al asignar tracto y operador queda asignado con despachador e historial');
+select pruebas.ok((select estado = 'trabajando' from ops_jornadas where operador_id = (select id from operadores where nombre = 'Ops Cruce Uno')
+                     and fecha = current_date), 'OPS-20 El operador asignado queda trabajando ese día (asistencia)');
+select ops_cambiar_estado((select id from _m where k = 'a'), 'docs', 'ready');
+select ops_cambiar_estado((select id from _m where k = 'a'), 'op', 'en_camino');
+select ops_cambiar_estado((select id from _m where k = 'a'), 'docs', 'crossing');
+select pruebas.ok((select estado_op = 'cruzando' and hora_salida is not null and hora_aduana_mx is not null
+                     from ops_movimientos where id = (select id from _m where k = 'a')),
+  'OPS-21 CROSSING pone el movimiento cruzando con sus horas');
+select ops_cambiar_estado((select id from _m where k = 'a'), 'op', 'entregado');
+select pruebas.ok((select estado_docs = 'closed' and hora_llegada is not null from ops_movimientos where id = (select id from _m where k = 'a')),
+  'OPS-22 Entregado cierra los documentos (CLOSED)');
+select pruebas.falla(format('select ops_cancelar(%L, ''x'')', (select id from _m where k = 'a')), 'terminado',
+  'OPS-23 No se cancela un movimiento terminado');
+
+-- B1 en team
+select pruebas.ok((ops_disponibilidad(jsonb_build_object('tipo', 'cruce_b1', 'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))))::text
+                  like '%team%', 'OPS-24 Cruce B1 con un operador avisa que va en team');
+select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('tipo', 'cruce_b1', 'caja', 'OPS-C2',
+  'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'), 'operador2_id', (select id from operadores where nombre = 'Ops Cruce Uno'))),
+  'check', 'OPS-25 El team no puede repetir operador');
+
+-- Caseta marca la salida sola
+insert into _m select 'b', (ops_guardar_movimiento(jsonb_build_object('tipo', 'trompo', 'origen', 'STX', 'destino', 'STX',
+  'unidad_id', (select id from unidades where numero = 'OPS-T2'), 'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))) ->> 'id')::uuid;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object('empresa_id', (select id from empresas where nombre = 'MILLENNIAL'),
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo', 'tractocamion_numero', 'OPS-T2',
+  'fecha_local', now() - interval '1 hour', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))));
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object('empresa_id', (select id from empresas where nombre = 'MILLENNIAL'),
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'trompo', 'tractocamion_numero', 'OPS-T2',
+  'fecha_local', now(), 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
+  'OPS-26 Caseta registra la salida del tracto asignado');
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select pruebas.ok((select estado_op = 'en_camino' and hora_salida is not null from ops_movimientos where id = (select id from _m where k = 'b'))
+              and exists (select 1 from ops_historial where mov_id = (select id from _m where k = 'b') and nota like '%caseta%'),
+  'OPS-27 La salida en caseta pone el movimiento en camino con la hora');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object('empresa_id', (select id from empresas where nombre = 'MILLENNIAL'),
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo', 'tractocamion_numero', 'OPS-T2',
+  'fecha_local', now() + interval '1 minute', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))));
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select pruebas.ok((select estado_op = 'entregado' from ops_movimientos where id = (select id from _m where k = 'b')),
+  'OPS-28 La entrada en caseta entrega el movimiento con destino STX');
+
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select pruebas.ok((select jsonb_array_length(t) >= 3 and bool_and(x ? 'avc_estado' and x ? 'docs_desde') from ops_tablero(current_date, current_date, 'americano') t,
+                     jsonb_array_elements(t) x group by t), 'OPS-29 Tablero del día con AVC y hora del último estatus');
+select pruebas.ok((select jsonb_array_length(m -> 'historial') >= 5 from ops_movimiento((select id from _m where k = 'a')) m),
+  'OPS-30 Detalle del movimiento con su historial');
+select pruebas.ok((select (r -> 'areas') = '["americano"]'::jsonb and jsonb_array_length(r -> 'operadores') >= 3
+                     and not exists (select 1 from jsonb_array_elements(r -> 'operadores') o where o ->> 'tipo' in ('nacional', 'permisionario'))
+                     from ops_recursos(current_date, 'americano') r), 'OPS-31 Recursos del área: solo operadores que cruzan');
+drop table _m;
 reset role;
 
 -- Resumen final del patio
