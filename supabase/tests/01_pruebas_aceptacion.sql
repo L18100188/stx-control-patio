@@ -2999,6 +2999,119 @@ select pruebas.falla(format('select ops_cancelar(%L, ''x'')', (select id from _s
 drop table _sc;
 reset role;
 
+-- Fase 2: órdenes de servicio, transfer externo, viaje nacional, seguimiento, ofertas y entrega de turno
+insert into unidades (tipo, numero, propia, empresa_id, servicio) values
+  ('tractocamion', 'OPS-N1', true, (select id from empresas where nombre = 'STX'), 'nacional'),
+  ('tractocamion', 'OPS-P1', false, null, 'nacional');
+insert into operadores (nombre, propio, tipo_operador, empresa_id, licencia_vence, examen_medico_vence) values
+  ('Ops Nacional Uno', true, 'nacional', (select id from empresas where nombre = 'STX'), current_date + 300, current_date + 300),
+  ('Ops Permisionario', false, 'permisionario', null, current_date + 300, current_date + 300);
+insert into asignaciones_operador (unidad_id, operador_id, asignado_por)
+select (select id from unidades where numero = 'OPS-P1'), id, '00000000-0000-0000-0000-00000000000a' from operadores where nombre = 'Ops Permisionario';
+create temp table _os (k text, id uuid);
+grant all on _os to authenticated;
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+insert into _os select 'o', (ops_guardar_orden(jsonb_build_object('cliente', 'Cliente Sur', 'ref_cliente', 'PO-77', 'caja', 'OS-C1',
+  'caja_de', 'millennial', 'sentido', 'impo', 'destino', 'BODEGA CELAYA', 'ruta', 'Impo al sur', 'tramos', jsonb_build_array(
+    jsonb_build_object('tipo', 'recepcion_externo', 'linea_id', (select id from empresas where nombre = 'MILLENNIAL'), 'destino', 'STX'),
+    jsonb_build_object('tipo', 'viaje_nacional', 'origen', 'STX', 'destino', 'BODEGA CELAYA',
+                       'paradas', jsonb_build_array(jsonb_build_object('lugar', 'BODEGA QRO'), jsonb_build_object('lugar', 'BODEGA CELAYA'))))))
+  ->> 'id')::uuid;
+select pruebas.ok((select o ->> 'folio' like 'OS-%' and jsonb_array_length(o -> 'tramos') = 2
+                          and o -> 'tramos' -> 0 ->> 'area' = 'nacional' and o -> 'tramos' -> 1 ->> 'tipo' = 'viaje_nacional'
+                          and (o -> 'tramos' -> 1 ->> 'espera_tramo')::boolean and not (o -> 'tramos' -> 0 ->> 'espera_tramo')::boolean
+                          and jsonb_array_length(o -> 'tramos' -> 1 -> 'paradas') = 2 and o ->> 'estado' = 'solicitada'
+                     from ops_orden((select id from _os where k = 'o')) o),
+  'OPS-47 Servicio a cliente captura la orden con sus tramos; el segundo espera al primero');
+insert into _os select 'r', id from ops_movimientos where orden_id = (select id from _os where k = 'o') and orden_paso = 1;
+insert into _os select 'v', id from ops_movimientos where orden_id = (select id from _os where k = 'o') and orden_paso = 2;
+select pruebas.falla(format('select ops_guardar_orden(%L)', jsonb_build_object('cliente', '')), 'Falta el cliente',
+  'OPS-48 La orden necesita cliente');
+select pruebas.ok((select (d -> 'avisos') @> '["El tramo anterior de la orden no ha terminado"]'
+                     from ops_disponibilidad(jsonb_build_object('id', (select id from _os where k = 'v'), 'tipo', 'viaje_nacional',
+                                                                'area', 'nacional')) d),
+  'OPS-49 Asignar un tramo antes de que termine el anterior avisa');
+-- La caja llega con Millennial a caseta: la recepción se marca sola
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object('empresa_id', (select id from empresas where nombre = 'MILLENNIAL'),
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja', 'caja_numero', 'OS-C1', 'condicion_caja', 'vacia',
+  'inspecciones', jsonb_build_array(pruebas.insp('caja'))));
+select pruebas.como('00000000-0000-0000-0000-0000000000b2');
+select pruebas.ok((select estado_op = 'entregado' from ops_movimientos where id = (select id from _os where k = 'r'))
+              and (select estado = 'en_proceso' from ops_ordenes where id = (select id from _os where k = 'o'))
+              and not (select (ops_movimiento((select id from _os where k = 'v')) ->> 'espera_tramo')::boolean),
+  'OPS-50 La entrada de la caja en caseta marca la recepción del transfer externo y libera el viaje nacional');
+select pruebas.falla(format('select ops_cambiar_estado(%L, ''op'', ''en_camino'')', (select id from _os where k = 'r')), 'transfer externo',
+  'OPS-51 La recepción de un transfer externo no lleva estatus de camino');
+-- Despacho nacional asigna el viaje (sin carta porte avisa)
+select pruebas.ok((select (r -> 'avisos') @> '["Falta la carta porte"]' from ops_guardar_movimiento(
+  (select to_jsonb(m) from ops_movimientos m where m.id = (select id from _os where k = 'v'))
+  || jsonb_build_object('unidad_id', (select id from unidades where numero = 'OPS-N1'),
+                        'operador_id', (select id from operadores where nombre = 'Ops Nacional Uno'))) r),
+  'OPS-52 Despacho nacional asigna el viaje; sin carta porte avisa');
+select ops_marcar((select id from _os where k = 'v'), '{"carta_porte_lista": true, "carta_porte_folio": "CP-1"}');
+select ops_seguimiento((select id from _os where k = 'v'), 'comida');
+select pruebas.falla(format('select ops_seguimiento(%L, ''imprevisto'')', (select id from _os where k = 'v')), 'Escribe qué pasó',
+  'OPS-53 El imprevisto necesita nota');
+select ops_seguimiento((select id from _os where k = 'v'), 'imprevisto', 'Ponchadura en Saltillo');
+select ops_hito((select id from _os where k = 'v'), 'llega_parada', (select id from ops_paradas where mov_id = (select id from _os where k = 'v') and orden = 1));
+select pruebas.ok((select f ->> 'estado_op' = 'en_camino' and (f -> 'carta_porte_lista')::boolean
+                          and f -> 'ultimo_seguimiento' ->> 'tipo' = 'imprevisto' and f -> 'paradas' -> 0 ->> 'llegada' is not null
+                     from ops_movimiento((select id from _os where k = 'v')) f),
+  'OPS-54 Carta porte, seguimiento con un toque y llegada a la parada (la unidad queda en camino)');
+select ops_hito((select id from _os where k = 'v'), 'descargado');
+select pruebas.ok((select estado_op = 'entregado' and hora_descarga is not null from ops_movimientos where id = (select id from _os where k = 'v'))
+              and (select estado = 'terminada' from ops_ordenes where id = (select id from _os where k = 'o')),
+  'OPS-55 Descargado entrega el viaje y termina la orden');
+select pruebas.ok((select bool_or(u ->> 'numero' = 'OPS-N1' and u ->> 'libre_en' = 'BODEGA CELAYA')
+                          and bool_or(u ->> 'numero' = 'OPS-P1' and (u -> 'permisionario')::boolean)
+                     from ops_recursos(current_date, 'nacional') r, jsonb_array_elements(r -> 'unidades') u),
+  'OPS-56 Unidades libres por ciudad y tractos de permisionarios en nacional');
+-- Viaje corto redondo: el regreso es su propio tramo
+insert into _os select 'c', (ops_guardar_movimiento(jsonb_build_object('tipo', 'viaje_nacional', 'caja', 'OS-C2', 'corto', true,
+  'redondo', true, 'origen', 'STX', 'destino', 'BODEGA MTY', 'linea_id', (select id from empresas where nombre = 'STX'))) ->> 'id')::uuid;
+select pruebas.ok((select count(*) = 1 from ops_movimientos where regreso_de = (select id from _os where k = 'c') and corto
+                     and destino_id = (select id from ops_lugares where nombre = 'STX')),
+  'OPS-57 Viaje corto redondo: el regreso queda como su propio tramo');
+-- Oferta a permisionario fuera de ruta
+insert into _os select 'f', ops_ofrecer((select id from _os where k = 'c'), (select id from operadores where nombre = 'Ops Permisionario'));
+select pruebas.falla(format('select ops_ofrecer(%L, %L)', (select id from _os where k = 'c'), (select id from operadores where nombre = 'Ops Nacional Uno')),
+  'esperando respuesta', 'OPS-58 Una oferta a la vez');
+select pruebas.falla(format('select ops_responder_oferta(%L, false)', (select id from _os where k = 'f')), 'por qué',
+  'OPS-59 El rechazo necesita motivo');
+select ops_responder_oferta((select id from _os where k = 'f'), false, 'No va a Monterrey');
+insert into _os select 'f2', ops_ofrecer((select id from _os where k = 'c'), (select id from operadores where nombre = 'Ops Permisionario'));
+select ops_responder_oferta((select id from _os where k = 'f2'), true);
+select pruebas.ok((select estado_op = 'asignado' and unidad_id = (select id from unidades where numero = 'OPS-P1')
+                     from ops_movimientos where id = (select id from _os where k = 'c'))
+              and (select count(*) = 2 from ops_ofertas where mov_id = (select id from _os where k = 'c')),
+  'OPS-60 Si el permisionario acepta se asigna con su tracto; queda el registro del rechazo');
+-- Entrega de turno
+select pruebas.ok((select jsonb_array_length(r -> 'en_ruta') >= 1 and r -> 'imprevistos' -> 0 ->> 'nota' = 'Ponchadura en Saltillo'
+                          and r -> 'recibe' @> jsonb_build_array(jsonb_build_object('id', '00000000-0000-0000-0000-0000000000b3'))
+                     from ops_resumen_turno('nacional') r), 'OPS-61 Resumen del turno nacional');
+insert into _os select 't', ops_entregar_turno('nacional', '00000000-0000-0000-0000-0000000000b3', 'Pendiente OS-C2');
+select pruebas.falla($q$ select ops_resumen_turno('americano') $q$, 'permiso', 'OPS-62 Nacional no ve el turno internacional');
+select pruebas.como('00000000-0000-0000-0000-0000000000b3');
+select pruebas.ok((select r -> 'pendiente_recibir' ->> 'notas' = 'Pendiente OS-C2' from ops_resumen_turno('nacional') r),
+  'OPS-63 Quien recibe ve la entrega pendiente');
+select ops_recibir_turno((select id from _os where k = 't'));
+select pruebas.ok((select recibido_en is not null from ops_entregas_turno where id = (select id from _os where k = 't')),
+  'OPS-64 Recibe el turno');
+-- Cancelar la orden cancela los tramos que no han salido
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+insert into _os select 'o2', (ops_guardar_orden(jsonb_build_object('cliente', 'Cliente Norte', 'caja', 'OS-C3', 'caja_de', 'stx',
+  'tramos', jsonb_build_array(jsonb_build_object('tipo', 'viaje_nacional', 'destino', 'STX'),
+                              jsonb_build_object('tipo', 'cruce_transfer', 'sentido', 'expo', 'destino', 'LAREDO')))) ->> 'id')::uuid;
+select ops_estado_orden((select id from _os where k = 'o2'), 'cancelada', 'El cliente canceló');
+select pruebas.ok((select bool_and(estado_op = 'cancelado') from ops_movimientos where orden_id = (select id from _os where k = 'o2'))
+              and (select estado = 'cancelada' from ops_ordenes where id = (select id from _os where k = 'o2')),
+  'OPS-65 Servicio a cliente cancela la orden y sus tramos');
+select pruebas.ok((select jsonb_array_length(ops_ordenes(current_date, current_date)) >= 2), 'OPS-66 Lista de órdenes');
+reset role;
+drop table _os;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off
