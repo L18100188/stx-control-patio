@@ -421,9 +421,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (perfil.comercialOps || perfil.facturaOps)
       _Opcion('Clientes y tarifas', Icons.business_outlined, 'Catálogo de clientes, contactos, tarifas y plantillas',
           const Color(0xFF1565C0), () => _abrirOps(() => ops.ClientesScreen())),
-    if (perfil.comercialOps)
-      _Opcion('Llamadas de clientes', Icons.phone_in_talk_outlined, 'Pedidos y reclamos ligados al servicio',
-          const Color(0xFF00838F), () => _abrirOps(() => ops.LlamadasScreen())),
     if (perfil.comercialOps || perfil.facturaOps)
       _Opcion('Indicadores por cliente', Icons.insights_outlined, 'Puntualidad, incidencias, cierre y Excel',
           const Color(0xFF2E7D32), () => _abrirOps(() => ops.IndicadoresClientesScreen())),

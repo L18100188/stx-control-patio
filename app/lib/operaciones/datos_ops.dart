@@ -95,11 +95,6 @@ class FuenteOps {
   Future<List<Fila>> documentos(String mov) async => _lista(await _db.rpc('ops_documentos', params: {'p_mov': mov}));
   Future<void> facturacion(String id, String accion, {String? folio}) =>
       _db.rpc('ops_facturacion', params: {'p_id': id, 'p_accion': accion, 'p_folio': folio});
-  Future<String> guardarLlamada(Fila p) async => await _db.rpc('ops_guardar_llamada', params: {'p': p}) as String;
-  Future<void> resolverLlamada(String id, bool resuelta) =>
-      _db.rpc('ops_resolver_llamada', params: {'p_id': id, 'p_resuelta': resuelta});
-  Future<List<Fila>> llamadas(DateTime desde, DateTime hasta) async =>
-      _lista(await _db.rpc('ops_llamadas', params: {'p_desde': fechaIso(desde), 'p_hasta': fechaIso(hasta)}));
   Future<List<Fila>> indicadoresClientes(DateTime desde, DateTime hasta) async => _lista(
       await _db.rpc('ops_indicadores_clientes', params: {'p_desde': fechaIso(desde), 'p_hasta': fechaIso(hasta)}));
 
@@ -413,14 +408,6 @@ const tiposDocumentoOps = {
   'carta_porte': 'Carta porte',
   'factura': 'Factura',
   'evidencia': 'Evidencia',
-  'otro': 'Otro',
-};
-
-const tiposLlamada = {
-  'pedido': 'Pedido',
-  'reclamo': 'Reclamo',
-  'consulta': 'Consulta',
-  'seguimiento': 'Seguimiento',
   'otro': 'Otro',
 };
 

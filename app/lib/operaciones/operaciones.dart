@@ -7,7 +7,6 @@ export 'datos_ops.dart';
 export 'detalle_ops_screen.dart';
 export 'indicadores_clientes_screen.dart';
 export 'jornada_screen.dart';
-export 'llamadas_screen.dart';
 export 'lugares_screen.dart';
 export 'movimiento_ops_screen.dart';
 export 'ordenes_screen.dart';

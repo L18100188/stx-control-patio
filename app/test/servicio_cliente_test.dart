@@ -34,7 +34,6 @@ const _cliente = {
   ],
   'servicios_30': 3,
   'tarifas': 1,
-  'llamadas_abiertas': 0,
 };
 
 Map<String, dynamic> _mov(String folio, Map<String, dynamic> extra) => {
@@ -122,7 +121,7 @@ class FuenteServicio extends FuenteOps {
 
   @override
   Future<List<Map<String, dynamic>>> indicadoresClientes(DateTime desde, DateTime hasta) async => [
-        {'cliente': 'CLIENTE PRUEBA', 'servicios': 10, 'entregados': 9, 'con_cita': 8, 'a_tiempo': 6, 'rojos': 1, 'sin_pod': 2, 'reclamos': 1, 'importe_usd': 4200},
+        {'cliente': 'CLIENTE PRUEBA', 'servicios': 10, 'entregados': 9, 'con_cita': 8, 'a_tiempo': 6, 'rojos': 1, 'sin_pod': 2, 'importe_usd': 4200},
       ];
 }
 

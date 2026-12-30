@@ -283,3 +283,9 @@ Quién hace qué:
 - Se arregló el error "Reached Max (16384) or (XFD) columns" al subir un Excel con formato
   aplicado a columnas o filas enteras: si el lector normal no puede, se usa uno de respaldo.
   Aplica también a "Subir Excel" de Pegar lista.
+
+## 3.5.2 · Sin bitácora de llamadas
+
+- Se quitó **Llamadas de clientes** de la app (menú, botón en el detalle, pestaña en la ficha
+  del cliente y columnas de llamadas/reclamos en los indicadores). La tabla `ops_llamadas` y
+  sus funciones quedan en la base sin uso; no hace falta migración.

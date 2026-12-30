@@ -24,8 +24,6 @@ final columnasIndicadores = <(String, Object? Function(Fila))>[
   ('Facturados', (f) => f['facturados']),
   ('Importe USD', (f) => f['importe_usd']),
   ('Importe MXN', (f) => f['importe_mxn']),
-  ('Llamadas', (f) => f['llamadas']),
-  ('Reclamos', (f) => f['reclamos']),
 ];
 
 num? pctATiempo(Fila f) {
@@ -191,7 +189,6 @@ class _Tarjeta extends StatelessWidget {
             dato('Facturados', f['facturados']),
             if ((f['importe_usd'] as num? ?? 0) > 0) dato('USD', dinero(f['importe_usd'])),
             if ((f['importe_mxn'] as num? ?? 0) > 0) dato('MXN', dinero(f['importe_mxn'])),
-            dato('Reclamos', f['reclamos'], c: (f['reclamos'] as num? ?? 0) > 0 ? const Color(0xFFC62828) : null),
           ]),
         ]),
       ),

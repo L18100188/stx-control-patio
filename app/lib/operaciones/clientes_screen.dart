@@ -5,7 +5,6 @@ import '../taller/comun.dart';
 import '../taller/datos_taller.dart' show Fila;
 import '../util.dart';
 import 'datos_ops.dart';
-import 'llamadas_screen.dart';
 import 'tarifas_screen.dart';
 
 /// Catálogo de clientes: servicio a cliente los da de alta uno a uno.
@@ -94,7 +93,6 @@ class _ClientesScreenState extends State<ClientesScreen> {
                       if (texto(c['razon_social']).isNotEmpty) texto(c['razon_social']),
                       '${c['servicios_30'] ?? 0} servicios (30 días)',
                       '${c['tarifas'] ?? 0} tarifas',
-                      if ((c['llamadas_abiertas'] as num? ?? 0) > 0) '${c['llamadas_abiertas']} llamadas abiertas',
                     ].join(' · ')),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => _abrir(DetalleClienteScreen(fuente: widget.fuente, id: '${c['id']}')),
@@ -108,7 +106,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
   }
 }
 
-/// Ficha del cliente: datos y contactos, tarifas, plantillas y llamadas.
+/// Ficha del cliente: datos y contactos, tarifas y plantillas.
 class DetalleClienteScreen extends StatefulWidget {
   final FuenteOps fuente;
   final String id;
@@ -141,7 +139,7 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
       builder: (context, snap) {
         final c = snap.data;
         return DefaultTabController(
-          length: 4,
+          length: 3,
           child: Scaffold(
             appBar: AppBar(
               title: Text(c == null ? 'Cliente' : '${c['nombre']}'),
@@ -157,12 +155,11 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
                 Tab(text: 'Datos'),
                 Tab(text: 'Tarifas'),
                 Tab(text: 'Plantillas'),
-                Tab(text: 'Llamadas'),
               ]),
             ),
             body: c == null
                 ? EstadoCarga(snap: snap, reintentar: _recargar)
-                : TabBarView(children: [_datosCliente(c), _tarifas(c), _plantillas(c), _llamadas(c)]),
+                : TabBarView(children: [_datosCliente(c), _tarifas(c), _plantillas(c)]),
           ),
         );
       },
@@ -310,21 +307,6 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
     ]);
   }
 
-  Widget _llamadas(Fila c) {
-    final l = _lista(c, 'lista_llamadas');
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.small(
-        tooltip: 'Registrar llamada',
-        onPressed: () async {
-          if (await registrarLlamada(context, widget.fuente, clienteId: widget.id, cliente: '${c['nombre']}') == true) _recargar();
-        },
-        child: const Icon(Icons.add_call),
-      ),
-      body: l.isEmpty
-          ? const Center(child: Text('Sin llamadas registradas'))
-          : ListView(padding: const EdgeInsets.all(12), children: [for (final x in l) TarjetaLlamada(fuente: widget.fuente, l: x, alCambiar: _recargar)]),
-    );
-  }
 }
 
 /// "Viaje nacional · BODEGA A → STX · Expo"
