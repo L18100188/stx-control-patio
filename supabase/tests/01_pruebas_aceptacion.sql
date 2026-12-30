@@ -2954,6 +2954,51 @@ drop table _rop;
 select pruebas.falla($q$ select ops_reporte(current_date - 200, current_date) $q$, '3 meses', 'OPS-37 Periodo máximo de 3 meses');
 reset role;
 
+-- Servicio a cliente (solo STX, sin asignar ni mover estatus)
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000000b5', 'opssc@prueba', '{"nombre":"Servicio a Cliente"}');
+update perfiles set activo = true, rol = 'consulta' where id = '00000000-0000-0000-0000-0000000000b5';
+update perfiles set modulos = '{ops_servicio}' where id = '00000000-0000-0000-0000-0000000000b5';
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+create temp table _sc (id uuid);
+grant all on _sc to authenticated;
+insert into _sc select (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_transfer', 'sentido', 'impo', 'caja', 'SC-1',
+  'linea_id', (select id from empresas where nombre = 'STX'), 'cliente', 'Cliente SC', 'destino', 'PROTRANS',
+  'estado_docs', 'ready', 'autorizo', 'Yo')) ->> 'id')::uuid;
+select pruebas.ok((select estado_op = 'pendiente' and estado_docs = 'layout_pending' and autorizo is null and despachador_id is null
+                     from ops_movimientos where id = (select id from _sc)),
+  'OPS-38 Servicio a cliente da de alta la solicitud sin asignar y sin tocar estatus');
+select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('tipo', 'cruce_transfer', 'caja', 'SC-2',
+  'linea_id', (select id from empresas where nombre = 'MILLENNIAL'))), 'solo da de alta movimientos de STX',
+  'OPS-39 Servicio a cliente no da de alta movimientos de Millennial');
+select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('tipo', 'cruce_b1', 'caja', 'SC-2',
+  'linea_id', (select id from empresas where nombre = 'STX'))), 'transfer, colocaciones',
+  'OPS-40 Servicio a cliente no da de alta B1');
+select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('id', (select id from _sc), 'tipo', 'cruce_transfer',
+  'caja', 'SC-1', 'linea_id', (select id from empresas where nombre = 'STX'), 'unidad_id', (select id from unidades where numero = 'OPS-T1'))),
+  'la hace despacho', 'OPS-41 Servicio a cliente no asigna tracto ni operador');
+select pruebas.falla(format('select ops_cambiar_estado(%L, ''docs'', ''layout_email'')', (select id from _sc)), 'permiso',
+  'OPS-42 Servicio a cliente no mueve estatus de documentos');
+select ops_guardar_movimiento(jsonb_build_object('id', (select id from _sc), 'tipo', 'cruce_transfer', 'sentido', 'impo', 'caja', 'SC-1',
+  'guia', 'REF-SC', 'linea_id', (select id from empresas where nombre = 'STX'), 'cliente', 'Cliente SC', 'destino', 'PROTRANS'));
+select pruebas.ok((select guia = 'REF-SC' from ops_movimientos where id = (select id from _sc)),
+  'OPS-43 Servicio a cliente corrige su solicitud mientras está por asignar');
+select pruebas.ok((select (r ->> 'servicio')::boolean and r ->> 'linea_stx' is not null from ops_recursos(current_date, 'americano') r),
+  'OPS-44 La app sabe que es servicio a cliente y cuál es la línea STX');
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select ops_guardar_movimiento(jsonb_build_object('id', (select id from _sc), 'tipo', 'cruce_transfer', 'sentido', 'impo', 'caja', 'SC-1',
+  'guia', 'REF-SC', 'linea_id', (select id from empresas where nombre = 'STX'), 'cliente', 'Cliente SC', 'destino', 'PROTRANS',
+  'unidad_id', (select id from unidades where numero = 'OPS-T1'), 'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno')));
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('id', (select id from _sc), 'tipo', 'cruce_transfer',
+  'caja', 'SC-9', 'linea_id', (select id from empresas where nombre = 'STX'))), 'Ya está asignado',
+  'OPS-45 Ya asignado, servicio a cliente ya no lo cambia');
+select pruebas.falla(format('select ops_cancelar(%L, ''x'')', (select id from _sc)), 'permiso',
+  'OPS-46 Ya asignado, servicio a cliente no lo cancela');
+drop table _sc;
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off

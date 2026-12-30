@@ -58,6 +58,7 @@ const puestosOps = {
   'ops_nacional': 'Despacho nacional',
   'ops_supervisor': 'Supervisor de operaciones',
   'ops_manager': 'Manager de operaciones',
+  'ops_servicio': 'Servicio a cliente',
   'ops_consulta': 'Operaciones (consulta)',
 };
 

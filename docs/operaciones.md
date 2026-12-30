@@ -14,6 +14,7 @@ Versión 3.0.0. Migraciones `20270123000059_operaciones_base.sql` y `20270124000
 | `ops_nacional` | Despachador nacional | Operar movimientos nacionales |
 | `ops_supervisor` | Supervisor | Ambas áreas; forzar una asignación bloqueada con motivo |
 | `ops_manager` | Manager de operaciones | Igual que supervisor |
+| `ops_servicio` | Servicio a cliente (3.1.0) | Solo STX: da de alta solicitudes (transfer, colocación, trompo) sin asignar; las corrige o cancela mientras están por asignar. No asigna ni mueve estatus |
 | `ops_consulta` | Facturación | Solo consulta |
 
 Admin y director(a) tienen todo. Los módulos se dan en **Usuarios** (requiere volver a
@@ -89,3 +90,12 @@ Facturación (`ops_consulta`) ve el tablero y los reportes sin botones para oper
 2. Volver a desplegar la función `admin-usuarios` (acepta los puestos de operaciones).
 3. En **Usuarios**, dar el puesto a cada persona de operaciones.
 4. Dar de alta los lugares que más se usan (el patio STX ya viene).
+
+## 3.1.0 · Servicio a cliente
+
+Migración `20270125000061_servicio_cliente.sql`. Una sola persona, solo clientes de STX.
+Da de alta la solicitud y despacho la ve en el tablero como "Por asignar"; despacho asigna y
+lleva todos los estatus. Ve el tablero (filtrado a STX), los mensajes de estatus y los reportes.
+En la Fase 2 será quien capture las órdenes de servicio. Pruebas OPS-38 a OPS-46.
+
+Para publicar: correr la migración 61 y volver a desplegar `admin-usuarios`.

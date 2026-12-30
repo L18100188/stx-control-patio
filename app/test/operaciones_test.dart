@@ -247,4 +247,56 @@ void main() {
     expect(find.text('Cliente Prueba'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('Servicio a cliente: solicitud de STX sin asignación ni autorización', (t) async {
+    await t.binding.setSurfaceSize(const Size(420, 1600));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final f = FuenteFija();
+    final stx = (_fila('ops_recursos')['lineas'] as List).cast<Map>().firstWhere((l) => l['nombre'] == 'STX')['id'];
+    await t.pumpWidget(_app(_ConLineaStx(stx: '$stx', fuente: f)));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(t.takeException(), isNull);
+    expect(find.text('Nueva solicitud'), findsOneWidget);
+    expect(find.text('Cruce B1'), findsNothing);
+    expect(find.text('Asignación'), findsNothing);
+    expect(find.text('Autorización'), findsNothing);
+    expect(find.textContaining('Despacho asigna'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'SC-1');
+    await t.tap(find.text('Guardar'));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(f.guardados.single['linea_id'], stx);
+    expect(f.guardados.single['unidad_id'], isNull);
+    expect(f.guardados.single['operador_id'], isNull);
+  });
+
+  testWidgets('Tablero de servicio a cliente: nueva solicitud, sin operar', (t) async {
+    await t.pumpWidget(_app(TableroCrucesScreen(fuente: FuenteFija(), tiempoReal: false, opera: false, servicio: true)));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('Nueva solicitud'), findsOneWidget);
+    expect(find.byTooltip('Siguiente estatus de documentos'), findsNothing);
+    expect(find.byTooltip('Pegar lista de asignaciones'), findsNothing);
+  });
+}
+
+/// Fuente cuyos recursos traen la línea STX (como para servicio a cliente).
+class _ConLineaStx extends StatelessWidget {
+  final String stx;
+  final FuenteFija fuente;
+  const _ConLineaStx({required this.stx, required this.fuente});
+
+  @override
+  Widget build(BuildContext context) => MovimientoOpsScreen(fuente: _FuenteStx(fuente, stx), servicio: true);
+}
+
+class _FuenteStx extends FuenteOps {
+  final FuenteFija base;
+  final String stx;
+  const _FuenteStx(this.base, this.stx);
+
+  @override
+  Future<Map<String, dynamic>> recursos(DateTime fecha, String? area) async =>
+      {...await base.recursos(fecha, area), 'servicio': true, 'linea_stx': stx};
+
+  @override
+  Future<Map<String, dynamic>> guardar(Map<String, dynamic> p) => base.guardar(p);
 }

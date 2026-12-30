@@ -13,7 +13,9 @@ class MovimientoOpsScreen extends StatefulWidget {
   final FuenteOps fuente;
   final Fila? inicial; // edición o copia
   final bool copiar;
-  const MovimientoOpsScreen({super.key, this.fuente = const FuenteOps(), this.inicial, this.copiar = false});
+  final bool servicio; // servicio a cliente: solo la solicitud, sin asignar (STX)
+  const MovimientoOpsScreen(
+      {super.key, this.fuente = const FuenteOps(), this.inicial, this.copiar = false, this.servicio = false});
 
   @override
   State<MovimientoOpsScreen> createState() => _MovimientoOpsScreenState();
@@ -102,6 +104,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       if (!mounted) return;
       setState(() {
         _recursos = r;
+        if (widget.servicio) _lineaId = r['linea_stx'] as String? ?? _lineaId;
         _error = null;
       });
       _revisar();
@@ -229,7 +232,9 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final titulo = _id != null ? 'Editar ${widget.inicial?['folio'] ?? ''}' : (widget.copiar ? 'Copia de movimiento' : 'Nuevo movimiento');
+    final titulo = _id != null
+        ? 'Editar ${widget.inicial?['folio'] ?? ''}'
+        : (widget.copiar ? 'Copia de movimiento' : (widget.servicio ? 'Nueva solicitud' : 'Nuevo movimiento'));
     return Scaffold(
       appBar: AppBar(title: Text(titulo)),
       body: _recursos == null
@@ -267,7 +272,9 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       Text('Tipo', style: Theme.of(context).textTheme.titleSmall),
       const SizedBox(height: 6),
       Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final t in const ['cruce_transfer', 'cruce_b1', 'colocacion', 'trompo'])
+        for (final t in widget.servicio
+            ? const ['cruce_transfer', 'colocacion', 'trompo']
+            : const ['cruce_transfer', 'cruce_b1', 'colocacion', 'trompo'])
           ChoiceChip(
             avatar: Icon(iconoTipo(t), size: 18),
             label: Text(tiposMovimiento[t]!),
@@ -304,7 +311,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           const DropdownMenuItem(value: null, child: Text('Sin línea')),
           for (final l in _de('lineas')) DropdownMenuItem(value: '${l['id']}', child: Text('${l['nombre']}')),
         ],
-        onChanged: (v) => setState(() => _lineaId = v),
+        onChanged: widget.servicio ? null : (v) => setState(() => _lineaId = v),
       ),
       const SizedBox(height: 8),
       _Sugerencias(controlador: _cliente, etiqueta: 'Cliente', opciones: clientes),
@@ -367,6 +374,11 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           ),
         ),
       ]),
+      if (widget.servicio) ...[
+        const SizedBox(height: 12),
+        Text('Despacho asigna el tracto y el operador y lleva los estatus.', style: Theme.of(context).textTheme.bodySmall),
+      ],
+      if (!widget.servicio) ...[
       const SizedBox(height: 16),
       Text('Asignación', style: Theme.of(context).textTheme.titleSmall),
       const SizedBox(height: 4),
@@ -440,6 +452,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           ),
         ],
       ],
+      ],
       if (!_esTrompo) ...[
         const SizedBox(height: 16),
         Text('AVC', style: Theme.of(context).textTheme.titleSmall),
@@ -466,6 +479,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             Expanded(child: CampoFecha(etiqueta: 'Fecha del AVC', valor: _avcFecha, alCambiar: (v) => setState(() => _avcFecha = v))),
         ]),
       ],
+      if (!widget.servicio) ...[
       const SizedBox(height: 16),
       Text('Autorización', style: Theme.of(context).textTheme.titleSmall),
       Text(
@@ -497,6 +511,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           ),
         ),
       ]),
+      ],
       const SizedBox(height: 8),
       TextField(
         controller: _notas,

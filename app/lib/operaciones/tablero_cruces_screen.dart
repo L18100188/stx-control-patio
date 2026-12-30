@@ -18,7 +18,9 @@ class TableroCrucesScreen extends StatefulWidget {
   final FuenteOps fuente;
   final bool tiempoReal;
   final bool opera; // false = solo consulta (facturación)
-  const TableroCrucesScreen({super.key, this.fuente = const FuenteOps(), this.tiempoReal = true, this.opera = true});
+  final bool servicio; // servicio a cliente: da de alta solicitudes de STX
+  const TableroCrucesScreen(
+      {super.key, this.fuente = const FuenteOps(), this.tiempoReal = true, this.opera = true, this.servicio = false});
 
   @override
   State<TableroCrucesScreen> createState() => _TableroCrucesScreenState();
@@ -32,7 +34,7 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
   _Periodo _periodo = _Periodo.hoy;
   _Vista _vista = _Vista.activos;
   String _buscar = '';
-  String? _linea;
+  late String? _linea = widget.servicio ? 'STX' : null;
   String? _tipo;
   late Future<List<Fila>> _datos;
   EscuchaCambios? _escucha;
@@ -153,13 +155,19 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
           ),
         ],
       ),
-      floatingActionButton: !widget.opera
-          ? null
-          : FloatingActionButton.extended(
+      floatingActionButton: widget.opera
+          ? FloatingActionButton.extended(
               onPressed: () => _abrir(MovimientoOpsScreen(fuente: _f)),
               icon: const Icon(Icons.add),
               label: const Text('Nuevo'),
-            ),
+            )
+          : widget.servicio
+              ? FloatingActionButton.extended(
+                  onPressed: () => _abrir(MovimientoOpsScreen(fuente: _f, servicio: true)),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nueva solicitud'),
+                )
+              : null,
       body: FutureBuilder<List<Fila>>(
         future: _datos,
         builder: (context, snap) {
@@ -167,7 +175,7 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
           final todos = snap.data!;
           final lista = _filtrar(todos);
           _visibles = lista;
-          final lineas = {for (final m in todos) if (m['linea'] != null) '${m['linea']}'}.toList()..sort();
+          final lineas = {for (final m in todos) if (m['linea'] != null) '${m['linea']}', ?_linea}.toList()..sort();
           return RefreshIndicator(
             onRefresh: () async {
               _recargar();
@@ -252,7 +260,7 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
                 for (final m in lista)
                   _TarjetaMovimiento(
                     m: m,
-                    alTocar: () => _abrir(DetalleOpsScreen(id: '${m['id']}', fuente: _f, opera: widget.opera)),
+                    alTocar: () => _abrir(DetalleOpsScreen(id: '${m['id']}', fuente: _f, opera: widget.opera, servicio: widget.servicio)),
                     alAvanzar: widget.opera ? () => _avanzarDocs(m) : null,
                   ),
               ],

@@ -13,7 +13,9 @@ class DetalleOpsScreen extends StatefulWidget {
   final String id;
   final FuenteOps fuente;
   final bool opera;
-  const DetalleOpsScreen({super.key, required this.id, this.fuente = const FuenteOps(), this.opera = true});
+  final bool servicio; // servicio a cliente: corrige o cancela mientras está por asignar
+  const DetalleOpsScreen(
+      {super.key, required this.id, this.fuente = const FuenteOps(), this.opera = true, this.servicio = false});
 
   @override
   State<DetalleOpsScreen> createState() => _DetalleOpsScreenState();
@@ -64,6 +66,7 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
       builder: (context, snap) {
         final m = snap.data;
         final activo = widget.opera && m != null && m['estado_op'] != 'entregado' && m['estado_op'] != 'cancelado';
+        final corrige = activo || (widget.servicio && m != null && m['estado_op'] == 'pendiente');
         return Scaffold(
           appBar: AppBar(
             title: Text(m == null ? 'Movimiento' : '${m['folio']}'),
@@ -74,17 +77,17 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
                   icon: const Icon(Icons.forum_outlined),
                   onPressed: () => mostrarMensajes(context, [m]),
                 ),
-                if (activo)
+                if (corrige)
                   IconButton(
                     tooltip: 'Editar',
                     icon: const Icon(Icons.edit_outlined),
-                    onPressed: () => _abrir(MovimientoOpsScreen(fuente: _f, inicial: m)),
+                    onPressed: () => _abrir(MovimientoOpsScreen(fuente: _f, inicial: m, servicio: !widget.opera)),
                   ),
-                if (widget.opera)
+                if (widget.opera || corrige)
                 PopupMenuButton<String>(
                   onSelected: (v) async {
                     if (v == 'copiar') {
-                      await _abrir(MovimientoOpsScreen(fuente: _f, inicial: m, copiar: true));
+                      await _abrir(MovimientoOpsScreen(fuente: _f, inicial: m, copiar: true, servicio: !widget.opera));
                     } else if (v == 'cancelar') {
                       final motivo = await pedirMotivo(context, 'Cancelar ${m['folio']}');
                       if (motivo != null) await _accion(() => _f.cancelar(widget.id, motivo), exito: 'Cancelado');
@@ -92,7 +95,7 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
                   },
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'copiar', child: ListTile(leading: Icon(Icons.copy_all), title: Text('Copiar (otra caja u operador)'))),
-                    if (activo)
+                    if (corrige)
                       const PopupMenuItem(value: 'cancelar', child: ListTile(leading: Icon(Icons.cancel_outlined), title: Text('Cancelar'))),
                   ],
                 ),

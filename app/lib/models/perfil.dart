@@ -50,6 +50,9 @@ class Perfil {
   bool get operaCruces =>
       esAdmin || modulos.any((m) => const {'ops_americano', 'ops_supervisor', 'ops_manager'}.contains(m));
 
+  /// Servicio a cliente: da de alta solicitudes de STX; despacho asigna.
+  bool get esServicioCliente => !operaCruces && modulos.contains('ops_servicio');
+
   bool get autorizaAnomalias => esAdmin || (rol == Rol.despachador && puedeAutorizar);
 
   String get rolTexto => switch (rol) {

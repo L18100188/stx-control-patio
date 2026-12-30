@@ -400,8 +400,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<_Opcion> get _opcionesOperaciones => [
     _Opcion('Tablero de cruces', Icons.view_list_rounded,
-        perfil.operaCruces ? 'Documentos, asignación y estatus' : 'Consulta de movimientos', const Color(0xFF283593),
-        () => _abrirOps(() => ops.TableroCrucesScreen(opera: perfil.operaCruces))),
+        perfil.operaCruces
+            ? 'Documentos, asignación y estatus'
+            : (perfil.esServicioCliente ? 'Solicitudes y estatus de STX' : 'Consulta de movimientos'),
+        const Color(0xFF283593),
+        () => _abrirOps(() => ops.TableroCrucesScreen(opera: perfil.operaCruces, servicio: perfil.esServicioCliente))),
+    if (perfil.esServicioCliente)
+      _Opcion('Nueva solicitud', Icons.add_road, 'Transfer, colocación o trompo de STX', const Color(0xFF2E7D32),
+          () => _abrirOps(() => ops.MovimientoOpsScreen(servicio: true))),
     if (perfil.operaCruces) ...[
       _Opcion('Nuevo movimiento', Icons.add_road, 'Cruce, B1, colocación o trompo', const Color(0xFF2E7D32),
           () => _abrirOps(() => ops.MovimientoOpsScreen())),
