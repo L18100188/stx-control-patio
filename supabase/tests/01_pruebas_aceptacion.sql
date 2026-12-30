@@ -3112,6 +3112,46 @@ select pruebas.ok((select jsonb_array_length(ops_ordenes(current_date, current_d
 reset role;
 drop table _os;
 
+-- 3.3.0: tractos y operadores por área, alias, servicio completo con regreso
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b2');
+select pruebas.ok((select bool_and(u ->> 'numero' not in ('OPS-T1', 'OPS-T2', 'OPS-T3')) and bool_or(u ->> 'numero' = 'OPS-N1')
+                     from ops_recursos(current_date, 'nacional') r, jsonb_array_elements(r -> 'unidades') u),
+  'OPS-67 Nacional solo ve tractos nacionales');
+select pruebas.ok((select (d -> 'bloqueos')::text like '%es de cruces%'
+                     from ops_disponibilidad(jsonb_build_object('tipo', 'viaje_nacional', 'unidad_id',
+                                             (select id from unidades where numero = 'OPS-T1'))) d),
+  'OPS-68 Un tracto de cruces no se asigna a nacional');
+select pruebas.ok((select (d -> 'bloqueos')::text like '%operador de cruces%'
+                     from ops_disponibilidad(jsonb_build_object('tipo', 'viaje_nacional', 'operador_id',
+                                             (select id from operadores where nombre = 'Ops Cruce Uno'))) d),
+  'OPS-69 Un operador de cruces no se asigna a nacional');
+select pruebas.ok((select jsonb_array_length(d -> 'bloqueos') = 0
+                     from ops_disponibilidad(jsonb_build_object('tipo', 'colocacion', 'area', 'nacional',
+                       'unidad_id', (select id from unidades where numero = 'OPS-N1'),
+                       'operador_id', (select id from operadores where nombre = 'Ops Nacional Uno'))) d),
+  'OPS-70 Nacional hace colocaciones con sus tractos (sin documentos de cruce)');
+select ops_guardar_alias('operador', ' ops  nacional ', (select id from operadores where nombre = 'Ops Nacional Uno'));
+select pruebas.ok((select r -> 'alias' @> jsonb_build_array(jsonb_build_object('tipo', 'operador', 'texto', 'OPS NACIONAL'))
+                     from ops_recursos(current_date, 'nacional') r), 'OPS-71 La app recuerda cómo viene escrito el operador');
+select ops_guardar_lugar('{"nombre": "Patio prueba", "tipo": "patio"}');
+select pruebas.ok((select tipo = 'patio' from ops_lugares where nombre = 'PATIO PRUEBA'),
+  'OPS-72 Lugar tipo patio (de donde se engancha la caja)');
+-- Servicio completo nacional + regreso, asignado desde el mismo formulario
+create temp table _sc3 as select ops_guardar_orden(jsonb_build_object('caja', 'SC3-1', 'caja_de', 'stx', 'tramos', jsonb_build_array(
+  jsonb_build_object('tipo', 'viaje_nacional', 'area', 'nacional', 'origen', 'STX', 'destino', 'BODEGA MTY',
+                     'unidad_id', (select id from unidades where numero = 'OPS-N1'),
+                     'operador_id', (select id from operadores where nombre = 'Ops Nacional Uno')),
+  jsonb_build_object('tipo', 'viaje_nacional', 'area', 'nacional', 'origen', 'BODEGA MTY', 'destino', 'STX', 'carga', 'vacia',
+                     'regreso_de_paso', 1)))) o;
+select pruebas.ok((select (o ->> 'cliente') = 'Sin cliente' and o -> 'tramos' -> 0 ->> 'estado_op' = 'asignado'
+                          and (o -> 'tramos' -> 0 ->> 'redondo')::boolean
+                          and o -> 'tramos' -> 1 ->> 'regreso_de' = o -> 'tramos' -> 0 ->> 'id'
+                          and o -> 'tramos' -> 1 ->> 'carga' = 'vacia'
+                     from _sc3), 'OPS-73 Viaje con regreso armado y asignado desde el mismo formulario');
+reset role;
+drop table _sc3;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off
