@@ -61,6 +61,10 @@ class FuenteFija extends FuenteOps {
   Future<Map<String, dynamic>> orden(String id) async => _fila('ops_orden');
 
   final lugaresNuevos = <Map<String, dynamic>>[];
+  final alias = <String>[];
+
+  @override
+  Future<void> guardarAlias(String tipo, String texto, String id) async => alias.add('$tipo:$texto:$id');
 
   @override
   Future<String> guardarLugar(Map<String, dynamic> p) async {
@@ -267,8 +271,11 @@ void main() {
     await t.pump(const Duration(milliseconds: 100));
     expect(t.takeException(), isNull);
     expect(find.text('2 renglones'), findsOneWidget);
-    expect(find.textContaining('Tracto OPS-T1 · Ops Cruce Uno / Ops Cruce Dos'), findsOneWidget);
-    expect(find.textContaining('No encontrado: Tracto NO-EXISTE, Operador Nadie Conocido'), findsOneWidget);
+    expect(find.text('Tracto OPS-T1'), findsOneWidget);
+    expect(find.text('Operador Ops Cruce Uno'), findsOneWidget);
+    expect(find.text('Operador Ops Cruce Dos'), findsOneWidget);
+    expect(find.text('Tracto "NO-EXISTE": no encontrado'), findsOneWidget);
+    expect(find.text('Operador "Nadie Conocido": no encontrado'), findsOneWidget);
     await t.tap(find.text('Crear 2 movimientos'));
     await t.pump(const Duration(milliseconds: 500));
     expect(f.guardados.length, 2);
@@ -277,6 +284,58 @@ void main() {
     expect(f.guardados.first['autorizo_medio'], 'Correo');
     expect(f.guardados.last.containsKey('unidad_id'), isFalse);
     expect(f.guardados.last['notas'], contains('No encontrados'));
+  });
+
+  test('Lista: nombres incompletos, PEND y tractos con el mismo número', () {
+    final ops = ['JORGE ALBERTO PRUEBA AMADOR', 'JORGE PRUEBA LUNA', 'JUAN RODRIGO MEJIA', 'JOSÉ ÁNGEL PRUEBA'];
+    String id(String x) => x;
+    expect(candidatosPorNombre('JORGE PRUEBA AMADOR', ops, id), ['JORGE ALBERTO PRUEBA AMADOR']);
+    expect(candidatosPorNombre('JORGE PRUEBA', ops, id).length, 2, reason: 'se pregunta cuál');
+    expect(candidatosPorNombre('jose angel prueba', ops, id), ['JOSÉ ÁNGEL PRUEBA']);
+    expect(candidatosPorNombre('JUAN MEJIA RUIZ', ops, id), ['JUAN RODRIGO MEJIA'], reason: 'dos de tres palabras');
+    expect(candidatosPorNombre('PEDRO NADIE', ops, id), isEmpty);
+    expect(esPendiente('PEND'), isTrue);
+    expect(esPendiente('pendiente'), isTrue);
+    expect(esPendiente('403'), isFalse);
+    final us = ['401M', '401STX', '401', '4010', '880011'];
+    expect(candidatosUnidad('401', us, id), ['401', '401M', '401STX']);
+    expect(candidatosUnidad('401S', us, id), ['401STX']);
+    expect(candidatosUnidad('401M', us, id), ['401M']);
+    expect(candidatosUnidad('880011', us, id), ['880011']);
+    expect(candidatosUnidad('880 011', us, id), ['880011']);
+  });
+
+  testWidgets('Pegar lista del correo: sin encabezado, patio de origen, PEND y elegir el tracto', (t) async {
+    await t.binding.setSurfaceSize(const Size(420, 1800));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final f = FuenteFija();
+    await t.pumpWidget(_app(PegarListaScreen(
+      fuente: f,
+      textoInicial: '401\tOPS UNO/ OPS DOS\tB0001\tPC00001\t1GR1A0000LK000001\t900001\tPATIO NORTE\tGREER\tCLIENTE X\n'
+          'PEND\tOPS UNO / NADIE CONOCIDO\t12001\tPC00002\t1GRAA0000JB000002\t900002\tPATIO NORTE\tDUNCAN\tCLIENTE X\n',
+    )));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(t.takeException(), isNull);
+    expect(find.text('2 renglones · 1 por elegir'), findsOneWidget);
+    expect(find.text('Tracto "401": ¿cuál? (2)'), findsOneWidget);
+    expect(find.text('Operador Ops Cruce Uno'), findsNWidgets(2), reason: 'OPS UNO = Ops Cruce Uno');
+    expect(find.text('Tracto pendiente (PEND): se crea sin tracto'), findsOneWidget);
+    await t.tap(find.text('Tracto "401": ¿cuál? (2)'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('401STX'));
+    await t.pumpAndSettle();
+    expect(find.text('Tracto 401STX'), findsOneWidget);
+    expect(f.alias.single, 'unidad:401:00000000-0000-0000-0000-00000000bb01');
+    await t.tap(find.text('Crear 2 movimientos'));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(f.guardados.length, 2);
+    expect(f.guardados.first['origen'], 'PATIO NORTE');
+    expect(f.guardados.first['destino'], 'GREER');
+    expect(f.guardados.first['guia'], '900001');
+    expect(f.guardados.first['caja_placas'], 'PC00001');
+    expect(f.guardados.first['unidad_id'], '00000000-0000-0000-0000-00000000bb01');
+    expect(f.guardados.last.containsKey('unidad_id'), isFalse);
+    expect(f.guardados.last['notas'], contains('Tracto pendiente'));
   });
 
   testWidgets('Reportes de operaciones: movimientos, bitácora, operadores y tiempos', (t) async {
@@ -413,7 +472,7 @@ void main() {
       await t.pump();
       expect(find.textContaining('Cliente Sur'), findsOneWidget);
       expect(find.textContaining('Cliente Norte'), findsOneWidget);
-      expect(find.text('Nueva orden'), findsOneWidget);
+      expect(find.text('Nuevo servicio'), findsOneWidget);
     });
 
     testWidgets('Nueva orden con ruta típica: el transfer externo toma Millennial', (t) async {
@@ -517,14 +576,14 @@ void main() {
       expect(find.text('Servicio completo (+ nacional)'), findsNothing);
       await t.tap(find.widgetWithText(InputDecorator, 'Origen *'));
       await t.pumpAndSettle();
-      await t.enterText(find.byType(TextField).last, 'patio satex');
+      await t.enterText(find.byType(TextField).last, 'patio este');
       await t.pump();
-      await t.tap(find.text('Agregar "PATIO SATEX" como lugar nuevo'));
+      await t.tap(find.text('Agregar "PATIO ESTE" como lugar nuevo'));
       await t.pumpAndSettle();
       await t.tap(find.text('Agregar'));
       await t.pumpAndSettle();
-      expect(f.lugaresNuevos.single['nombre'], 'PATIO SATEX');
-      expect(find.text('PATIO SATEX'), findsOneWidget);
+      expect(f.lugaresNuevos.single['nombre'], 'PATIO ESTE');
+      expect(find.text('PATIO ESTE'), findsOneWidget);
     });
 
     testWidgets('Entrega de turno: resumen y a quién se entrega', (t) async {

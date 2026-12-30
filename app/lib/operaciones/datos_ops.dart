@@ -37,6 +37,10 @@ class FuenteOps {
 
   Future<String> guardarLugar(Fila p) async => await _db.rpc('ops_guardar_lugar', params: {'p': p}) as String;
 
+  /// Recuerda cómo viene escrito un operador o tracto en las listas.
+  Future<void> guardarAlias(String tipo, String texto, String id) =>
+      _db.rpc('ops_guardar_alias', params: {'p_tipo': tipo, 'p_texto': texto, 'p_id': id});
+
   // --- Fase 2: seguimiento, hitos, ofertas, órdenes y entrega de turno
   Future<void> seguimiento(String id, String tipo, {String? nota}) =>
       _db.rpc('ops_seguimiento', params: {'p_id': id, 'p_tipo': tipo, 'p_nota': nota});

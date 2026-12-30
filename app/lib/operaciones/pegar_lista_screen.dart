@@ -1,5 +1,8 @@
+import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+import '../data/elegir_archivo.dart';
 
 import '../data/repositorio.dart' show mensajeDeError;
 import '../taller/comun.dart';
@@ -19,15 +22,53 @@ class PegarListaScreen extends StatefulWidget {
   State<PegarListaScreen> createState() => _PegarListaScreenState();
 }
 
+/// Un nombre o número de la lista con sus posibles coincidencias.
+class _Busqueda {
+  final String tipo; // operador | unidad
+  final String texto;
+  final List<Fila> opciones;
+  Fila? elegido;
+  _Busqueda(this.tipo, this.texto, this.opciones) : elegido = opciones.length == 1 ? opciones.first : null;
+  bool get duda => elegido == null && opciones.length > 1;
+  bool get falta => elegido == null && opciones.isEmpty;
+}
+
 class _Renglon {
   final List<String> celdas;
-  Fila? unidad;
-  final List<Fila> operadores = [];
-  final List<String> sinEncontrar = [];
+  _Busqueda? unidad;
+  bool pendiente = false; // la lista dice PEND: sin tracto todavía
+  final List<_Busqueda> operadores = [];
   bool incluir = true;
   String? resultado; // folio guardado o error
   bool error = false;
   _Renglon(this.celdas);
+
+  Fila? get tracto => unidad?.elegido;
+  List<Fila> get ops => [for (final o in operadores) ?o.elegido];
+  List<String> get sinEncontrar => [
+        if (unidad?.falta == true) 'Tracto ${unidad!.texto}',
+        for (final o in operadores)
+          if (o.falta) 'Operador ${o.texto}',
+      ];
+  List<_Busqueda> get dudas => [if (unidad?.duda == true) unidad!, for (final o in operadores) if (o.duda) o];
+}
+
+/// Primera hoja de un Excel como texto separado por tabuladores.
+String textoDeExcel(List<int> bytes) {
+  final x = Excel.decodeBytes(bytes);
+  final hoja = x.tables.values.firstOrNull;
+  if (hoja == null) return '';
+  String celda(Data? d) {
+    final v = d?.value;
+    if (v == null) return '';
+    if (v is DoubleCellValue && v.value == v.value.roundToDouble()) return v.value.toInt().toString();
+    if (v is DateCellValue) return '${v.day.toString().padLeft(2, '0')}/${v.month.toString().padLeft(2, '0')}/${v.year}';
+    return v.toString().replaceAll(RegExp(r'[\t\r\n]+'), ' ').trim();
+  }
+  return [
+    for (final fila in hoja.rows)
+      if (fila.any((c) => celda(c).isNotEmpty)) fila.map(celda).join('\t')
+  ].join('\n');
 }
 
 class _PegarListaScreenState extends State<PegarListaScreen> {
@@ -73,6 +114,18 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
 
   List<Fila> _de(String k) => [for (final x in (_recursos?[k] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
 
+  Future<void> _subirExcel() async {
+    final a = await elegirArchivo(const ['xlsx', 'xls', 'csv', 'txt']);
+    if (a == null) return;
+    try {
+      final n = a.nombre.toLowerCase();
+      _texto.text = n.endsWith('.xlsx') || n.endsWith('.xls') ? textoDeExcel(a.bytes) : String.fromCharCodes(a.bytes);
+      _leer();
+    } catch (e) {
+      if (mounted) avisar(context, 'No se pudo leer el archivo: ${mensajeDeError(e)}');
+    }
+  }
+
   Future<void> _pegar() async {
     final d = await Clipboard.getData(Clipboard.kTextPlain);
     if (d?.text != null) {
@@ -95,6 +148,24 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
     return i < 0 || i >= r.celdas.length ? '' : r.celdas[i].trim();
   }
 
+  /// Lo que ya se eligió antes para ese texto (la app lo recuerda).
+  Fila? _alias(String tipo, String texto, List<Fila> opciones) {
+    final t = normal(texto);
+    final a = _de('alias').where((a) => a['tipo'] == tipo && normal('${a['texto']}') == t).firstOrNull;
+    return a == null ? null : opciones.where((o) => o['id'] == a['ref_id']).firstOrNull;
+  }
+
+  _Busqueda _busqueda(String tipo, String texto, List<Fila> opciones) {
+    final recordado = _alias(tipo, texto, opciones);
+    if (recordado != null) return _Busqueda(tipo, texto, [recordado]);
+    return _Busqueda(
+        tipo,
+        texto,
+        tipo == 'unidad'
+            ? candidatosUnidad<Fila>(texto, opciones, (x) => '${x['numero']}')
+            : candidatosPorNombre<Fila>(texto, opciones, (x) => '${x['nombre']}'));
+  }
+
   void _buscar() {
     final unidades = _de('unidades');
     final operadores = _de('operadores');
@@ -103,19 +174,48 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
         _Renglon(f)
     ];
     for (final r in _renglones) {
-      final u = normal(_celda(r, CampoLista.unidad));
-      r.unidad = u.isEmpty ? null : unidades.where((x) => normal('${x['numero']}') == u).firstOrNull;
-      if (u.isNotEmpty && r.unidad == null) r.sinEncontrar.add('Tracto $u');
+      final u = _celda(r, CampoLista.unidad);
+      if (esPendiente(u)) {
+        r.pendiente = true;
+      } else if (normal(u).isNotEmpty) {
+        r.unidad = _busqueda('unidad', u, unidades);
+      }
       for (final n in partirTeam(_celda(r, CampoLista.team))) {
-        final o = buscarPorNombre<Fila>(n, operadores, (x) => '${x['nombre']}');
-        if (o != null) {
-          r.operadores.add(o);
-        } else {
-          r.sinEncontrar.add('Operador $n');
-        }
+        r.operadores.add(_busqueda('operador', n, operadores));
       }
       if (_celda(r, CampoLista.caja).isEmpty) r.incluir = false;
     }
+  }
+
+  /// Elige el operador o tracto correcto y lo recuerda para las siguientes listas.
+  Future<void> _resolver(_Busqueda b) async {
+    final todos = b.tipo == 'unidad' ? _de('unidades') : _de('operadores');
+    final nombre = b.tipo == 'unidad' ? (Fila x) => '${x['numero']}' : (Fila x) => '${x['nombre']}';
+    final r = await showModalBottomSheet<Fila>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ElegirDeLista(
+        titulo: b.tipo == 'unidad' ? 'Tracto "${b.texto}"' : 'Operador "${b.texto}"',
+        sugeridos: b.opciones,
+        todos: todos,
+        nombre: nombre,
+        detalle: (x) => [if (x['linea'] != null) '${x['linea']}', if (x['operador_asignado'] != null) 'Opera ${x['operador_asignado']}']
+            .join(' · '),
+      ),
+    );
+    if (r == null || !mounted) return;
+    setState(() => b.elegido = r);
+    // Los demás renglones con el mismo texto toman la misma elección
+    for (final x in _renglones) {
+      for (final o in [?x.unidad, ...x.operadores]) {
+        if (o.tipo == b.tipo && normal(o.texto) == normal(b.texto) && o.elegido == null) o.elegido = r;
+      }
+    }
+    setState(() {});
+    try {
+      await _f.guardarAlias(b.tipo, b.texto, '${r['id']}');
+    } catch (_) {}
   }
 
   Fila _datos(_Renglon r, {bool conAsignacion = true}) {
@@ -128,7 +228,9 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
     final extra = [
       if (_celda(r, CampoLista.linea).isNotEmpty && linea == _lineaId && normal(lineaTexto) != normal(_nombreLinea(_lineaId)))
         'Línea en la lista: $lineaTexto',
+      if (r.pendiente) 'Tracto pendiente en la lista',
       if (r.sinEncontrar.isNotEmpty) 'No encontrados: ${r.sinEncontrar.join(', ')}',
+      if (r.dudas.isNotEmpty) 'Sin elegir: ${r.dudas.map((d) => d.texto).join(', ')}',
     ];
     return {
       'tipo': _tipo,
@@ -146,9 +248,9 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
       'destino': _celda(r, CampoLista.destino),
       'fecha': fechaIso(fecha),
       'hora_cita': leerHora(_celda(r, CampoLista.hora)),
-      if (conAsignacion && r.unidad != null) 'unidad_id': r.unidad!['id'],
-      if (conAsignacion && r.operadores.isNotEmpty) 'operador_id': r.operadores.first['id'],
-      if (conAsignacion && r.operadores.length > 1 && _tipo == 'cruce_b1') 'operador2_id': r.operadores[1]['id'],
+      if (conAsignacion && r.tracto != null) 'unidad_id': r.tracto!['id'],
+      if (conAsignacion && r.ops.isNotEmpty) 'operador_id': r.ops.first['id'],
+      if (conAsignacion && r.ops.length > 1 && _tipo == 'cruce_b1') 'operador2_id': r.ops[1]['id'],
       if (_tipo == 'cruce_b1') 'autorizo': 'Lista de Millennial',
       if (_tipo == 'cruce_b1') 'autorizo_medio': 'Correo',
       'notas': extra.join('. '),
@@ -158,6 +260,22 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
   String _nombreLinea(String? id) => '${_de('lineas').where((l) => l['id'] == id).firstOrNull?['nombre'] ?? ''}';
 
   Future<void> _crear() async {
+    final porElegir = _renglones.where((r) => r.incluir && r.resultado == null && r.dudas.isNotEmpty).length;
+    if (porElegir > 0) {
+      final seguir = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Faltan elecciones'),
+          content: Text('$porElegir renglón(es) tienen un tracto u operador que se parece a varios. '
+              'Si sigues, se crean sin esa asignación.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Elegir primero')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Crear así')),
+          ],
+        ),
+      );
+      if (seguir != true) return;
+    }
     setState(() => _guardando = true);
     var ok = 0, sinAsignar = 0, fallas = 0;
     for (final r in _renglones.where((r) => r.incluir && r.resultado == null)) {
@@ -199,8 +317,9 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
       body: _recursos == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: [
-              const Text('Copia la tabla del correo o de Excel (con o sin encabezados) y pégala aquí. '
-                  'Cada renglón se vuelve un movimiento; el tracto y los operadores se buscan solos.'),
+              const Text('Copia la tabla del correo y pégala aquí, o sube el Excel (con o sin encabezados). '
+                  'Cada renglón se vuelve un movimiento; el tracto y los operadores se buscan solos. '
+                  'Si un nombre o un número se parece a varios, toca el renglón para elegir: la app lo recuerda.'),
               const SizedBox(height: 8),
               TextField(
                 controller: _texto,
@@ -237,6 +356,7 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
                   onChanged: (v) => setState(() => _lineaId = v),
                 ),
                 FilledButton.tonalIcon(onPressed: _leer, icon: const Icon(Icons.table_view), label: const Text('Leer lista')),
+                OutlinedButton.icon(onPressed: _subirExcel, icon: const Icon(Icons.upload_file), label: const Text('Subir Excel')),
               ]),
               if (_lista != null && _lista!.numColumnas > 0) ...[
                 const SizedBox(height: 12),
@@ -261,7 +381,10 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
                   ]),
                 ),
                 const SizedBox(height: 8),
-                Text('${_renglones.length} renglones', style: Theme.of(context).textTheme.titleSmall),
+                Text(
+                    '${_renglones.length} renglones'
+                    '${_renglones.any((r) => r.dudas.isNotEmpty) ? ' · ${_renglones.where((r) => r.dudas.isNotEmpty).length} por elegir' : ''}',
+                    style: Theme.of(context).textTheme.titleSmall),
                 for (final r in _renglones) _tarjeta(r),
               ],
             ]),
@@ -285,9 +408,32 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
   Widget _tarjeta(_Renglon r) {
     final caja = _celda(r, CampoLista.caja);
     final bloqueos = [
-      if (r.unidad != null) ...(((r.unidad!['revision'] as Map?)?['bloqueos'] as List?) ?? const []),
-      for (final o in r.operadores) ...(((o['revision'] as Map?)?['bloqueos'] as List?) ?? const []),
+      if (r.tracto != null) ...(((r.tracto!['revision'] as Map?)?['bloqueos'] as List?) ?? const []),
+      for (final o in r.ops) ...(((o['revision'] as Map?)?['bloqueos'] as List?) ?? const []),
     ];
+    Widget busqueda(_Busqueda b, String etiqueta) {
+      final color = b.elegido != null ? null : (b.duda ? const Color(0xFF6A1B9A) : const Color(0xFFEF6C00));
+      final textoB = b.elegido != null
+          ? '$etiqueta ${b.tipo == 'unidad' ? b.elegido!['numero'] : b.elegido!['nombre']}'
+          : (b.duda ? '$etiqueta "${b.texto}": ¿cuál? (${b.opciones.length})' : '$etiqueta "${b.texto}": no encontrado');
+      return InkWell(
+        onTap: r.resultado != null ? null : () => _resolver(b),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Icon(b.elegido != null ? Icons.check_circle_outline : (b.duda ? Icons.help_outline : Icons.search_off),
+                size: 16, color: color ?? const Color(0xFF2E7D32)),
+            const SizedBox(width: 4),
+            Flexible(child: Text(textoB, style: TextStyle(color: color, fontWeight: color == null ? null : FontWeight.w600))),
+            if (r.resultado == null && b.elegido == null) ...[
+              const SizedBox(width: 4),
+              Text('Elegir', style: TextStyle(color: Theme.of(context).colorScheme.primary)),
+            ],
+          ]),
+        ),
+      );
+    }
+
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: CheckboxListTile(
@@ -296,21 +442,80 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
         title: Text([
           caja.isEmpty ? 'Sin caja' : 'Caja $caja',
           if (_celda(r, CampoLista.guia).isNotEmpty) _celda(r, CampoLista.guia),
+          if (_celda(r, CampoLista.origen).isNotEmpty) _celda(r, CampoLista.origen),
           if (_celda(r, CampoLista.destino).isNotEmpty) '→ ${_celda(r, CampoLista.destino)}',
         ].join(' · ')),
         subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text([
-            r.unidad == null ? 'Sin tracto' : 'Tracto ${r.unidad!['numero']}',
-            if (r.operadores.isNotEmpty) r.operadores.map((o) => o['nombre']).join(' / '),
-          ].join(' · ')),
-          if (r.sinEncontrar.isNotEmpty)
-            Text('No encontrado: ${r.sinEncontrar.join(', ')}', style: const TextStyle(color: Color(0xFFEF6C00))),
+          if (r.pendiente)
+            const Text('Tracto pendiente (PEND): se crea sin tracto', style: TextStyle(color: Color(0xFF0277BD)))
+          else if (r.unidad == null)
+            const Text('Sin tracto')
+          else
+            busqueda(r.unidad!, 'Tracto'),
+          for (final o in r.operadores) busqueda(o, 'Operador'),
           for (final b in bloqueos) Text('$b', style: const TextStyle(color: Color(0xFFC62828))),
           if (r.resultado != null)
             Text(r.resultado!,
                 style: TextStyle(fontWeight: FontWeight.w600, color: r.error ? const Color(0xFFC62828) : const Color(0xFF2E7D32))),
         ]),
       ),
+    );
+  }
+}
+
+/// Elegir el operador o tracto correcto: primero los parecidos, luego todos.
+class _ElegirDeLista extends StatefulWidget {
+  final String titulo;
+  final List<Fila> sugeridos;
+  final List<Fila> todos;
+  final String Function(Fila) nombre;
+  final String Function(Fila) detalle;
+  const _ElegirDeLista({required this.titulo, required this.sugeridos, required this.todos, required this.nombre, required this.detalle});
+
+  @override
+  State<_ElegirDeLista> createState() => _ElegirDeListaState();
+}
+
+class _ElegirDeListaState extends State<_ElegirDeLista> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = normal(_q);
+    final ids = {for (final s in widget.sugeridos) s['id']};
+    final resto = [
+      for (final x in widget.todos)
+        if (!ids.contains(x['id']) && q.isNotEmpty && normal(widget.nombre(x)).contains(q)) x
+    ];
+    Widget fila(Fila x) => ListTile(
+          leading: const Icon(Icons.check_circle_outline),
+          title: Text(widget.nombre(x)),
+          subtitle: Text(widget.detalle(x)),
+          onTap: () => Navigator.pop(context, x),
+        );
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.75,
+      child: Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 4), child: Text(widget.titulo, style: Theme.of(context).textTheme.titleMedium)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: TextField(
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar otro'),
+            onChanged: (v) => setState(() => _q = v),
+          ),
+        ),
+        Expanded(
+          child: ListView(children: [
+            if (widget.sugeridos.isNotEmpty)
+              const Padding(padding: EdgeInsets.fromLTRB(16, 4, 16, 0), child: Text('Parecidos')),
+            for (final x in widget.sugeridos) fila(x),
+            if (resto.isNotEmpty) const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 0), child: Text('Otros')),
+            for (final x in resto.take(30)) fila(x),
+            if (widget.sugeridos.isEmpty && resto.isEmpty)
+              const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Escribe para buscar'))),
+          ]),
+        ),
+      ]),
     );
   }
 }

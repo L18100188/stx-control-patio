@@ -261,6 +261,51 @@
    "movimientos": 0,
    "operador_asignado": null,
    "operador_asignado_id": null
+  },
+  {
+   "id": "00000000-0000-0000-0000-00000000bb00",
+   "linea": "MILLENNIAL",
+   "numero": "401M",
+   "propia": true,
+   "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
+   "revision": {
+    "avisos": [],
+    "bloqueos": []
+   },
+   "ubicacion": null,
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "00000000-0000-0000-0000-00000000bb01",
+   "linea": "MILLENNIAL",
+   "numero": "401STX",
+   "propia": true,
+   "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
+   "revision": {
+    "avisos": [],
+    "bloqueos": []
+   },
+   "ubicacion": null,
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "00000000-0000-0000-0000-00000000bb02",
+   "linea": "MILLENNIAL",
+   "numero": "880911",
+   "propia": true,
+   "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
+   "revision": {
+    "avisos": [],
+    "bloqueos": []
+   },
+   "ubicacion": null,
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
   }
  ],
  "superviso": false,
@@ -309,5 +354,6 @@
    "movimientos": 0,
    "jornada_nota": null
   }
- ]
+ ],
+ "alias": []
 }

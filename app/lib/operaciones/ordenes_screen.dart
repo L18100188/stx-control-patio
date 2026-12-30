@@ -64,14 +64,15 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Órdenes de servicio'),
+        title: const Text('Servicios armados'),
         actions: [IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _recargar)],
       ),
       floatingActionButton: widget.opera
           ? FloatingActionButton.extended(
-              onPressed: () => _abrir(NuevaOrdenScreen(fuente: _f)),
+              // Se arma en el mismo formulario: cruce + nacional, redondo y stops
+              onPressed: () => _abrir(MovimientoOpsScreen(fuente: _f, servicio: widget.servicio)),
               icon: const Icon(Icons.add),
-              label: const Text('Nueva orden'),
+              label: const Text('Nuevo servicio'),
             )
           : null,
       body: FutureBuilder<List<Fila>>(

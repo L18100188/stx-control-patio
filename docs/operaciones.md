@@ -161,3 +161,57 @@ horas, más las notas. Quien recibe lo confirma.
 
 Para publicar: correr la migración 62 (después de la 59, 60 y 61). No hay que volver a
 desplegar ninguna función.
+
+## 3.3.0 · Ajustes después de la primera revisión
+
+Migración `20270127000063_operaciones_ajustes.sql`. Pruebas OPS-41 (cambia) y OPS-67 a OPS-73.
+
+**Usuarios**
+- Al crear un **despachador** es obligatorio elegir su tipo (americano, nacional, supervisor,
+  manager o servicio a cliente).
+- La lista se ve en **lista o mosaico**, agrupada por tipo de usuario, con filtro por rol y búsqueda.
+
+**Menú principal**: "Nuevo movimiento" y "Pegar lista" se quitaron; se crean desde el tablero
+de cada área (cruces o nacional). "Órdenes de servicio" ahora se llama **Servicios armados** y
+sirve para ver los servicios con sus tramos. **Lugares** y **Jornada** están para las dos áreas
+(Lugares también para servicio a cliente).
+
+**Lugares de lista**: origen, destino y stops se eligen del catálogo de Lugares. Si no existe,
+se da de alta ahí mismo ("Agregar … como lugar nuevo"). Tipo nuevo: **Patio de otra línea**
+(de donde se engancha la caja, por ejemplo el patio de un agente).
+
+**Cada área usa lo suyo**: cruces (transfer, B1) solo ve tractos B1/transfer o de Millennial y
+operadores transfer/B1. Nacional solo ve tractos nacionales (y de permisionarios) y operadores
+nacionales o permisionarios. Asignar uno de la otra área bloquea.
+
+**Colocación nacional**: movimiento local dentro de México (no cruza; se paga distinto).
+Ninguna colocación lleva AVC (el AVC solo aparece en cruce transfer y B1).
+
+**Línea**: la lista es la misma de **Líneas de caseta**.
+
+**Un solo formulario con secciones que se combinan** (alta nueva):
+- **Servicio completo (+ nacional)** en cruce transfer o B1: abajo de los datos del cruce
+  aparece la sección Nacional. En expo el nacional va antes del cruce (llega a STX); en impo,
+  después (sale de STX).
+- **Redondo (+ regreso)** en un viaje nacional (o en la sección nacional): sección Regreso con la
+  ruta al revés, vacía, y la misma asignación propuesta.
+- **Stops** en cualquier viaje nacional.
+- **Transfer externo** en un viaje nacional: "otro transfer deja la caja en STX (impo)" o
+  "se la lleva de STX (expo)".
+- Cada sección trae su ruta, fecha, cita y **asignación** (tracto y operadores de su área) con
+  su propia revisión de disponibilidad. Al guardar se crea un servicio armado con un tramo por
+  sección, y cada tramo cae en el tablero de su área.
+- **Servicio a cliente** también asigna tracto y operador desde el formulario (no puede forzar
+  un bloqueo).
+
+**Pegar lista / subir Excel**
+- Botón **Subir Excel** (xlsx, csv o txt): lee la primera hoja.
+- Sin encabezado, el orden del correo de asignaciones es: tracto, team, caja, placas, VIN,
+  referencia, **patio** donde está la caja (origen), destino, cliente.
+- **PEND** en la columna del tracto: se crea sin tracto.
+- **Nombres incompletos**: "JORGE PEREZ" encuentra "JORGE ALBERTO PEREZ AMADOR" (sin acentos, en
+  cualquier orden; si faltan palabras, al menos dos coinciden). Si se parece a varios, el renglón
+  dice "¿cuál?" y se elige ahí.
+- **Tractos con el mismo número**: "401" con 401M y 401STX registrados pregunta cuál. "401S"
+  encuentra 401STX.
+- Lo que se elige se **recuerda** (tabla `ops_alias`) y la siguiente lista ya lo encuentra.

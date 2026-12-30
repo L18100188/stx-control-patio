@@ -49,7 +49,7 @@ CampoLista campoDeEncabezado(String h) {
   if (tiene(['VIAJE', 'TRIP', 'NO\\.? ?VIAJE'])) return CampoLista.viaje;
   if (tiene(['GUIA', 'BOL', 'REF', 'REFERENCIA', 'SHIPMENT', 'PRO', 'LOAD'])) return CampoLista.guia;
   if (tiene(['LINEA', 'CARRIER', 'TRANSPORTISTA'])) return CampoLista.linea;
-  if (tiene(['ORIGEN', 'ORIGIN', 'PICK ?UP', 'SHIPPER'])) return CampoLista.origen;
+  if (tiene(['ORIGEN', 'ORIGIN', 'PICK ?UP', 'SHIPPER', 'PATIO', 'YARD'])) return CampoLista.origen;
   if (tiene(['DESTINO', 'DEST', 'DESTINATION', 'CONSIGNEE', 'DELIVERY'])) return CampoLista.destino;
   if (tiene(['CLIENTE', 'CUSTOMER', 'CLIENT'])) return CampoLista.cliente;
   if (tiene(['FECHA', 'DATE', 'DIA'])) return CampoLista.fecha;
@@ -57,7 +57,9 @@ CampoLista campoDeEncabezado(String h) {
   return CampoLista.ignorar;
 }
 
-/// Orden de columnas de la lista de B1 cuando no trae encabezado.
+/// Orden de columnas de la lista de B1 cuando no trae encabezado:
+/// tracto, team, caja, placas, VIN, referencia, patio donde se engancha
+/// la caja (origen), destino, cliente.
 const ordenSinEncabezado = [
   CampoLista.unidad,
   CampoLista.team,
@@ -65,7 +67,7 @@ const ordenSinEncabezado = [
   CampoLista.placas,
   CampoLista.vin,
   CampoLista.guia,
-  CampoLista.linea,
+  CampoLista.origen,
   CampoLista.destino,
   CampoLista.cliente,
   CampoLista.fecha,
@@ -96,7 +98,9 @@ ListaPegada leerLista(String textoPegado) {
   filas = [for (final f in filas) [...f, for (var i = f.length; i < n; i++) '']];
   final enc = [for (final h in filas.first) campoDeEncabezado(h)];
   final reconocidos = enc.where((c) => c != CampoLista.ignorar).length;
-  if (reconocidos >= 2) {
+  // Un renglón con varios números (tracto, caja, VIN, referencia) es de datos, no encabezado
+  final conNumeros = filas.first.where((c) => RegExp(r'\d').hasMatch(c)).length;
+  if (reconocidos >= 2 && conNumeros < 2) {
     return ListaPegada(filas.skip(1).toList(), enc, true);
   }
   return ListaPegada(filas, [for (var i = 0; i < n; i++) i < ordenSinEncabezado.length ? ordenSinEncabezado[i] : CampoLista.ignorar], false);
@@ -112,16 +116,67 @@ List<String> partirTeam(String t) => t
 /// Busca un nombre en la lista de operadores: exacto, luego que contenga
 /// todas las palabras escritas. Regresa null si no hay uno solo.
 T? buscarPorNombre<T>(String nombre, List<T> opciones, String Function(T) nombreDe) {
-  final q = normal(nombre);
-  if (q.isEmpty) return null;
+  final c = candidatosPorNombre(nombre, opciones, nombreDe);
+  return c.length == 1 ? c.first : null;
+}
+
+/// Operadores que pueden ser el nombre de la lista. Las listas suelen traer
+/// solo nombre y primer apellido ("JORGE PEREZ") y el alta tiene el nombre
+/// completo ("JORGE ALBERTO PEREZ AMADOR"): sin acentos, en cualquier orden.
+/// 1) exacto; 2) todas las palabras escritas están en el nombre;
+/// 3) si no, las que coinciden en al menos dos palabras (la primera incluida).
+List<T> candidatosPorNombre<T>(String nombre, List<T> opciones, String Function(T) nombreDe) {
+  final q = normal(nombre).replaceAll('.', '');
+  if (q.isEmpty) return const [];
   final exactos = opciones.where((o) => normal(nombreDe(o)) == q).toList();
-  if (exactos.length == 1) return exactos.first;
-  final palabras = q.split(' ');
-  final parecidos = opciones.where((o) {
-    final n = normal(nombreDe(o));
-    return palabras.every((p) => n.split(' ').any((w) => w.startsWith(p)));
+  if (exactos.isNotEmpty) return exactos;
+  final palabras = q.split(' ').where((p) => p.isNotEmpty).toList();
+  bool esta(String p, List<String> ws) => ws.any((w) => w == p || (p.length >= 3 && w.startsWith(p)));
+  final todas = opciones.where((o) {
+    final ws = normal(nombreDe(o)).split(' ');
+    return palabras.every((p) => esta(p, ws));
   }).toList();
-  return parecidos.length == 1 ? parecidos.first : null;
+  if (todas.isNotEmpty || palabras.length < 2) return todas;
+  final puntos = <T, int>{};
+  for (final o in opciones) {
+    final ws = normal(nombreDe(o)).split(' ');
+    if (!esta(palabras.first, ws)) continue;
+    final n = palabras.where((p) => esta(p, ws)).length;
+    if (n >= 2) puntos[o] = n;
+  }
+  final lista = puntos.keys.toList()..sort((a, b) => puntos[b]!.compareTo(puntos[a]!));
+  return lista;
+}
+
+/// "PEND", "PENDIENTE", "-", "N/A", "TBD": todavía sin tracto.
+bool esPendiente(String s) => RegExp(r'^(PEND(IENTE)?|POR ASIGNAR|SIN ASIGNAR|TBD|N/?A|-+|\?+)$').hasMatch(normal(s));
+
+String _num(String s) => normal(s).replaceAll(RegExp(r'[\s\-_.#]'), '');
+
+/// Tractos que pueden ser el número de la lista. "401" puede ser 401M,
+/// 401STX o 401S: mismo número con distinta letra al final. Si la lista
+/// trae letra ("401S"), también entran los que empiezan con esa letra
+/// ("401STX"). Si hay más de uno, se pregunta cuál.
+List<T> candidatosUnidad<T>(String numero, List<T> opciones, String Function(T) numeroDe) {
+  final q = _num(numero);
+  if (q.isEmpty) return const [];
+  final mq = RegExp(r'^(\d+)([A-Z]*)$').firstMatch(q);
+  final exactos = <T>[], parecidos = <T>[];
+  for (final o in opciones) {
+    final n = _num(numeroDe(o));
+    if (n == q) {
+      exactos.add(o);
+      continue;
+    }
+    if (mq == null) continue;
+    final mn = RegExp(r'^(\d+)([A-Z]*)$').firstMatch(n);
+    if (mn == null || mn.group(1) != mq.group(1)) continue;
+    final sq = mq.group(2)!, sn = mn.group(2)!;
+    if (sq.isEmpty || (sn.isNotEmpty && (sn.startsWith(sq) || sq.startsWith(sn)))) parecidos.add(o);
+  }
+  // Exacto y sin letra en la lista: si hay otros con el mismo número y letra, se pregunta
+  if (exactos.isNotEmpty && (mq == null || mq.group(2)!.isNotEmpty)) return exactos;
+  return [...exactos, ...parecidos];
 }
 
 /// Fecha escrita como 30/12/2026, 12/30/2026, 2026-12-30, 30/12 o 30-dic.
