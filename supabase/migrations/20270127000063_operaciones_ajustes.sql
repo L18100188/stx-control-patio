@@ -9,6 +9,7 @@
 -- · Alias: cómo vienen escritos operadores y tractos en las listas
 --   ("JORGE PEREZ" → nombre completo; "401" → 401M), para que la app
 --   los recuerde.
+-- · Servicio a cliente también asigna tracto y operador.
 -- · Servicio completo / redondo / stops desde el mismo formulario: la
 --   orden acepta tramos con asignación y el regreso de un tramo.
 -- =====================================================================
@@ -224,6 +225,29 @@ begin
   end if;
   perform _auditar('ops_guardar_orden', 'ops_ordenes', o.id, p);
   return _ops_orden_fila(o);
+end $$;
+
+create or replace function _ops_servicio_puede(p jsonb, p_id uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare m ops_movimientos;
+begin
+  if not _ops_servicio() then
+    return false;
+  end if;
+  -- Recepción y entrega a un transfer externo: la línea es la del transfer (Millennial, etc.)
+  perform _exigir(_ops_es_stx(nullif(p ->> 'linea_id', '')::uuid) or coalesce(p ->> 'tipo', '') in ('recepcion_externo', 'entrega_externo'),
+                  'Servicio a cliente solo da de alta movimientos de STX');
+  perform _exigir(coalesce(p ->> 'tipo', 'cruce_transfer') in ('cruce_transfer', 'colocacion', 'trompo', 'viaje_nacional',
+                                                               'recepcion_externo', 'entrega_externo'),
+                  'Servicio a cliente da de alta transfer, colocaciones, trompos y viajes nacionales de STX');
+  -- Desde 3.3.0 servicio a cliente también asigna tracto y operador en el mismo formulario
+  -- (la disponibilidad se revisa igual y no puede forzar).
+  if p_id is not null then
+    select * into m from ops_movimientos where id = p_id;
+    perform _exigir(m.estado_op = 'pendiente' and (_ops_es_stx(m.linea_id) or m.tipo in ('recepcion_externo', 'entrega_externo')),
+                    'Ya está asignado: los cambios los hace despacho');
+  end if;
+  return true;
 end $$;
 
 revoke execute on function _ops_area_unidad(unidades) from public, anon, authenticated;

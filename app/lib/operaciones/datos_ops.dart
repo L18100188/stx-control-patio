@@ -91,7 +91,7 @@ const tiposMovimiento = {
 
 /// Tipos que da de alta cada área.
 const tiposAmericano = ['cruce_transfer', 'cruce_b1', 'colocacion', 'trompo'];
-const tiposNacional = ['viaje_nacional', 'recepcion_externo', 'entrega_externo', 'trompo'];
+const tiposNacional = ['viaje_nacional', 'colocacion', 'recepcion_externo', 'entrega_externo', 'trompo'];
 
 bool esExterno(Object? tipo) => tipo == 'recepcion_externo' || tipo == 'entrega_externo';
 
@@ -313,7 +313,8 @@ const plantillasRuta = <String, List<Tramo>>{
 };
 
 /// Área de un tipo de tramo.
-String areaDeTipo(String tipo) => tiposNacional.contains(tipo) && tipo != 'trompo' ? 'nacional' : 'americano';
+String areaDeTipo(String tipo) =>
+    const ['viaje_nacional', 'recepcion_externo', 'entrega_externo'].contains(tipo) ? 'nacional' : 'americano';
 
 /// "Cita en riesgo" o "Cita vencida".
 ({String texto, Color color})? citaEtiqueta(Fila m) => switch (m['cita_estado']) {

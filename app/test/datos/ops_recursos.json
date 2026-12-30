@@ -1,326 +1,313 @@
-
 {
-    "areas": [
-        "americano"
-    ],
-    "lineas": [
-        {
-            "id": "71ddce20-afb8-410c-affa-2cc4169e3d6d",
-            "nombre": "JIGSAW"
-        },
-        {
-            "id": "ae8abd55-04a3-4980-b8d4-777ed580be3b",
-            "nombre": "JUAN PÉREZ GARCÍA"
-        },
-        {
-            "id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
-            "nombre": "MILLENNIAL"
-        },
-        {
-            "id": "10000000-0000-0000-0000-000000000002",
-            "nombre": "PURE"
-        },
-        {
-            "id": "7957a2e5-1734-4366-8f42-04f742d98fab",
-            "nombre": "STX"
-        },
-        {
-            "id": "25dcf991-e863-4304-aedb-167dc3bfa2f6",
-            "nombre": "TRANSPORTES DEL SUR"
-        },
-        {
-            "id": "10000000-0000-0000-0000-000000000001",
-            "nombre": "Transportes Norte"
-        }
-    ],
-    "lugares": [
-        {
-            "id": "acf8f944-fd2d-4b22-8863-e25eff230f18",
-            "lado": "us",
-            "tipo": "bodega",
-            "notas": null,
-            "activo": true,
-            "ciudad": "Laredo, TX",
-            "nombre": "PROTRANS",
-            "direccion": null
-        },
-        {
-            "id": "61cffafd-942f-48ef-9e4a-9bd0235dc578",
-            "lado": "mx",
-            "tipo": "patio_stx",
-            "notas": null,
-            "activo": true,
-            "ciudad": "Nuevo Laredo",
-            "nombre": "STX",
-            "direccion": null
-        }
-    ],
-    "clientes": [
-        "Cliente Prueba"
-    ],
-    "unidades": [
-        {
-            "id": "427966c4-c8d6-435f-a82c-26f597e2f902",
-            "linea": "STX",
-            "numero": "701",
-            "propia": true,
-            "linea_id": "7957a2e5-1734-4366-8f42-04f742d98fab",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                    "Tracto 701: EN TALLER con la OT-000018 abierta"
-                ]
-            },
-            "ubicacion": null,
-            "movimientos": 0,
-            "operador_asignado": "Fernando Alvarado",
-            "operador_asignado_id": "18c24118-7b44-489e-b4f6-6e754348f4fc"
-        },
-        {
-            "id": "f1172a5b-3022-4984-9c43-7376f6e83af9",
-            "linea": "STX",
-            "numero": "702",
-            "propia": true,
-            "linea_id": "7957a2e5-1734-4366-8f42-04f742d98fab",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                    "Tracto 702: EN TALLER con la OT-000019 abierta"
-                ]
-            },
-            "ubicacion": "patio",
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        },
-        {
-            "id": "899a4058-78fb-49f1-8b07-1b08ea6adff9",
-            "linea": "Transportes Norte",
-            "numero": "ENT-1",
-            "propia": true,
-            "linea_id": "10000000-0000-0000-0000-000000000001",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                ]
-            },
-            "ubicacion": "patio",
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        },
-        {
-            "id": "595a1e87-5792-481a-aefc-383fc22ba29f",
-            "linea": "Transportes Norte",
-            "numero": "ENT-2",
-            "propia": true,
-            "linea_id": "10000000-0000-0000-0000-000000000001",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                ]
-            },
-            "ubicacion": "patio",
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        },
-        {
-            "id": "35ab820f-0af3-4a89-99a6-6249e25c1f09",
-            "linea": "Transportes Norte",
-            "numero": "ENTF-1",
-            "propia": true,
-            "linea_id": "10000000-0000-0000-0000-000000000001",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                ]
-            },
-            "ubicacion": "patio",
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        },
-        {
-            "id": "0a0da14c-2386-4c61-8145-1f1effb9736f",
-            "linea": "Transportes Norte",
-            "numero": "ENTF-2",
-            "propia": true,
-            "linea_id": "10000000-0000-0000-0000-000000000001",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                    "Tracto ENTF-2: EN TALLER con la OT-000013 abierta"
-                ]
-            },
-            "ubicacion": "taller",
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        },
-        {
-            "id": "399d6761-1d0d-4a5b-8028-5c7bfea430b9",
-            "linea": "Transportes Norte",
-            "numero": "LIN-5",
-            "propia": true,
-            "linea_id": "10000000-0000-0000-0000-000000000001",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                    "Tracto LIN-5: EN TALLER con la OT-000022 abierta"
-                ]
-            },
-            "ubicacion": "taller",
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        },
-        {
-            "id": "b12c431d-1789-4187-afbb-e8a2a12f5b39",
-            "linea": "MILLENNIAL",
-            "numero": "OPS-T1",
-            "propia": true,
-            "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                ]
-            },
-            "ubicacion": null,
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        },
-        {
-            "id": "b19f77dd-ce49-4920-a14a-22b83458cbc0",
-            "linea": "MILLENNIAL",
-            "numero": "OPS-T2",
-            "propia": true,
-            "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                ]
-            },
-            "ubicacion": "patio",
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        },
-        {
-            "id": "cb10141e-aacb-40ef-852b-f38920ad8473",
-            "linea": "STX",
-            "numero": "OPS-T3",
-            "propia": true,
-            "linea_id": "7957a2e5-1734-4366-8f42-04f742d98fab",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                    "Tracto OPS-T3: EN TALLER con la OT-000024 abierta"
-                ]
-            },
-            "ubicacion": null,
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        },
-        {
-            "id": "8438b7eb-2e1f-4fc6-a6d5-6a32491b81e7",
-            "linea": "Transportes Norte",
-            "numero": "OT-T1",
-            "propia": true,
-            "linea_id": "10000000-0000-0000-0000-000000000001",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                    "Tracto OT-T1: EN TALLER con la OT-000004 abierta"
-                ]
-            },
-            "ubicacion": null,
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        },
-        {
-            "id": "50018309-b603-4f84-910e-4e725c6c31f7",
-            "linea": "Transportes Norte",
-            "numero": "T-1",
-            "propia": false,
-            "linea_id": "10000000-0000-0000-0000-000000000001",
-            "revision": {
-                "avisos": [
-                    "Tracto T-1 está fuera del patio"
-                ],
-                "bloqueos": [
-                ]
-            },
-            "ubicacion": "fuera",
-            "movimientos": 0,
-            "operador_asignado": null,
-            "operador_asignado_id": null
-        }
-    ],
-    "superviso": false,
-    "operadores": [
-        {
-            "id": "a905b8f9-1026-4acf-bcdb-033deb216d1b",
-            "tipo": "b1",
-            "linea": "MILLENNIAL",
-            "nombre": "Ops Cruce Dos",
-            "jornada": null,
-            "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                ]
-            },
-            "movimientos": 0,
-            "jornada_nota": null
-        },
-        {
-            "id": "07b03c4c-be36-4697-bbfd-89a513d1ff25",
-            "tipo": "transfer",
-            "linea": "MILLENNIAL",
-            "nombre": "Ops Cruce Uno",
-            "jornada": null,
-            "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                ]
-            },
-            "movimientos": 0,
-            "jornada_nota": null
-        },
-        {
-            "id": "c1a2d719-1488-47ae-8a75-c79611e43bd3",
-            "tipo": "transfer",
-            "linea": "MILLENNIAL",
-            "nombre": "Ops Visa Vencida",
-            "jornada": null,
-            "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
-            "revision": {
-                "avisos": [
-                ],
-                "bloqueos": [
-                    "Ops Visa Vencida: Visa vencido el 28/12/2026"
-                ]
-            },
-            "movimientos": 0,
-            "jornada_nota": null
-        }
+ "areas": [
+  "americano"
+ ],
+ "lineas": [
+  {
+   "id": "71ddce20-afb8-410c-affa-2cc4169e3d6d",
+   "nombre": "JIGSAW"
+  },
+  {
+   "id": "ae8abd55-04a3-4980-b8d4-777ed580be3b",
+   "nombre": "JUAN PÉREZ GARCÍA"
+  },
+  {
+   "id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
+   "nombre": "MILLENNIAL"
+  },
+  {
+   "id": "10000000-0000-0000-0000-000000000002",
+   "nombre": "PURE"
+  },
+  {
+   "id": "7957a2e5-1734-4366-8f42-04f742d98fab",
+   "nombre": "STX"
+  },
+  {
+   "id": "25dcf991-e863-4304-aedb-167dc3bfa2f6",
+   "nombre": "TRANSPORTES DEL SUR"
+  },
+  {
+   "id": "10000000-0000-0000-0000-000000000001",
+   "nombre": "Transportes Norte"
+  }
+ ],
+ "lugares": [
+  {
+   "id": "acf8f944-fd2d-4b22-8863-e25eff230f18",
+   "lado": "us",
+   "tipo": "bodega",
+   "notas": null,
+   "activo": true,
+   "ciudad": "Laredo, TX",
+   "nombre": "PROTRANS",
+   "direccion": null
+  },
+  {
+   "id": "61cffafd-942f-48ef-9e4a-9bd0235dc578",
+   "lado": "mx",
+   "tipo": "patio_stx",
+   "notas": null,
+   "activo": true,
+   "ciudad": "Nuevo Laredo",
+   "nombre": "STX",
+   "direccion": null
+  },
+  {
+   "id": "00000000-0000-0000-0000-00000000aa01",
+   "lado": "us",
+   "tipo": "bodega",
+   "notas": null,
+   "activo": true,
+   "ciudad": "Laredo, TX",
+   "nombre": "BODEGA QRO",
+   "direccion": null
+  }
+ ],
+ "clientes": [
+  "Cliente Prueba"
+ ],
+ "unidades": [
+  {
+   "id": "427966c4-c8d6-435f-a82c-26f597e2f902",
+   "linea": "STX",
+   "numero": "701",
+   "propia": true,
+   "linea_id": "7957a2e5-1734-4366-8f42-04f742d98fab",
+   "revision": {
+    "avisos": [],
+    "bloqueos": [
+     "Tracto 701: EN TALLER con la OT-000018 abierta"
     ]
+   },
+   "ubicacion": null,
+   "movimientos": 0,
+   "operador_asignado": "Fernando Alvarado",
+   "operador_asignado_id": "18c24118-7b44-489e-b4f6-6e754348f4fc"
+  },
+  {
+   "id": "f1172a5b-3022-4984-9c43-7376f6e83af9",
+   "linea": "STX",
+   "numero": "702",
+   "propia": true,
+   "linea_id": "7957a2e5-1734-4366-8f42-04f742d98fab",
+   "revision": {
+    "avisos": [],
+    "bloqueos": [
+     "Tracto 702: EN TALLER con la OT-000019 abierta"
+    ]
+   },
+   "ubicacion": "patio",
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "899a4058-78fb-49f1-8b07-1b08ea6adff9",
+   "linea": "Transportes Norte",
+   "numero": "ENT-1",
+   "propia": true,
+   "linea_id": "10000000-0000-0000-0000-000000000001",
+   "revision": {
+    "avisos": [],
+    "bloqueos": []
+   },
+   "ubicacion": "patio",
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "595a1e87-5792-481a-aefc-383fc22ba29f",
+   "linea": "Transportes Norte",
+   "numero": "ENT-2",
+   "propia": true,
+   "linea_id": "10000000-0000-0000-0000-000000000001",
+   "revision": {
+    "avisos": [],
+    "bloqueos": []
+   },
+   "ubicacion": "patio",
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "35ab820f-0af3-4a89-99a6-6249e25c1f09",
+   "linea": "Transportes Norte",
+   "numero": "ENTF-1",
+   "propia": true,
+   "linea_id": "10000000-0000-0000-0000-000000000001",
+   "revision": {
+    "avisos": [],
+    "bloqueos": []
+   },
+   "ubicacion": "patio",
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "0a0da14c-2386-4c61-8145-1f1effb9736f",
+   "linea": "Transportes Norte",
+   "numero": "ENTF-2",
+   "propia": true,
+   "linea_id": "10000000-0000-0000-0000-000000000001",
+   "revision": {
+    "avisos": [],
+    "bloqueos": [
+     "Tracto ENTF-2: EN TALLER con la OT-000013 abierta"
+    ]
+   },
+   "ubicacion": "taller",
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "399d6761-1d0d-4a5b-8028-5c7bfea430b9",
+   "linea": "Transportes Norte",
+   "numero": "LIN-5",
+   "propia": true,
+   "linea_id": "10000000-0000-0000-0000-000000000001",
+   "revision": {
+    "avisos": [],
+    "bloqueos": [
+     "Tracto LIN-5: EN TALLER con la OT-000022 abierta"
+    ]
+   },
+   "ubicacion": "taller",
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "b12c431d-1789-4187-afbb-e8a2a12f5b39",
+   "linea": "MILLENNIAL",
+   "numero": "OPS-T1",
+   "propia": true,
+   "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
+   "revision": {
+    "avisos": [],
+    "bloqueos": []
+   },
+   "ubicacion": null,
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "b19f77dd-ce49-4920-a14a-22b83458cbc0",
+   "linea": "MILLENNIAL",
+   "numero": "OPS-T2",
+   "propia": true,
+   "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
+   "revision": {
+    "avisos": [],
+    "bloqueos": []
+   },
+   "ubicacion": "patio",
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "cb10141e-aacb-40ef-852b-f38920ad8473",
+   "linea": "STX",
+   "numero": "OPS-T3",
+   "propia": true,
+   "linea_id": "7957a2e5-1734-4366-8f42-04f742d98fab",
+   "revision": {
+    "avisos": [],
+    "bloqueos": [
+     "Tracto OPS-T3: EN TALLER con la OT-000024 abierta"
+    ]
+   },
+   "ubicacion": null,
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "8438b7eb-2e1f-4fc6-a6d5-6a32491b81e7",
+   "linea": "Transportes Norte",
+   "numero": "OT-T1",
+   "propia": true,
+   "linea_id": "10000000-0000-0000-0000-000000000001",
+   "revision": {
+    "avisos": [],
+    "bloqueos": [
+     "Tracto OT-T1: EN TALLER con la OT-000004 abierta"
+    ]
+   },
+   "ubicacion": null,
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  },
+  {
+   "id": "50018309-b603-4f84-910e-4e725c6c31f7",
+   "linea": "Transportes Norte",
+   "numero": "T-1",
+   "propia": false,
+   "linea_id": "10000000-0000-0000-0000-000000000001",
+   "revision": {
+    "avisos": [
+     "Tracto T-1 está fuera del patio"
+    ],
+    "bloqueos": []
+   },
+   "ubicacion": "fuera",
+   "movimientos": 0,
+   "operador_asignado": null,
+   "operador_asignado_id": null
+  }
+ ],
+ "superviso": false,
+ "operadores": [
+  {
+   "id": "a905b8f9-1026-4acf-bcdb-033deb216d1b",
+   "tipo": "b1",
+   "linea": "MILLENNIAL",
+   "nombre": "Ops Cruce Dos",
+   "jornada": null,
+   "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
+   "revision": {
+    "avisos": [],
+    "bloqueos": []
+   },
+   "movimientos": 0,
+   "jornada_nota": null
+  },
+  {
+   "id": "07b03c4c-be36-4697-bbfd-89a513d1ff25",
+   "tipo": "transfer",
+   "linea": "MILLENNIAL",
+   "nombre": "Ops Cruce Uno",
+   "jornada": null,
+   "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
+   "revision": {
+    "avisos": [],
+    "bloqueos": []
+   },
+   "movimientos": 0,
+   "jornada_nota": null
+  },
+  {
+   "id": "c1a2d719-1488-47ae-8a75-c79611e43bd3",
+   "tipo": "transfer",
+   "linea": "MILLENNIAL",
+   "nombre": "Ops Visa Vencida",
+   "jornada": null,
+   "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
+   "revision": {
+    "avisos": [],
+    "bloqueos": [
+     "Ops Visa Vencida: Visa vencido el 28/12/2026"
+    ]
+   },
+   "movimientos": 0,
+   "jornada_nota": null
+  }
+ ]
 }

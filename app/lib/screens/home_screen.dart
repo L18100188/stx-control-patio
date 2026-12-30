@@ -409,29 +409,25 @@ class _HomeScreenState extends State<HomeScreen> {
           const Color(0xFF00695C),
           () => _abrirOps(() => ops.TableroCrucesScreen(
               area: 'nacional', opera: perfil.operaNacional, servicio: perfil.esServicioCliente && !perfil.operaNacional))),
-    _Opcion('Órdenes de servicio', Icons.assignment_outlined,
-        perfil.esServicioCliente ? 'Lo que pide el cliente, con sus tramos' : 'Solicitudes de clientes y sus tramos',
+    _Opcion('Servicios armados', Icons.assignment_outlined, 'Servicio completo, redondos y stops con sus tramos',
         const Color(0xFF4527A0),
         () => _abrirOps(() => ops.OrdenesScreen(
             opera: perfil.esServicioCliente || perfil.operaCruces || perfil.operaNacional,
             servicio: perfil.esServicioCliente))),
-    if (perfil.esServicioCliente)
-      _Opcion('Nueva solicitud', Icons.add_road, 'Un movimiento suelto de STX (sin orden)', const Color(0xFF2E7D32),
-          () => _abrirOps(() => ops.MovimientoOpsScreen(servicio: true))),
     if (perfil.operaCruces || perfil.operaNacional)
       _Opcion('Entrega de turno', Icons.swap_horizontal_circle_outlined, 'Despacho: pendiente, en ruta e imprevistos',
           const Color(0xFF5D4037),
           () => _abrirOps(() => ops.TurnoOpsScreen(area: perfil.operaCruces ? 'americano' : 'nacional'))),
-    if (perfil.operaCruces) ...[
-      _Opcion('Nuevo movimiento', Icons.add_road, 'Cruce, B1, colocación o trompo', const Color(0xFF2E7D32),
-          () => _abrirOps(() => ops.MovimientoOpsScreen())),
-      _Opcion('Pegar lista', Icons.content_paste_go, 'Asignaciones del correo o de Excel', const Color(0xFF00838F),
-          () => _abrirOps(() => ops.PegarListaScreen())),
+    // Los movimientos se crean desde el tablero de cada área
+    if (perfil.operaCruces || perfil.operaNacional)
       _Opcion('Jornada de operadores', Icons.event_available, 'Descanso, faltas, vacaciones', const Color(0xFF6A1B9A),
-          () => _abrirOps(() => ops.JornadaScreen())),
-      _Opcion('Lugares', Icons.place_outlined, 'Bodegas, patios y aduanas', const Color(0xFF6D4C41),
+          () => _abrirOps(() => ops.JornadaScreen(
+              area: perfil.operaCruces && !perfil.operaNacional
+                  ? 'americano'
+                  : (perfil.operaNacional && !perfil.operaCruces ? 'nacional' : null)))),
+    if (perfil.operaCruces || perfil.operaNacional || perfil.esServicioCliente)
+      _Opcion('Lugares', Icons.place_outlined, 'Patios, bodegas, clientes y aduanas', const Color(0xFF6D4C41),
           () => _abrirOps(() => ops.LugaresScreen())),
-    ],
     _Opcion('Reportes de operaciones', Icons.assessment_outlined, 'Bitácora, operadores, tiempos y Excel', const Color(0xFF0277BD),
         () => _abrirOps(() => ops.ReportesOpsScreen())),
   ];

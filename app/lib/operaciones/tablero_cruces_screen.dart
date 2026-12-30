@@ -165,7 +165,7 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
             ),
           PopupMenuButton<String>(
             onSelected: (v) => switch (v) {
-              'jornada' => _abrir(JornadaScreen(fuente: _f)),
+              'jornada' => _abrir(JornadaScreen(fuente: _f, area: widget.area)),
               'lugares' => _abrir(LugaresScreen(fuente: _f)),
               'ordenes' => _abrir(OrdenesScreen(fuente: _f, opera: widget.opera || widget.servicio)),
               'turno' => _abrir(TurnoOpsScreen(fuente: _f, area: widget.area)),
@@ -174,7 +174,9 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
             },
             itemBuilder: (_) => [
               const PopupMenuItem(
-                  value: 'ordenes', child: ListTile(leading: Icon(Icons.assignment_outlined), title: Text('Órdenes de servicio'))),
+                  value: 'ordenes', child: ListTile(leading: Icon(Icons.assignment_outlined), title: Text('Servicios armados'))),
+              if (widget.opera || widget.servicio)
+                const PopupMenuItem(value: 'lugares', child: ListTile(leading: Icon(Icons.place_outlined), title: Text('Lugares'))),
               if (widget.opera) ...[
                 const PopupMenuItem(
                     value: 'turno', child: ListTile(leading: Icon(Icons.swap_horizontal_circle_outlined), title: Text('Entrega de turno'))),
@@ -183,7 +185,6 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
                       value: 'tsi', child: ListTile(leading: Icon(Icons.groups_outlined), title: Text('Unidades libres / para TSI'))),
                 const PopupMenuItem(
                     value: 'jornada', child: ListTile(leading: Icon(Icons.event_available), title: Text('Jornada de operadores'))),
-                const PopupMenuItem(value: 'lugares', child: ListTile(leading: Icon(Icons.place_outlined), title: Text('Lugares'))),
               ],
               const PopupMenuItem(value: 'recargar', child: ListTile(leading: Icon(Icons.refresh), title: Text('Actualizar'))),
             ],
@@ -198,7 +199,7 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
             )
           : widget.servicio
               ? FloatingActionButton.extended(
-                  onPressed: () => _abrir(MovimientoOpsScreen(fuente: _f, servicio: true)),
+                  onPressed: () => _abrir(MovimientoOpsScreen(fuente: _f, servicio: true, area: widget.area)),
                   icon: const Icon(Icons.add),
                   label: const Text('Nueva solicitud'),
                 )

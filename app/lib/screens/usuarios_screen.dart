@@ -62,6 +62,9 @@ const puestosOps = {
   'ops_consulta': 'Operaciones (consulta)',
 };
 
+/// Puestos para un despachador: es obligatorio elegir uno.
+const puestosDespachador = ['ops_americano', 'ops_nacional', 'ops_supervisor', 'ops_manager', 'ops_servicio'];
+
 /// Roles que no llevan puesto de operaciones (ya lo ven todo o no aplica).
 const rolesSinPuesto = {'admin', 'direccion', 'mecanico', 'caseta'};
 
@@ -118,6 +121,9 @@ String _texto(Object e) => e.toString().replaceFirst('Exception: ', '');
 
 class _UsuariosScreenState extends State<UsuariosScreen> {
   late Future<List<Usuario>> _lista = _cargar();
+  bool _mosaico = false;
+  String? _filtroRol;
+  String _buscar = '';
   bool _verInactivos = false;
 
   Future<List<Usuario>> _cargar() async {
@@ -176,17 +182,69 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_texto(snap.error!))));
           }
           final todos = snap.data!;
-          final lista = todos.where((u) => _verInactivos || u.activo).toList()
+          const orden = ['admin', 'direccion', 'gerencia', 'despachador', 'caseta', 'taller', 'mecanico', 'consulta'];
+          int i(String r) => orden.contains(r) ? orden.indexOf(r) : 99;
+          final q = _buscar.trim().toLowerCase();
+          final lista = todos
+              .where((u) => (_verInactivos || u.activo) && (_filtroRol == null || u.rol == _filtroRol))
+              .where((u) => q.isEmpty || '${u.nombre} ${u.usuario} ${u.rolTexto}'.toLowerCase().contains(q))
+              .toList()
             ..sort((a, b) {
-              const orden = ['admin', 'direccion', 'gerencia', 'despachador', 'caseta', 'taller', 'mecanico', 'consulta'];
-              int i(String r) => orden.contains(r) ? orden.indexOf(r) : 99;
               final c = i(a.rol).compareTo(i(b.rol));
               return c != 0 ? c : a.nombre.compareTo(b.nombre);
             });
           final inactivos = todos.where((u) => !u.activo).length;
+          final roles = {for (final u in todos) u.rol}.toList()..sort((a, b) => i(a).compareTo(i(b)));
+          final grupos = <String, List<Usuario>>{};
+          for (final u in lista) {
+            grupos.putIfAbsent(u.rol, () => []).add(u);
+          }
           return ListView(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
             children: [
+              Row(children: [
+                Expanded(
+                  child: TextField(
+                    decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar nombre o usuario', isDense: true),
+                    onChanged: (v) => setState(() => _buscar = v),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: false, icon: Icon(Icons.view_list), tooltip: 'Lista'),
+                    ButtonSegment(value: true, icon: Icon(Icons.grid_view), tooltip: 'Mosaico'),
+                  ],
+                  selected: {_mosaico},
+                  onSelectionChanged: (v) => setState(() => _mosaico = v.first),
+                ),
+              ]),
+              if (!widget.soloMecanicos && roles.length > 1) ...[
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                          label: Text('Todos (${todos.where((u) => _verInactivos || u.activo).length})'),
+                          selected: _filtroRol == null,
+                          onSelected: (_) => setState(() => _filtroRol = null)),
+                    ),
+                    for (final r in roles)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          avatar: Icon(iconoRol(r), size: 18),
+                          label: Text('${_nombreRol(r)} (${todos.where((u) => u.rol == r && (_verInactivos || u.activo)).length})'),
+                          selected: _filtroRol == r,
+                          onSelected: (_) => setState(() => _filtroRol = _filtroRol == r ? null : r),
+                        ),
+                      ),
+                  ]),
+                ),
+              ],
               if (inactivos > 0)
                 SwitchListTile(
                   title: Text('Mostrar desactivados ($inactivos)'),
@@ -199,23 +257,85 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   child: Text(widget.soloMecanicos ? 'Aún no hay mecánicos registrados.' : 'Sin usuarios.',
                       textAlign: TextAlign.center),
                 ),
-              for (final u in lista)
-                Card(
-                  child: ListTile(
-                    onTap: () => _opciones(u),
-                    leading: CircleAvatar(
-                      backgroundColor: !u.activo ? Colors.grey : colorRol(u.rol),
-                      foregroundColor: Colors.white,
-                      child: Icon(iconoRol(u.rol)),
-                    ),
-                    title: Text(u.nombre, style: TextStyle(decoration: u.activo ? null : TextDecoration.lineThrough)),
-                    subtitle: Text('${u.rolTexto} · ${u.usuario}${u.activo ? '' : ' · DESACTIVADO'}'),
-                    trailing: u.rol == 'admin' ? const Icon(Icons.lock_outline, size: 18) : const Icon(Icons.chevron_right),
+              for (final e in grupos.entries) ...[
+                if (!widget.soloMecanicos)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+                    child: Text('${_nombreRol(e.key)} · ${e.value.length}', style: Theme.of(context).textTheme.titleSmall),
                   ),
-                ),
+                if (_mosaico)
+                  Wrap(spacing: 8, runSpacing: 8, children: [for (final u in e.value) _Mosaico(u: u, alTocar: () => _opciones(u))])
+                else
+                  for (final u in e.value)
+                    Card(
+                      child: ListTile(
+                        onTap: () => _opciones(u),
+                        leading: CircleAvatar(
+                          backgroundColor: !u.activo ? Colors.grey : colorRol(u.rol),
+                          foregroundColor: Colors.white,
+                          child: Icon(iconoRol(u.rol)),
+                        ),
+                        title: Text(u.nombre, style: TextStyle(decoration: u.activo ? null : TextDecoration.lineThrough)),
+                        subtitle: Text('${u.rolTexto} · ${u.usuario}${u.activo ? '' : ' · DESACTIVADO'}'),
+                        trailing: u.rol == 'admin' ? const Icon(Icons.lock_outline, size: 18) : const Icon(Icons.chevron_right),
+                      ),
+                    ),
+              ],
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+String _nombreRol(String r) => switch (r) {
+      'admin' => 'Administradores',
+      'direccion' => 'Dirección',
+      'gerencia' => 'Gerencia',
+      'despachador' => 'Despachadores',
+      'caseta' => 'Guardias',
+      'taller' => 'Taller',
+      'mecanico' => 'Mecánicos',
+      'consulta' => 'Consulta',
+      _ => r,
+    };
+
+class _Mosaico extends StatelessWidget {
+  final Usuario u;
+  final VoidCallback alTocar;
+  const _Mosaico({required this.u, required this.alTocar});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 168,
+      height: 150,
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(children: [
+              CircleAvatar(
+                backgroundColor: !u.activo ? Colors.grey : colorRol(u.rol),
+                foregroundColor: Colors.white,
+                child: Icon(iconoRol(u.rol)),
+              ),
+              const SizedBox(height: 6),
+              Text(u.nombre,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.w600, decoration: u.activo ? null : TextDecoration.lineThrough)),
+              const Spacer(),
+              Text(u.rolTexto,
+                  maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+            ]),
+          ),
+        ),
       ),
     );
   }
@@ -357,12 +477,17 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
                   ),
                 if (!widget.soloMecanicos && !rolesSinPuesto.contains(_rol) && !rolesConTaller.contains(_rol))
                   DropdownButtonFormField<String?>(
-                    initialValue: _puesto,
-                    decoration: const InputDecoration(labelText: 'Puesto en operaciones'),
+                    key: ValueKey('puesto-$_rol'),
+                    initialValue: _rol == 'despachador' && !puestosDespachador.contains(_puesto) ? null : _puesto,
+                    isExpanded: true,
+                    decoration: InputDecoration(labelText: _rol == 'despachador' ? 'Tipo de despachador *' : 'Puesto en operaciones'),
                     items: [
-                      const DropdownMenuItem(value: null, child: Text('Ninguno')),
-                      for (final e in puestosOps.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+                      if (_rol != 'despachador') const DropdownMenuItem(value: null, child: Text('Ninguno')),
+                      for (final e in puestosOps.entries)
+                        if (_rol != 'despachador' || puestosDespachador.contains(e.key))
+                          DropdownMenuItem(value: e.key, child: Text(e.value)),
                     ],
+                    validator: (v) => _rol == 'despachador' && v == null ? 'Elige el tipo de despachador' : null,
                     onChanged: (v) => setState(() => _puesto = v),
                   ),
                 if (_error != null) ...[
@@ -519,8 +644,9 @@ class _OpcionesUsuarioState extends State<_OpcionesUsuario> {
           if (widget.esAdmin && !rolesSinPuesto.contains(u.rol))
             ListTile(
               leading: const Icon(Icons.route_outlined),
-              title: const Text('Puesto en operaciones'),
-              subtitle: Text(puestosOps[u.puestoOps] ?? 'Ninguno'),
+              title: Text(u.rol == 'despachador' ? 'Tipo de despachador' : 'Puesto en operaciones'),
+              subtitle: Text(puestosOps[u.puestoOps] ?? (u.rol == 'despachador' ? 'Sin elegir: elige uno' : 'Ninguno'),
+                  style: u.rol == 'despachador' && u.puestoOps == null ? const TextStyle(color: Colors.red) : null),
               enabled: !_enviando,
               trailing: PopupMenuButton<String>(
                 enabled: !_enviando,
@@ -530,8 +656,10 @@ class _OpcionesUsuarioState extends State<_OpcionesUsuario> {
                       p == null ? 'Sin puesto en operaciones' : 'Ahora es ${puestosOps[p]}');
                 },
                 itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'ninguno', child: Text('Ninguno')),
-                  for (final e in puestosOps.entries) PopupMenuItem(value: e.key, child: Text(e.value)),
+                  if (u.rol != 'despachador') const PopupMenuItem(value: 'ninguno', child: Text('Ninguno')),
+                  for (final e in puestosOps.entries)
+                    if (u.rol != 'despachador' || puestosDespachador.contains(e.key))
+                      PopupMenuItem(value: e.key, child: Text(e.value)),
                 ],
               ),
             ),

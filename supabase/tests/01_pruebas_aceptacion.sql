@@ -2975,9 +2975,12 @@ select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_obj
 select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('tipo', 'cruce_b1', 'caja', 'SC-2',
   'linea_id', (select id from empresas where nombre = 'STX'))), 'transfer, colocaciones',
   'OPS-40 Servicio a cliente no da de alta B1');
-select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('id', (select id from _sc), 'tipo', 'cruce_transfer',
-  'caja', 'SC-1', 'linea_id', (select id from empresas where nombre = 'STX'), 'unidad_id', (select id from unidades where numero = 'OPS-T1'))),
-  'la hace despacho', 'OPS-41 Servicio a cliente no asigna tracto ni operador');
+insert into _sc select (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_transfer', 'caja', 'SC-3',
+  'linea_id', (select id from empresas where nombre = 'STX'), 'unidad_id', (select id from unidades where numero = 'OPS-T1'))) ->> 'id')::uuid;
+select pruebas.ok((select unidad_id is not null from ops_movimientos where caja_id = (select id from unidades where numero = 'SC-3')),
+  'OPS-41 Servicio a cliente asigna el tracto desde el mismo formulario');
+select ops_cancelar((select id from ops_movimientos where caja_id = (select id from unidades where numero = 'SC-3')), 'prueba');
+delete from _sc where id = (select id from ops_movimientos where caja_id = (select id from unidades where numero = 'SC-3'));
 select pruebas.falla(format('select ops_cambiar_estado(%L, ''docs'', ''layout_email'')', (select id from _sc)), 'permiso',
   'OPS-42 Servicio a cliente no mueve estatus de documentos');
 select ops_guardar_movimiento(jsonb_build_object('id', (select id from _sc), 'tipo', 'cruce_transfer', 'sentido', 'impo', 'caja', 'SC-1',

@@ -21,6 +21,17 @@ List<Map<String, dynamic>> _lista(String n) => [for (final m in _json(n) as List
 Map<String, dynamic> _fila(String n) => Map<String, dynamic>.from(_json(n) as Map);
 
 /// Fuente con datos fijos; guarda lo que se le pide.
+/// Elige un lugar del catálogo en el campo indicado (Origen, Destino, Stop 1…).
+Future<void> _lugar(WidgetTester t, String campo, String lugar, {bool ultimo = false}) async {
+  final f = ultimo ? find.widgetWithText(InputDecorator, '$campo *').last : find.widgetWithText(InputDecorator, '$campo *').first;
+  await t.ensureVisible(f);
+  await t.pumpAndSettle();
+  await t.tap(f);
+  await t.pumpAndSettle();
+  await t.tap(find.widgetWithText(ListTile, lugar).last);
+  await t.pumpAndSettle();
+}
+
 class FuenteFija extends FuenteOps {
   final pedidos = <String>[];
   final guardados = <Map<String, dynamic>>[];
@@ -48,6 +59,14 @@ class FuenteFija extends FuenteOps {
 
   @override
   Future<Map<String, dynamic>> orden(String id) async => _fila('ops_orden');
+
+  final lugaresNuevos = <Map<String, dynamic>>[];
+
+  @override
+  Future<String> guardarLugar(Map<String, dynamic> p) async {
+    lugaresNuevos.add(p);
+    return 'nuevo';
+  }
 
   @override
   Future<Map<String, dynamic>> guardarOrden(Map<String, dynamic> p) async {
@@ -224,7 +243,13 @@ void main() {
     await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'cj-77');
     await t.tap(find.text('Guardar'));
     await t.pump(const Duration(milliseconds: 500));
+    expect(f.guardados, isEmpty, reason: 'origen y destino son obligatorios');
+    await _lugar(t, 'Origen', 'STX');
+    await _lugar(t, 'Destino', 'PROTRANS');
+    await t.tap(find.text('Guardar'));
+    await t.pump(const Duration(milliseconds: 500));
     expect(f.guardados.single['tipo'], 'cruce_b1');
+    expect(f.guardados.single['destino'], 'PROTRANS');
     expect(f.guardados.single['caja'], 'cj-77');
     expect(f.guardados.single['area'], 'americano');
   });
@@ -276,7 +301,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('Servicio a cliente: solicitud de STX sin asignación ni autorización', (t) async {
+  testWidgets('Servicio a cliente: solicitud de STX con asignación, sin autorización', (t) async {
     await t.binding.setSurfaceSize(const Size(420, 1600));
     addTearDown(() => t.binding.setSurfaceSize(null));
     final f = FuenteFija();
@@ -286,10 +311,11 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('Nueva solicitud'), findsOneWidget);
     expect(find.text('Cruce B1'), findsNothing);
-    expect(find.text('Asignación'), findsNothing);
+    expect(find.text('Asignación (tractos y operadores de cruce)'), findsOneWidget);
     expect(find.text('Autorización'), findsNothing);
-    expect(find.textContaining('Despacho asigna'), findsOneWidget);
     await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'SC-1');
+    await _lugar(t, 'Origen', 'STX');
+    await _lugar(t, 'Destino', 'PROTRANS');
     await t.tap(find.text('Guardar'));
     await t.pump(const Duration(milliseconds: 500));
     expect(f.guardados.single['linea_id'], stx);
@@ -423,11 +449,15 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
       expect(t.takeException(), isNull);
       expect(find.text('AVC'), findsNothing);
-      expect(find.text('Carta porte'), findsOneWidget);
+      expect(find.text('Carta porte lista'), findsOneWidget);
       await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'CJ-5');
-      await t.tap(find.text('Agregar parada'));
-      await t.pump();
-      await t.enterText(find.widgetWithText(TextField, 'Parada 1'), 'BODEGA QRO');
+      await _lugar(t, 'Origen', 'STX');
+      await _lugar(t, 'Destino', 'PROTRANS');
+      await t.tap(find.text('Agregar stop'));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(ListTile, 'BODEGA QRO').last);
+      await t.pumpAndSettle();
+      expect(find.text('BODEGA QRO'), findsOneWidget);
       await t.tap(find.text('Corto (mismo día)'));
       await t.pump();
       await t.enterText(find.widgetWithText(TextField, 'Folio de carta porte'), 'CP-9');
@@ -442,6 +472,59 @@ void main() {
       ]);
       expect(p['carta_porte_folio'], 'CP-9');
       expect(p['avc_tipo'], isNull);
+    });
+
+    testWidgets('Servicio completo expo con regreso: un formulario, tramos en orden', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 4000));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija();
+      await t.pumpWidget(_app(MovimientoOpsScreen(fuente: f)));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'CJ-SC');
+      await _lugar(t, 'Origen', 'STX');
+      await _lugar(t, 'Destino', 'PROTRANS');
+      await t.tap(find.text('Servicio completo (+ nacional)'));
+      await t.pumpAndSettle();
+      expect(find.text('Nacional (antes del cruce)'), findsOneWidget);
+      // El nacional de expo llega al patio STX: solo falta el origen
+      await _lugar(t, 'Origen', 'BODEGA QRO', ultimo: true);
+      await t.tap(find.text('Redondo (+ regreso)'));
+      await t.pumpAndSettle();
+      expect(find.text('Regreso'), findsOneWidget);
+      await t.tap(find.text('Guardar'));
+      await t.pump(const Duration(milliseconds: 500));
+      final o = f.guardados.single;
+      final tramos = (o['tramos'] as List).cast<Map>();
+      expect([for (final x in tramos) x['tipo']], ['viaje_nacional', 'cruce_transfer', 'viaje_nacional']);
+      expect(tramos[0]['origen'], 'BODEGA QRO');
+      expect(tramos[0]['destino'], 'STX');
+      expect(tramos[2]['regreso_de_paso'], 1);
+      expect(tramos[2]['origen'], 'STX');
+      expect(tramos[2]['destino'], 'BODEGA QRO');
+      expect(tramos[2]['carga'], 'vacia');
+      expect(o['caja'], 'CJ-SC');
+    });
+
+    testWidgets('Colocación nacional sin AVC; lugar nuevo desde el formulario', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija();
+      await t.pumpWidget(_app(MovimientoOpsScreen(fuente: f, area: 'nacional')));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.text('Colocación nacional'));
+      await t.pump();
+      expect(find.text('AVC'), findsNothing);
+      expect(find.text('Servicio completo (+ nacional)'), findsNothing);
+      await t.tap(find.widgetWithText(InputDecorator, 'Origen *'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField).last, 'patio satex');
+      await t.pump();
+      await t.tap(find.text('Agregar "PATIO SATEX" como lugar nuevo'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Agregar'));
+      await t.pumpAndSettle();
+      expect(f.lugaresNuevos.single['nombre'], 'PATIO SATEX');
+      expect(find.text('PATIO SATEX'), findsOneWidget);
     });
 
     testWidgets('Entrega de turno: resumen y a quién se entrega', (t) async {

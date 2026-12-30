@@ -8,7 +8,8 @@ import 'datos_ops.dart';
 /// disponibilidad: un operador en descanso, falta o vacaciones no se asigna.
 class JornadaScreen extends StatefulWidget {
   final FuenteOps fuente;
-  const JornadaScreen({super.key, this.fuente = const FuenteOps()});
+  final String? area; // null = operadores de las dos áreas
+  const JornadaScreen({super.key, this.fuente = const FuenteOps(), this.area});
 
   @override
   State<JornadaScreen> createState() => _JornadaScreenState();
@@ -27,7 +28,7 @@ class _JornadaScreenState extends State<JornadaScreen> {
     _cargar();
   }
 
-  void _cargar() => _datos = widget.fuente.recursos(_fecha, 'americano');
+  void _cargar() => _datos = widget.fuente.recursos(_fecha, widget.area);
   void _recargar() => setState(_cargar);
 
   Future<void> _cambiar(Fila o, String? estado) async {

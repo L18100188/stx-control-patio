@@ -6,6 +6,7 @@ import '../data/repositorio.dart' show mensajeDeError;
 import '../taller/comun.dart';
 import '../taller/datos_taller.dart' show Fila, fechaIso;
 import 'datos_ops.dart';
+import 'lugares_screen.dart' show tiposLugar;
 
 /// Alta, edición o copia de un movimiento. Revisa la disponibilidad
 /// (caseta, taller, documentos y jornada) mientras se captura.
@@ -33,69 +34,124 @@ class MovimientoOpsScreen extends StatefulWidget {
 
 const mediosAutorizacion = ['Correo', 'WhatsApp', 'Teléfono', 'En persona'];
 
+/// Un tramo del formulario: ruta, fecha y asignación. El principal es el
+/// movimiento que se captura; los extra son las secciones de servicio
+/// completo (nacional) y regreso.
+class _Tramo {
+  String area;
+  String tipo;
+  String? origen, destino;
+  final List<String?> paradas = [];
+  DateTime fecha;
+  TimeOfDay? cita;
+  String? unidadId, operadorId, operador2Id;
+  String carga;
+  bool corto = false, cpLista = false;
+  final cpFolio = TextEditingController();
+  final forzar = TextEditingController();
+  Fila? disp;
+  Timer? espera;
+  _Tramo({required this.area, required this.tipo, required this.fecha, this.origen, this.destino, this.carga = 'cargada'});
+
+  bool get esViaje => tipo == 'viaje_nacional';
+  bool get esB1 => tipo == 'cruce_b1';
+  List<String> get bloqueos => [for (final x in (disp?['bloqueos'] as List? ?? const [])) '$x'];
+  List<String> get avisos => [for (final x in (disp?['avisos'] as List? ?? const [])) '$x'];
+  String? get hora => cita == null ? null : '${cita!.hour.toString().padLeft(2, '0')}:${cita!.minute.toString().padLeft(2, '0')}';
+
+  Fila datos() => {
+        'tipo': tipo,
+        'area': area,
+        'origen': origen ?? '',
+        'destino': destino ?? '',
+        'fecha': fechaIso(fecha),
+        'hora_cita': hora,
+        'unidad_id': unidadId,
+        'operador_id': operadorId,
+        'operador2_id': esB1 ? operador2Id : null,
+        if (esViaje) ...{
+          'corto': corto,
+          'carta_porte_folio': cpFolio.text.trim(),
+          'carta_porte_lista': cpLista,
+          'paradas': [
+            for (final x in paradas)
+              if (x != null && x.isNotEmpty) {'lugar': x}
+          ],
+        },
+        if (forzar.text.trim().isNotEmpty) 'forzar_motivo': forzar.text.trim(),
+      };
+
+  void dispose() {
+    espera?.cancel();
+    cpFolio.dispose();
+    forzar.dispose();
+  }
+}
+
 class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
-  late String _tipo;
-  late String _area;
-  bool _corto = false, _redondo = false, _cpLista = false;
-  final _cpFolio = TextEditingController();
+  late final _Tramo _t; // tramo principal
+  _Tramo? _nac; // servicio completo: sección nacional
+  _Tramo? _reg; // regreso del viaje nacional
+  String? _ext; // transfer externo: deja (impo) | lleva (expo)
+  String? _extLinea;
   final _refExterna = TextEditingController();
-  final List<TextEditingController> _paradas = [];
   String _sentido = 'expo';
-  String _carga = 'cargada';
   String? _lineaId;
-  String? _unidadId, _operadorId, _operador2Id;
   String? _avcTipo;
   String? _avcFecha;
   String? _medio;
-  late DateTime _fecha;
-  TimeOfDay? _cita;
   final _caja = TextEditingController();
   final _guia = TextEditingController();
   final _cliente = TextEditingController();
-  final _origen = TextEditingController();
-  final _destino = TextEditingController();
   final _autorizo = TextEditingController();
   final _notas = TextEditingController();
-  final _forzar = TextEditingController();
 
-  Fila? _recursos;
+  final Map<String, Fila> _rec = {};
   Object? _error;
-  Fila? _disp;
-  Timer? _espera;
   bool _guardando = false;
 
   FuenteOps get _f => widget.fuente;
   String? get _id => widget.copiar ? null : widget.inicial?['id'] as String?;
+  String get _tipo => _t.tipo;
+  String get _area => _t.area;
   bool get _esTrompo => _tipo == 'trompo';
   bool get _esB1 => _tipo == 'cruce_b1';
   bool get _nacional => _area == 'nacional';
   bool get _esViaje => _tipo == 'viaje_nacional';
   bool get _externo => esExterno(_tipo);
+  bool get _esCruce => _tipo == 'cruce_transfer' || _tipo == 'cruce_b1';
+  bool get _conAvc => _esCruce; // colocación y trompo no llevan AVC; nacional tampoco
   String? get _ordenId => widget.ordenId ?? (widget.copiar ? null : widget.inicial?['orden_id'] as String?);
+  /// Las secciones extra solo se arman en un alta suelta (no en edición ni en tramos de una orden).
+  bool get _armable => _id == null && _ordenId == null;
+  Fila? get _recursos => _rec[_area];
+  List<_Tramo> get _tramos => [_t, ?_nac, ?_reg];
 
   @override
   void initState() {
     super.initState();
     final m = widget.inicial;
     final h = DateTime.now();
-    _fecha = DateTime(h.year, h.month, h.day);
-    _area = widget.area ?? m?['area'] as String? ?? 'americano';
-    _tipo = widget.tipoInicial ?? (_nacional ? 'viaje_nacional' : 'cruce_transfer');
+    final area = widget.area ?? m?['area'] as String? ?? 'americano';
+    _t = _Tramo(
+        area: area,
+        tipo: widget.tipoInicial ?? (area == 'nacional' ? 'viaje_nacional' : 'cruce_transfer'),
+        fecha: DateTime(h.year, h.month, h.day));
     if (m != null) {
-      _tipo = m['tipo'] as String? ?? _tipo;
-      _corto = m['corto'] == true;
-      _cpLista = !widget.copiar && m['carta_porte_lista'] == true;
-      if (!widget.copiar) _cpFolio.text = texto(m['carta_porte_folio']);
+      _t.tipo = m['tipo'] as String? ?? _t.tipo;
+      _t.corto = m['corto'] == true;
+      _t.cpLista = !widget.copiar && m['carta_porte_lista'] == true;
+      if (!widget.copiar) _t.cpFolio.text = texto(m['carta_porte_folio']);
       _refExterna.text = widget.copiar ? '' : texto(m['ref_externa']);
       for (final pa in (m['paradas'] as List? ?? const [])) {
-        _paradas.add(TextEditingController(text: texto((pa as Map)['lugar'])));
+        _t.paradas.add(texto((pa as Map)['lugar']));
       }
       _sentido = m['sentido'] as String? ?? 'expo';
-      _carga = m['carga'] as String? ?? 'cargada';
+      _t.carga = m['carga'] as String? ?? 'cargada';
       _lineaId = m['linea_id'] as String?;
       _cliente.text = texto(m['cliente']);
-      _origen.text = texto(m['origen']);
-      _destino.text = texto(m['destino']);
+      _t.origen = _nulo(texto(m['origen']));
+      _t.destino = _nulo(texto(m['destino']));
       _avcTipo = m['avc_tipo'] as String?;
       _autorizo.text = texto(m['autorizo']);
       _medio = m['autorizo_medio'] as String?;
@@ -103,14 +159,14 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         // En una copia cambian la caja, la referencia y la asignación
         _caja.text = texto(m['caja']);
         _guia.text = texto(m['guia']);
-        _unidadId = m['unidad_id'] as String?;
-        _operadorId = m['operador_id'] as String?;
-        _operador2Id = m['operador2_id'] as String?;
+        _t.unidadId = m['unidad_id'] as String?;
+        _t.operadorId = m['operador_id'] as String?;
+        _t.operador2Id = m['operador2_id'] as String?;
         _avcFecha = m['avc_fecha'] as String?;
         _notas.text = texto(m['notas']);
-        _fecha = DateTime.tryParse(texto(m['fecha'])) ?? _fecha;
+        _t.fecha = DateTime.tryParse(texto(m['fecha'])) ?? _t.fecha;
         final c = texto(m['hora_cita']);
-        if (c.length >= 5) _cita = TimeOfDay(hour: int.parse(c.substring(0, 2)), minute: int.parse(c.substring(3, 5)));
+        if (c.length >= 5) _t.cita = TimeOfDay(hour: int.parse(c.substring(0, 2)), minute: int.parse(c.substring(3, 5)));
       } else if (widget.ordenId != null) {
         // Tramo nuevo de una orden: misma caja y referencia
         _caja.text = texto(m['caja']);
@@ -120,84 +176,81 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     _cargarRecursos();
   }
 
+  static String? _nulo(String s) => s.isEmpty ? null : s;
+
   @override
   void dispose() {
-    _espera?.cancel();
-    for (final c in [_caja, _guia, _cliente, _origen, _destino, _autorizo, _notas, _forzar, _cpFolio, _refExterna, ..._paradas]) {
+    for (final t in _tramos) {
+      t.dispose();
+    }
+    for (final c in [_caja, _guia, _cliente, _autorizo, _notas, _refExterna]) {
       c.dispose();
     }
     super.dispose();
   }
 
+  /// Carga los recursos de cada área que usa el formulario (tractos y operadores de esa área).
   Future<void> _cargarRecursos() async {
     try {
-      final r = await _f.recursos(_fecha, _area);
+      final areas = {for (final t in _tramos) t.area};
+      for (final a in areas) {
+        _rec[a] = await _f.recursos(_t.fecha, a);
+      }
       if (!mounted) return;
       setState(() {
-        _recursos = r;
-        if (widget.servicio && !_externo) _lineaId = r['linea_stx'] as String? ?? _lineaId;
+        if (widget.servicio && !_externo) _lineaId = _recursos?['linea_stx'] as String? ?? _lineaId;
+        _extLinea ??= _de('lineas').where((l) => texto(l['nombre']).toUpperCase() == 'MILLENNIAL').firstOrNull?['id'] as String?;
         _error = null;
       });
-      _revisar();
+      for (final t in _tramos) {
+        _revisar(t);
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
   }
 
-  List<Fila> _de(String k) => [for (final x in (_recursos?[k] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
+  List<Fila> _de(String k, [String? area]) =>
+      [for (final x in (_rec[area ?? _area]?[k] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
 
-  Fila? _buscarEn(String k, String? id) => id == null ? null : _de(k).where((x) => x['id'] == id).firstOrNull;
+  Fila? _buscarEn(String k, String? id, [String? area]) => id == null ? null : _de(k, area).where((x) => x['id'] == id).firstOrNull;
 
-  Fila _datos() => {
-        if (_id != null) 'id': _id,
-        'tipo': _tipo,
-        'area': _area,
+  /// Datos comunes del movimiento (caja, línea, cliente, AVC…) más los del tramo.
+  Fila _datos(_Tramo t) => {
+        if (_id != null && t == _t) 'id': _id,
         if (_ordenId != null) 'orden_id': _ordenId,
-        if (_esViaje) ...{
-          'corto': _corto,
-          if (_id == null) 'redondo': _redondo,
-          'carta_porte_folio': _cpFolio.text.trim(),
-          'carta_porte_lista': _cpLista,
-          'paradas': [
-            for (final c in _paradas)
-              if (c.text.trim().isNotEmpty) {'lugar': c.text.trim()}
-          ],
-        },
+        ...t.datos(),
         'ref_externa': _refExterna.text.trim(),
-        'sentido': _esTrompo ? null : _sentido,
-        'carga': _esTrompo ? 'trompo' : _carga,
+        'sentido': t.tipo == 'trompo' ? null : _sentido,
+        'carga': t.tipo == 'trompo' ? 'trompo' : t.carga,
         'linea_id': _lineaId,
         'cliente': _cliente.text.trim(),
-        'caja': _esTrompo ? '' : _caja.text.trim(),
+        'caja': t.tipo == 'trompo' ? '' : _caja.text.trim(),
         'guia': _guia.text.trim(),
-        'origen': _origen.text.trim(),
-        'destino': _destino.text.trim(),
-        'unidad_id': _externo ? null : _unidadId,
-        'operador_id': _externo ? null : _operadorId,
-        'operador2_id': _esB1 ? _operador2Id : null,
-        'fecha': fechaIso(_fecha),
-        'hora_cita': _cita == null ? null : '${_cita!.hour.toString().padLeft(2, '0')}:${_cita!.minute.toString().padLeft(2, '0')}',
-        'avc_tipo': _nacional ? null : _avcTipo,
-        'avc_fecha': _nacional || _avcTipo == null ? null : _avcFecha,
-        'autorizo': _autorizo.text.trim(),
-        'autorizo_medio': _medio,
-        'notas': _notas.text.trim(),
-        if (_forzar.text.trim().isNotEmpty) 'forzar_motivo': _forzar.text.trim(),
+        if (esExterno(t.tipo)) ...{'unidad_id': null, 'operador_id': null},
+        if (t == _t) ...{
+          'avc_tipo': _conAvc ? _avcTipo : null,
+          'avc_fecha': _conAvc && _avcTipo != null ? _avcFecha : null,
+          'autorizo': _autorizo.text.trim(),
+          'autorizo_medio': _medio,
+          'notas': _notas.text.trim(),
+        },
       };
 
-  /// Revisa la disponibilidad poco después del último cambio.
-  void _revisar() {
-    _espera?.cancel();
-    _espera = Timer(const Duration(milliseconds: 400), () async {
-      final p = _datos();
+  /// Revisa la disponibilidad del tramo poco después del último cambio.
+  void _revisar([_Tramo? tramo]) {
+    final t = tramo ?? _t;
+    t.espera?.cancel();
+    t.espera = Timer(const Duration(milliseconds: 400), () async {
+      final p = _datos(t);
       if (p['unidad_id'] == null && p['operador_id'] == null && p['operador2_id'] == null) {
-        if (mounted) setState(() => _disp = null);
+        if (mounted) setState(() => t.disp = null);
         return;
       }
       // La caja aún no existe como id: el servidor la revisa al guardar.
       try {
-        final d = await _f.disponibilidad({...p, 'caja_id': _cajaIdConocida()});
-        if (mounted) setState(() => _disp = d);
+        final d = await _f.disponibilidad({...p, 'caja_id': t == _t ? _cajaIdConocida() : null});
+        if (mounted) setState(() => t.disp = d);
       } catch (_) {}
     });
   }
@@ -208,21 +261,90 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     return texto(m['caja']).toUpperCase() == _caja.text.trim().toUpperCase() ? m['caja_id'] as String? : null;
   }
 
-  List<String> get _bloqueos => [for (final x in (_disp?['bloqueos'] as List? ?? const [])) '$x'];
-  List<String> get _avisos => [for (final x in (_disp?['avisos'] as List? ?? const [])) '$x'];
+  /// Tramos en el orden en que ocurren (para guardarlos como un servicio armado).
+  List<Fila> _tramosOrdenados() {
+    final principal = _datos(_t);
+    final lista = <Fila>[];
+    int? pasoViaje;
+    if (_nac != null) {
+      final n = _datos(_nac!);
+      // Expo: primero el nacional hasta la frontera; impo: primero el cruce
+      if (_sentido == 'expo') {
+        lista.addAll([n, principal]);
+        pasoViaje = 1;
+      } else {
+        lista.addAll([principal, n]);
+        pasoViaje = 2;
+      }
+    } else {
+      if (_ext == 'deja') {
+        lista.add({..._datosExterno('recepcion_externo')});
+      }
+      lista.add(principal);
+      pasoViaje = lista.length;
+      if (_ext == 'lleva') lista.add(_datosExterno('entrega_externo'));
+    }
+    if (_reg != null) lista.add({..._datos(_reg!), 'regreso_de_paso': pasoViaje});
+    return lista;
+  }
+
+  Fila _datosExterno(String tipo) => {
+        'tipo': tipo,
+        'area': 'nacional',
+        'linea_id': _extLinea,
+        'fecha': fechaIso(_t.fecha),
+        'sentido': _sentido,
+        'carga': _t.carga,
+        'cliente': _cliente.text.trim(),
+        'guia': _guia.text.trim(),
+        if (tipo == 'recepcion_externo') 'destino': _t.origen ?? '' else 'origen': _t.destino ?? '',
+      };
+
+  String? _faltante() {
+    if (!_esTrompo && _caja.text.trim().isEmpty) return _externo ? 'Escribe la caja' : 'Escribe la caja (o elige Trompo)';
+    for (final t in _tramos) {
+      if (t.tipo != 'trompo' && (t.origen == null || t.destino == null)) {
+        return 'Elige el origen y el destino${t == _t ? '' : (t == _reg ? ' del regreso' : ' de la sección nacional')}';
+      }
+    }
+    if (_ext != null && _extLinea == null) return 'Elige el transfer externo';
+    return null;
+  }
 
   Future<void> _guardar() async {
-    if (!_esTrompo && _caja.text.trim().isEmpty) {
-      avisar(context, _externo ? 'Escribe la caja' : 'Escribe la caja (o elige Trompo)');
+    final falta = _faltante();
+    if (falta != null) {
+      avisar(context, falta);
       return;
     }
     setState(() => _guardando = true);
     try {
-      final r = await _f.guardar(_datos());
-      if (!mounted) return;
-      final avisos = [for (final x in (r['avisos'] as List? ?? const [])) '$x'];
-      avisar(context, '${r['folio']} guardado${avisos.isEmpty ? '' : ' · revisa: ${avisos.join('; ')}'}');
-      Navigator.pop(context, r['id']);
+      final armado = _armable && (_nac != null || _reg != null || _ext != null);
+      if (armado) {
+        final r = await _f.guardarOrden({
+          'cliente': _cliente.text.trim(),
+          'ref_cliente': _guia.text.trim(),
+          'caja': _caja.text.trim(),
+          'caja_linea_id': _ext == 'deja' ? _extLinea : _lineaId,
+          'carga': _t.carga == 'trompo' ? 'cargada' : _t.carga,
+          'sentido': _sentido,
+          'origen': (_nac != null && _sentido == 'expo' ? _nac! : _t).origen,
+          'destino': (_nac != null && _sentido == 'impo' ? _nac! : _t).destino,
+          'instrucciones': _notas.text.trim(),
+          'confirmada': true,
+          'tramos': _tramosOrdenados(),
+        });
+        if (!mounted) return;
+        final n = (r['tramos'] as List? ?? const []).length;
+        avisar(context, '${r['folio']} guardado con $n tramos');
+        Navigator.pop(context, r['id']);
+      } else {
+        final r = await _f.guardar(_datos(_t));
+        if (!mounted) return;
+        final avisos = [for (final x in (r['avisos'] as List? ?? const [])) '$x'];
+        avisar(context, '${r['folio']} guardado${avisos.isEmpty ? '' : ' · revisa: ${avisos.join('; ')}'}');
+        Navigator.pop(context, r['id']);
+      }
     } catch (e) {
       if (mounted) avisar(context, mensajeDeError(e));
     } finally {
@@ -231,6 +353,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   }
 
   Future<void> _elegir({
+    required _Tramo t,
     required String titulo,
     required String clave,
     required String? actual,
@@ -242,12 +365,31 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _Selector(titulo: titulo, opciones: _de(clave), actual: actual, nombre: nombre, detalle: detalle),
+      builder: (_) => _Selector(titulo: titulo, opciones: _de(clave, t.area), actual: actual, nombre: nombre, detalle: detalle),
     );
     if (r != null) {
       alElegir(r.$1);
-      _revisar();
+      _revisar(t);
     }
+  }
+
+  /// Elige un lugar del catálogo (o lo da de alta ahí mismo).
+  Future<void> _elegirLugar(String titulo, String? actual, ValueChanged<String?> alElegir) async {
+    final r = await showModalBottomSheet<(String?,)>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _SelectorLugar(
+        titulo: titulo,
+        lugares: [for (final l in _de('lugares')) if (l['activo'] != false) l],
+        actual: actual,
+        alta: (nombre, tipo) => _f.guardarLugar({'nombre': nombre, 'tipo': tipo}),
+      ),
+    );
+    if (r == null) return;
+    alElegir(r.$1);
+    // Un lugar nuevo: se recargan los catálogos
+    if (r.$1 != null && !_de('lugares').any((l) => l['nombre'] == r.$1)) _cargarRecursos();
   }
 
   String _detalleOperador(Fila o) {
@@ -266,6 +408,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     final b = (rev['bloqueos'] as List? ?? const []);
     return [
       if (u['linea'] != null) '${u['linea']}',
+      if (u['permisionario'] == true) 'Permisionario',
       if (u['operador_asignado'] != null) 'Opera ${u['operador_asignado']}',
       if (u['ubicacion'] == 'fuera') 'Fuera del patio',
       if ((u['movimientos'] as num? ?? 0) > 0) '${u['movimientos']} mov. ese día',
@@ -280,6 +423,8 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         : (widget.copiar
             ? 'Copia de movimiento'
             : (_ordenId != null ? 'Nuevo tramo' : (widget.servicio ? 'Nueva solicitud' : 'Nuevo movimiento')));
+    final bloqueado = _tramos.any((t) => t.bloqueos.isNotEmpty);
+    final forzado = _tramos.any((t) => t.bloqueos.isNotEmpty && t.forzar.text.trim().isNotEmpty);
     return Scaffold(
       appBar: AppBar(title: Text(titulo)),
       body: _recursos == null
@@ -299,23 +444,79 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
                   icon: _guardando
                       ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.save_outlined),
-                  label: Text(_bloqueos.isNotEmpty && _forzar.text.trim().isNotEmpty ? 'Guardar (forzado)' : 'Guardar'),
+                  label: Text(bloqueado && forzado ? 'Guardar (forzado)' : 'Guardar'),
                 ),
               ),
             ),
     );
   }
 
+  void _cambiarTipo(String t) {
+    setState(() {
+      _t.tipo = t;
+      if (widget.servicio && !_externo) _lineaId = _recursos?['linea_stx'] as String? ?? _lineaId;
+      // Las secciones extra dependen del tipo
+      if (!_esCruce) _quitarNac();
+      if (!_esViaje) {
+        _ext = null;
+        if (_nac == null) _quitarReg();
+      }
+    });
+    _revisar();
+  }
+
+  void _quitarNac() {
+    _nac?.dispose();
+    _nac = null;
+    if (!_esViaje) _quitarReg();
+  }
+
+  void _quitarReg() {
+    _reg?.dispose();
+    _reg = null;
+  }
+
+  /// Viaje al que se le arma el regreso: la sección nacional o el principal.
+  _Tramo? get _viajeBase => _nac ?? (_esViaje ? _t : null);
+
+  void _alternarNac(bool si) {
+    setState(() {
+      if (si) {
+        _nac = _Tramo(area: 'nacional', tipo: 'viaje_nacional', fecha: _t.fecha, carga: _t.carga);
+        // Expo: el nacional llega a STX; impo: sale de STX
+        final stx = _de('lugares').where((l) => l['tipo'] == 'patio_stx').firstOrNull?['nombre'] as String?;
+        if (_sentido == 'expo') {
+          _nac!.destino = stx;
+        } else {
+          _nac!.origen = stx;
+        }
+      } else {
+        _quitarNac();
+      }
+    });
+    if (si) _cargarRecursos();
+  }
+
+  void _alternarReg(bool si) {
+    setState(() {
+      if (si) {
+        final b = _viajeBase!;
+        _reg = _Tramo(area: 'nacional', tipo: 'viaje_nacional', fecha: b.fecha, origen: b.destino, destino: b.origen, carga: 'vacia')
+          ..unidadId = b.unidadId
+          ..operadorId = b.operadorId;
+      } else {
+        _quitarReg();
+      }
+    });
+    if (si) _cargarRecursos();
+  }
+
   List<Widget> _campos() {
-    final lugares = [for (final l in _de('lugares')) if (l['activo'] != false) '${l['nombre']}'];
     final clientes = [for (final c in (_recursos?['clientes'] as List? ?? const [])) '$c'];
-    final unidad = _buscarEn('unidades', _unidadId);
-    final op1 = _buscarEn('operadores', _operadorId);
-    final op2 = _buscarEn('operadores', _operador2Id);
-    final superviso = _recursos?['superviso'] == true;
     final tipos = _nacional
-        ? const ['viaje_nacional', 'recepcion_externo', 'entrega_externo', 'trompo']
+        ? (_id != null && esExterno(_tipo) ? tiposNacional : const ['viaje_nacional', 'colocacion', 'trompo'])
         : (widget.servicio ? const ['cruce_transfer', 'colocacion', 'trompo'] : tiposAmericano);
+    final estilo = Theme.of(context).textTheme.titleSmall;
     return [
       // Servicio a cliente y tramos de una orden eligen el área; despacho usa la de su tablero
       if ((widget.servicio || _ordenId != null) && _id == null) ...[
@@ -327,29 +528,24 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           selected: {_area},
           onSelectionChanged: (s) {
             setState(() {
-              _area = s.first;
-              _tipo = _nacional ? 'viaje_nacional' : 'cruce_transfer';
+              _t.area = s.first;
+              _t.unidadId = _t.operadorId = _t.operador2Id = null;
             });
+            _cambiarTipo(_nacional ? 'viaje_nacional' : 'cruce_transfer');
             _cargarRecursos();
           },
         ),
         const SizedBox(height: 12),
       ],
-      Text('Tipo', style: Theme.of(context).textTheme.titleSmall),
+      Text('Tipo', style: estilo),
       const SizedBox(height: 6),
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final t in tipos)
           ChoiceChip(
             avatar: Icon(iconoTipo(t), size: 18),
-            label: Text(tiposMovimiento[t]!),
+            label: Text(t == 'colocacion' && _nacional ? 'Colocación nacional' : tiposMovimiento[t]!),
             selected: _tipo == t,
-            onSelected: (_) {
-              setState(() {
-                _tipo = t;
-                if (widget.servicio && !_externo) _lineaId = _recursos?['linea_stx'] as String? ?? _lineaId;
-              });
-              _revisar();
-            },
+            onSelected: (_) => _cambiarTipo(t),
           ),
       ]),
       if (_externo) ...[
@@ -360,6 +556,10 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
               : 'El transfer externo se lleva la caja de STX. Se marca sola cuando caseta registra la salida de la caja.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
+      ],
+      if (_tipo == 'colocacion' && _nacional) ...[
+        const SizedBox(height: 6),
+        Text('Movimiento local dentro de México (no cruza).', style: Theme.of(context).textTheme.bodySmall),
       ],
       const SizedBox(height: 12),
       if (!_esTrompo)
@@ -374,15 +574,16 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
               ButtonSegment(value: 'cargada', label: Text('Cargada')),
               ButtonSegment(value: 'vacia', label: Text('Vacía'))
             ],
-            selected: {_carga == 'trompo' ? 'cargada' : _carga},
-            onSelectionChanged: (s) => setState(() => _carga = s.first),
+            selected: {_t.carga == 'trompo' ? 'cargada' : _t.carga},
+            onSelectionChanged: (s) => setState(() => _t.carga = s.first),
           ),
         ]),
       const SizedBox(height: 12),
       DropdownButtonFormField<String?>(
         isExpanded: true,
-        initialValue: _lineaId,
-        decoration: InputDecoration(labelText: _externo ? 'Transfer externo (línea)' : 'Línea'),
+        initialValue: _de('lineas').any((l) => l['id'] == _lineaId) ? _lineaId : null,
+        decoration: InputDecoration(
+            labelText: _externo ? 'Transfer externo (línea)' : 'Línea', helperText: 'Las mismas de "Líneas de caseta"'),
         items: [
           const DropdownMenuItem(value: null, child: Text('Sin línea')),
           for (final l in _de('lineas')) DropdownMenuItem(value: '${l['id']}', child: Text('${l['nombre']}')),
@@ -412,51 +613,6 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           ),
         ]),
       ],
-      const SizedBox(height: 8),
-      Row(children: [
-        Expanded(child: _Sugerencias(controlador: _origen, etiqueta: 'Origen', opciones: lugares, mayusculas: true)),
-        const SizedBox(width: 12),
-        Expanded(child: _Sugerencias(controlador: _destino, etiqueta: 'Destino', opciones: lugares, mayusculas: true)),
-      ]),
-      if (_esViaje) ...[
-        const SizedBox(height: 8),
-        Text('Paradas (bodegas en orden, antes del destino)', style: Theme.of(context).textTheme.bodySmall),
-        for (var i = 0; i < _paradas.length; i++)
-          Row(children: [
-            Expanded(
-              child: _Sugerencias(
-                  key: ObjectKey(_paradas[i]), controlador: _paradas[i], etiqueta: 'Parada ${i + 1}', opciones: lugares, mayusculas: true),
-            ),
-            IconButton(
-              tooltip: 'Quitar parada',
-              icon: const Icon(Icons.remove_circle_outline),
-              onPressed: () => setState(() => _paradas.removeAt(i).dispose()),
-            ),
-          ]),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: () => setState(() => _paradas.add(TextEditingController())),
-            icon: const Icon(Icons.add_location_alt_outlined),
-            label: const Text('Agregar parada'),
-          ),
-        ),
-        Wrap(spacing: 8, runSpacing: 4, children: [
-          FilterChip(
-            avatar: const Icon(Icons.timelapse, size: 18),
-            label: const Text('Corto (mismo día)'),
-            selected: _corto,
-            onSelected: (v) => setState(() => _corto = v),
-          ),
-          if (_id == null)
-            FilterChip(
-              avatar: const Icon(Icons.loop, size: 18),
-              label: const Text('Redondo (crea el regreso)'),
-              selected: _redondo,
-              onSelected: (v) => setState(() => _redondo = v),
-            ),
-        ]),
-      ],
       if (_nacional && !widget.servicio) ...[
         const SizedBox(height: 8),
         TextField(
@@ -465,142 +621,57 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           decoration: const InputDecoration(labelText: 'Número de viaje del cliente o de TSI'),
         ),
       ],
-      const SizedBox(height: 8),
-      Row(children: [
-        Expanded(
-          child: CampoFecha(
-            etiqueta: 'Fecha',
-            valor: fechaIso(_fecha),
-            alCambiar: (v) {
-              if (v == null) return;
-              setState(() => _fecha = DateTime.parse(v));
-              _cargarRecursos();
-            },
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: InkWell(
-            onTap: () async {
-              final t = await showTimePicker(context: context, initialTime: _cita ?? TimeOfDay.now());
-              if (t != null) setState(() => _cita = t);
-            },
-            child: InputDecorator(
-              decoration: InputDecoration(
-                labelText: 'Hora de cita',
-                suffixIcon: _cita == null
-                    ? const Icon(Icons.schedule)
-                    : IconButton(icon: const Icon(Icons.clear), tooltip: 'Quitar hora', onPressed: () => setState(() => _cita = null)),
-              ),
-              child: Text(_cita == null ? 'Sin hora' : _cita!.format(context)),
-            ),
-          ),
-        ),
-      ]),
-      if (widget.servicio) ...[
-        const SizedBox(height: 12),
-        Text('Despacho asigna el tracto y el operador y lleva los estatus.', style: Theme.of(context).textTheme.bodySmall),
-      ],
-      if (!widget.servicio && !_externo) ...[
       const SizedBox(height: 16),
-      Text('Asignación', style: Theme.of(context).textTheme.titleSmall),
-      const SizedBox(height: 4),
-      _Campo(
-        icono: Icons.local_shipping_outlined,
-        etiqueta: 'Tracto',
-        valor: unidad == null ? null : '${unidad['numero']}',
-        detalle: unidad == null ? null : _detalleUnidad(unidad),
-        alTocar: () => _elegir(
-          titulo: 'Tracto',
-          clave: 'unidades',
-          actual: _unidadId,
-          nombre: (u) => '${u['numero']}',
-          detalle: _detalleUnidad,
-          alElegir: (v) => setState(() {
-            _unidadId = v;
-            // Si el tracto tiene operador fijo y no hay operador, se propone
-            final u = _buscarEn('unidades', v);
-            if (_operadorId == null && u?['operador_asignado_id'] != null &&
-                _buscarEn('operadores', '${u!['operador_asignado_id']}') != null) {
-              _operadorId = '${u['operador_asignado_id']}';
-            }
-          }),
-        ),
-        alQuitar: _unidadId == null ? null : () => setState(() => _unidadId = null),
-      ),
-      _Campo(
-        icono: Icons.person_outline,
-        etiqueta: _esB1 ? 'Operador 1' : 'Operador',
-        valor: op1?['nombre'] as String?,
-        detalle: op1 == null ? null : _detalleOperador(op1),
-        alTocar: () => _elegir(
-          titulo: 'Operador',
-          clave: 'operadores',
-          actual: _operadorId,
-          nombre: (o) => '${o['nombre']}',
-          detalle: _detalleOperador,
-          alElegir: (v) => setState(() => _operadorId = v),
-        ),
-        alQuitar: _operadorId == null ? null : () => setState(() => _operadorId = null),
-      ),
-      if (_esB1)
-        _Campo(
-          icono: Icons.group_outlined,
-          etiqueta: 'Operador 2 (team)',
-          valor: op2?['nombre'] as String?,
-          detalle: op2 == null ? null : _detalleOperador(op2),
-          alTocar: () => _elegir(
-            titulo: 'Operador 2',
-            clave: 'operadores',
-            actual: _operador2Id,
-            nombre: (o) => '${o['nombre']}',
-            detalle: _detalleOperador,
-            alElegir: (v) => setState(() => _operador2Id = v),
-          ),
-          alQuitar: _operador2Id == null ? null : () => setState(() => _operador2Id = null),
-        ),
-      if (_bloqueos.isNotEmpty || _avisos.isNotEmpty) ...[
+      Text(_nac != null ? (_sentido == 'expo' ? 'Cruce (después del nacional)' : 'Cruce') : 'Ruta', style: estilo),
+      ..._seccion(_t),
+      if (_armable && _esViaje) ...[
         const SizedBox(height: 8),
-        _Disponibilidad(bloqueos: _bloqueos, avisos: _avisos),
-        if (_bloqueos.isNotEmpty && superviso) ...[
-          const SizedBox(height: 8),
-          TextField(
-            controller: _forzar,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              labelText: 'Motivo para asignar de todos modos',
-              helperText: 'Queda registrado con tu nombre',
-            ),
-            onChanged: (_) => setState(() {}),
+        Text('Transfer externo', style: estilo),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          ChoiceChip(label: const Text('No'), selected: _ext == null, onSelected: (_) => setState(() => _ext = null)),
+          ChoiceChip(
+              label: const Text('Otro transfer deja la caja en STX (impo)'),
+              selected: _ext == 'deja',
+              onSelected: (_) => setState(() => _ext = 'deja')),
+          ChoiceChip(
+              label: const Text('Otro transfer se la lleva de STX (expo)'),
+              selected: _ext == 'lleva',
+              onSelected: (_) => setState(() => _ext = 'lleva')),
+        ]),
+        if (_ext != null)
+          DropdownButtonFormField<String?>(
+            isExpanded: true,
+            initialValue: _extLinea,
+            decoration: const InputDecoration(labelText: 'Transfer externo'),
+            items: [for (final l in _de('lineas')) DropdownMenuItem(value: '${l['id']}', child: Text('${l['nombre']}'))],
+            onChanged: (v) => setState(() => _extLinea = v),
           ),
-        ],
       ],
-      ],
-      if (_esViaje && !widget.servicio) ...[
-        const SizedBox(height: 16),
-        Text('Carta porte', style: Theme.of(context).textTheme.titleSmall),
-        Row(children: [
-          Expanded(
-            child: TextField(
-              controller: _cpFolio,
-              textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(labelText: 'Folio de carta porte'),
+      if (_armable && (_esCruce || _viajeBase != null)) ...[
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          if (_esCruce)
+            FilterChip(
+              avatar: const Icon(Icons.add_road, size: 18),
+              label: const Text('Servicio completo (+ nacional)'),
+              selected: _nac != null,
+              onSelected: _alternarNac,
             ),
-          ),
-          const SizedBox(width: 12),
-          FilterChip(
-            label: const Text('Lista'),
-            selected: _cpLista,
-            onSelected: (v) {
-              setState(() => _cpLista = v);
-              _revisar();
-            },
-          ),
+          if (_viajeBase != null)
+            FilterChip(
+              avatar: const Icon(Icons.loop, size: 18),
+              label: const Text('Redondo (+ regreso)'),
+              selected: _reg != null,
+              onSelected: _alternarReg,
+            ),
         ]),
       ],
-      if (!_esTrompo && !_nacional) ...[
+      if (_nac != null) ..._tarjeta('Nacional${_sentido == 'expo' ? ' (antes del cruce)' : ' (después del cruce)'}', Icons.route,
+          () => _alternarNac(false), _seccion(_nac!)),
+      if (_reg != null) ..._tarjeta('Regreso', Icons.loop, () => _alternarReg(false), _seccion(_reg!)),
+      if (_conAvc) ...[
         const SizedBox(height: 16),
-        Text('AVC', style: Theme.of(context).textTheme.titleSmall),
+        Text('AVC', style: estilo),
         const SizedBox(height: 4),
         Row(children: [
           Expanded(
@@ -624,38 +695,38 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             Expanded(child: CampoFecha(etiqueta: 'Fecha del AVC', valor: _avcFecha, alCambiar: (v) => setState(() => _avcFecha = v))),
         ]),
       ],
-      if (!widget.servicio && !_externo) ...[
-      const SizedBox(height: 16),
-      Text('Autorización', style: Theme.of(context).textTheme.titleSmall),
-      Text(
-        _esB1
-            ? 'En B1 la lista por correo ya es la autorización.'
-            : 'Solo hace falta si la unidad o la caja va en mal estado (autoriza el supervisor de Millennial del área).',
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-      const SizedBox(height: 4),
-      Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _autorizo,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Autorizó'),
-          ),
+      if (!widget.servicio && !_externo && !_nacional) ...[
+        const SizedBox(height: 16),
+        Text('Autorización', style: estilo),
+        Text(
+          _esB1
+              ? 'En B1 la lista por correo ya es la autorización.'
+              : 'Solo hace falta si la unidad o la caja va en mal estado (autoriza el supervisor de Millennial del área).',
+          style: Theme.of(context).textTheme.bodySmall,
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: DropdownButtonFormField<String?>(
-            isExpanded: true,
-            initialValue: _medio,
-            decoration: const InputDecoration(labelText: 'Medio'),
-            items: [
-              const DropdownMenuItem(value: null, child: Text('—')),
-              for (final m in mediosAutorizacion) DropdownMenuItem(value: m, child: Text(m)),
-            ],
-            onChanged: (v) => setState(() => _medio = v),
+        const SizedBox(height: 4),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _autorizo,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Autorizó'),
+            ),
           ),
-        ),
-      ]),
+          const SizedBox(width: 12),
+          Expanded(
+            child: DropdownButtonFormField<String?>(
+              isExpanded: true,
+              initialValue: _medio,
+              decoration: const InputDecoration(labelText: 'Medio'),
+              items: [
+                const DropdownMenuItem(value: null, child: Text('—')),
+                for (final m in mediosAutorizacion) DropdownMenuItem(value: m, child: Text(m)),
+              ],
+              onChanged: (v) => setState(() => _medio = v),
+            ),
+          ),
+        ]),
       ],
       const SizedBox(height: 8),
       TextField(
@@ -665,6 +736,368 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         decoration: const InputDecoration(labelText: 'Notas'),
       ),
     ];
+  }
+
+  List<Widget> _tarjeta(String titulo, IconData icono, VoidCallback quitar, List<Widget> hijos) => [
+        const SizedBox(height: 12),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Icon(icono, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text(titulo, style: Theme.of(context).textTheme.titleSmall)),
+                IconButton(tooltip: 'Quitar sección', icon: const Icon(Icons.close), onPressed: quitar),
+              ]),
+              Padding(padding: const EdgeInsets.only(right: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: hijos)),
+            ]),
+          ),
+        ),
+      ];
+
+  /// Ruta, fecha, asignación y carta porte de un tramo.
+  List<Widget> _seccion(_Tramo t) {
+    final unidad = _buscarEn('unidades', t.unidadId, t.area);
+    final op1 = _buscarEn('operadores', t.operadorId, t.area);
+    final op2 = _buscarEn('operadores', t.operador2Id, t.area);
+    final superviso = _rec[t.area]?['superviso'] == true;
+    final externo = esExterno(t.tipo);
+    final principal = t == _t;
+    return [
+      ...[
+        const SizedBox(height: 4),
+        Row(children: [
+          Expanded(
+            child: _CampoLugar(
+              etiqueta: 'Origen',
+              valor: t.origen,
+              alTocar: () => _elegirLugar('Origen', t.origen, (v) => setState(() => t.origen = v)),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _CampoLugar(
+              etiqueta: 'Destino',
+              valor: t.destino,
+              alTocar: () => _elegirLugar('Destino', t.destino, (v) => setState(() => t.destino = v)),
+            ),
+          ),
+        ]),
+      ],
+      if (t.esViaje) ...[
+        for (var i = 0; i < t.paradas.length; i++)
+          Row(children: [
+            Expanded(
+              child: _CampoLugar(
+                etiqueta: 'Stop ${i + 1}',
+                valor: t.paradas[i],
+                alTocar: () => _elegirLugar('Stop ${i + 1}', t.paradas[i], (v) => setState(() => t.paradas[i] = v)),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Quitar stop',
+              icon: const Icon(Icons.remove_circle_outline),
+              onPressed: () => setState(() => t.paradas.removeAt(i)),
+            ),
+          ]),
+        Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          TextButton.icon(
+            onPressed: () => _elegirLugar('Stop ${t.paradas.length + 1}', null, (v) {
+              if (v != null) setState(() => t.paradas.add(v));
+            }),
+            icon: const Icon(Icons.add_location_alt_outlined),
+            label: const Text('Agregar stop'),
+          ),
+          FilterChip(
+            avatar: const Icon(Icons.timelapse, size: 18),
+            label: const Text('Corto (mismo día)'),
+            selected: t.corto,
+            onSelected: (v) => setState(() => t.corto = v),
+          ),
+          if (t == _reg)
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'cargada', label: Text('Cargada')),
+                ButtonSegment(value: 'vacia', label: Text('Vacía'))
+              ],
+              selected: {t.carga},
+              onSelectionChanged: (s) => setState(() => t.carga = s.first),
+            ),
+        ]),
+      ],
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(
+          child: CampoFecha(
+            etiqueta: 'Fecha',
+            valor: fechaIso(t.fecha),
+            alCambiar: (v) {
+              if (v == null) return;
+              setState(() => t.fecha = DateTime.parse(v));
+              if (principal) {
+                _cargarRecursos();
+              } else {
+                _revisar(t);
+              }
+            },
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: InkWell(
+            onTap: () async {
+              final h = await showTimePicker(context: context, initialTime: t.cita ?? TimeOfDay.now());
+              if (h != null) setState(() => t.cita = h);
+            },
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: 'Hora de cita',
+                suffixIcon: t.cita == null
+                    ? const Icon(Icons.schedule)
+                    : IconButton(icon: const Icon(Icons.clear), tooltip: 'Quitar hora', onPressed: () => setState(() => t.cita = null)),
+              ),
+              child: Text(t.cita == null ? 'Sin hora' : t.cita!.format(context)),
+            ),
+          ),
+        ),
+      ]),
+      if (!externo) ...[
+        const SizedBox(height: 12),
+        Text(t.area == 'nacional' ? 'Asignación (tractos y operadores de nacional)' : 'Asignación (tractos y operadores de cruce)',
+            style: Theme.of(context).textTheme.bodySmall),
+        _Campo(
+          icono: Icons.local_shipping_outlined,
+          etiqueta: 'Tracto',
+          valor: unidad == null ? null : '${unidad['numero']}',
+          detalle: unidad == null ? null : _detalleUnidad(unidad),
+          alTocar: () => _elegir(
+            t: t,
+            titulo: 'Tracto',
+            clave: 'unidades',
+            actual: t.unidadId,
+            nombre: (u) => '${u['numero']}',
+            detalle: _detalleUnidad,
+            alElegir: (v) => setState(() {
+              t.unidadId = v;
+              // Si el tracto tiene operador fijo y no hay operador, se propone
+              final u = _buscarEn('unidades', v, t.area);
+              if (t.operadorId == null && u?['operador_asignado_id'] != null &&
+                  _buscarEn('operadores', '${u!['operador_asignado_id']}', t.area) != null) {
+                t.operadorId = '${u['operador_asignado_id']}';
+              }
+            }),
+          ),
+          alQuitar: t.unidadId == null
+              ? null
+              : () {
+                  setState(() => t.unidadId = null);
+                  _revisar(t);
+                },
+        ),
+        _Campo(
+          icono: Icons.person_outline,
+          etiqueta: t.esB1 ? 'Operador 1' : 'Operador',
+          valor: op1?['nombre'] as String?,
+          detalle: op1 == null ? null : _detalleOperador(op1),
+          alTocar: () => _elegir(
+            t: t,
+            titulo: 'Operador',
+            clave: 'operadores',
+            actual: t.operadorId,
+            nombre: (o) => '${o['nombre']}',
+            detalle: _detalleOperador,
+            alElegir: (v) => setState(() => t.operadorId = v),
+          ),
+          alQuitar: t.operadorId == null
+              ? null
+              : () {
+                  setState(() => t.operadorId = null);
+                  _revisar(t);
+                },
+        ),
+        if (t.esB1)
+          _Campo(
+            icono: Icons.group_outlined,
+            etiqueta: 'Operador 2 (team)',
+            valor: op2?['nombre'] as String?,
+            detalle: op2 == null ? null : _detalleOperador(op2),
+            alTocar: () => _elegir(
+              t: t,
+              titulo: 'Operador 2',
+              clave: 'operadores',
+              actual: t.operador2Id,
+              nombre: (o) => '${o['nombre']}',
+              detalle: _detalleOperador,
+              alElegir: (v) => setState(() => t.operador2Id = v),
+            ),
+            alQuitar: t.operador2Id == null ? null : () => setState(() => t.operador2Id = null),
+          ),
+        if (t.bloqueos.isNotEmpty || t.avisos.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _Disponibilidad(bloqueos: t.bloqueos, avisos: t.avisos),
+          if (t.bloqueos.isNotEmpty && superviso) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: t.forzar,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Motivo para asignar de todos modos',
+                helperText: 'Queda registrado con tu nombre',
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ],
+        ],
+      ],
+      if (t.esViaje && !widget.servicio) ...[
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: t.cpFolio,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Folio de carta porte'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilterChip(
+            label: const Text('Carta porte lista'),
+            selected: t.cpLista,
+            onSelected: (v) {
+              setState(() => t.cpLista = v);
+              _revisar(t);
+            },
+          ),
+        ]),
+      ],
+    ];
+  }
+}
+
+/// Lugar elegido del catálogo.
+class _CampoLugar extends StatelessWidget {
+  final String etiqueta;
+  final String? valor;
+  final VoidCallback alTocar;
+  const _CampoLugar({required this.etiqueta, required this.valor, required this.alTocar});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: InkWell(
+          onTap: alTocar,
+          child: InputDecorator(
+            decoration: InputDecoration(labelText: '$etiqueta *', suffixIcon: const Icon(Icons.place_outlined)),
+            child: Text(valor ?? 'Elegir', style: valor == null ? TextStyle(color: Theme.of(context).colorScheme.primary) : null),
+          ),
+        ),
+      );
+}
+
+/// Lista de lugares con búsqueda y alta de uno nuevo.
+class _SelectorLugar extends StatefulWidget {
+  final String titulo;
+  final List<Fila> lugares;
+  final String? actual;
+  final Future<String> Function(String nombre, String tipo) alta;
+  const _SelectorLugar({required this.titulo, required this.lugares, required this.actual, required this.alta});
+
+  @override
+  State<_SelectorLugar> createState() => _SelectorLugarState();
+}
+
+class _SelectorLugarState extends State<_SelectorLugar> {
+  String _q = '';
+  bool _guardando = false;
+
+  Future<void> _agregar() async {
+    final nombre = TextEditingController(text: _q.trim().toUpperCase());
+    var tipo = 'bodega';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: const Text('Nuevo lugar'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: nombre,
+              autofocus: true,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Nombre'),
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: tipo,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Tipo'),
+              items: [for (final e in tiposLugar.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+              onChanged: (v) => set(() => tipo = v ?? tipo),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Agregar')),
+          ],
+        ),
+      ),
+    );
+    // (el controlador no se libera aquí: el diálogo aún lo usa mientras se cierra)
+    final n = nombre.text.trim().toUpperCase();
+    if (ok != true || n.isEmpty || !mounted) return;
+    setState(() => _guardando = true);
+    try {
+      await widget.alta(n, tipo);
+      if (mounted) Navigator.pop(context, (n,));
+    } catch (e) {
+      if (mounted) {
+        setState(() => _guardando = false);
+        avisar(context, mensajeDeError(e));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.trim().toUpperCase();
+    final lista = [
+      for (final l in widget.lugares)
+        if (q.isEmpty || '${l['nombre']} ${l['alias'] ?? ''}'.toUpperCase().contains(q)) l
+    ]..sort((a, b) => '${a['nombre']}'.compareTo('${b['nombre']}'));
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.8,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: TextField(
+            autofocus: true,
+            decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Buscar ${widget.titulo.toLowerCase()}'),
+            onChanged: (v) => setState(() => _q = v),
+          ),
+        ),
+        ListTile(
+          leading: _guardando
+              ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.add_location_alt_outlined),
+          title: Text(q.isEmpty ? 'Agregar lugar nuevo' : 'Agregar "$q" como lugar nuevo'),
+          onTap: _guardando ? null : _agregar,
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: ListView(children: [
+            for (final l in lista)
+              ListTile(
+                selected: l['nombre'] == widget.actual,
+                leading: const Icon(Icons.place_outlined),
+                title: Text('${l['nombre']}'),
+                subtitle: Text(tiposLugar[l['tipo']] ?? ''),
+                onTap: () => Navigator.pop(context, ('${l['nombre']}',)),
+              ),
+            if (lista.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Sin resultados'))),
+          ]),
+        ),
+      ]),
+    );
   }
 }
 
@@ -795,8 +1228,7 @@ class _Sugerencias extends StatefulWidget {
   final TextEditingController controlador;
   final String etiqueta;
   final List<String> opciones;
-  final bool mayusculas;
-  const _Sugerencias({super.key, required this.controlador, required this.etiqueta, required this.opciones, this.mayusculas = false});
+  const _Sugerencias({required this.controlador, required this.etiqueta, required this.opciones});
 
   @override
   State<_Sugerencias> createState() => _SugerenciasState();
@@ -823,7 +1255,7 @@ class _SugerenciasState extends State<_Sugerencias> {
         fieldViewBuilder: (context, c, foco, alEnviar) => TextField(
           controller: c,
           focusNode: foco,
-          textCapitalization: widget.mayusculas ? TextCapitalization.characters : TextCapitalization.words,
+          textCapitalization: TextCapitalization.words,
           decoration: InputDecoration(labelText: widget.etiqueta),
         ),
         optionsViewBuilder: (context, alElegir, opciones) => Align(

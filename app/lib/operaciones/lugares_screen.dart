@@ -6,6 +6,7 @@ import 'datos_ops.dart';
 
 const tiposLugar = {
   'patio_stx': 'Patio STX',
+  'patio': 'Patio de otra línea (enganche)',
   'bodega': 'Bodega',
   'aduana': 'Aduana',
   'cliente': 'Cliente',
