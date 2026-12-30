@@ -13,6 +13,74 @@ const tiposLugar = {
   'otro': 'Otro',
 };
 
+const estadosMx = [
+  'AGUASCALIENTES', 'BAJA CALIFORNIA', 'BAJA CALIFORNIA SUR', 'CAMPECHE', 'CHIAPAS', 'CHIHUAHUA', 'CIUDAD DE MÉXICO',
+  'COAHUILA', 'COLIMA', 'DURANGO', 'ESTADO DE MÉXICO', 'GUANAJUATO', 'GUERRERO', 'HIDALGO', 'JALISCO', 'MICHOACÁN',
+  'MORELOS', 'NAYARIT', 'NUEVO LEÓN', 'OAXACA', 'PUEBLA', 'QUERÉTARO', 'QUINTANA ROO', 'SAN LUIS POTOSÍ', 'SINALOA',
+  'SONORA', 'TABASCO', 'TAMAULIPAS', 'TLAXCALA', 'VERACRUZ', 'YUCATÁN', 'ZACATECAS',
+];
+
+const estadosUs = [
+  'ALABAMA', 'ALASKA', 'ARIZONA', 'ARKANSAS', 'CALIFORNIA', 'COLORADO', 'CONNECTICUT', 'DELAWARE', 'FLORIDA', 'GEORGIA',
+  'HAWAII', 'IDAHO', 'ILLINOIS', 'INDIANA', 'IOWA', 'KANSAS', 'KENTUCKY', 'LOUISIANA', 'MAINE', 'MARYLAND',
+  'MASSACHUSETTS', 'MICHIGAN', 'MINNESOTA', 'MISSISSIPPI', 'MISSOURI', 'MONTANA', 'NEBRASKA', 'NEVADA', 'NEW HAMPSHIRE',
+  'NEW JERSEY', 'NEW MEXICO', 'NEW YORK', 'NORTH CAROLINA', 'NORTH DAKOTA', 'OHIO', 'OKLAHOMA', 'OREGON', 'PENNSYLVANIA',
+  'RHODE ISLAND', 'SOUTH CAROLINA', 'SOUTH DAKOTA', 'TENNESSEE', 'TEXAS', 'UTAH', 'VERMONT', 'VIRGINIA', 'WASHINGTON',
+  'WEST VIRGINIA', 'WISCONSIN', 'WYOMING',
+];
+
+/// "México · Tamaulipas · Nuevo Laredo" (lo que haya).
+String ubicacionLugar(Map l) => [
+      l['lado'] == 'us' ? 'EE.UU.' : 'México',
+      if (texto(l['estado']).isNotEmpty) texto(l['estado']),
+      if (texto(l['ciudad']).isNotEmpty) texto(l['ciudad']),
+    ].join(' · ');
+
+/// Elegir un estado de la lista, con buscador.
+Future<String?> elegirEstado(BuildContext context, String lado) => showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ListaEstados(estados: lado == 'us' ? estadosUs : estadosMx),
+    );
+
+class _ListaEstados extends StatefulWidget {
+  final List<String> estados;
+  const _ListaEstados({required this.estados});
+
+  @override
+  State<_ListaEstados> createState() => _ListaEstadosState();
+}
+
+class _ListaEstadosState extends State<_ListaEstados> {
+  String _q = '';
+
+  String _n(String s) =>
+      s.toUpperCase().replaceAll('Á', 'A').replaceAll('É', 'E').replaceAll('Í', 'I').replaceAll('Ó', 'O').replaceAll('Ú', 'U');
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _n(_q.trim());
+    final lista = [for (final e in widget.estados) if (q.isEmpty || _n(e).contains(q)) e];
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.7,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: TextField(
+            autofocus: true,
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar estado'),
+            onChanged: (v) => setState(() => _q = v),
+          ),
+        ),
+        Expanded(
+          child: ListView(children: [for (final e in lista) ListTile(title: Text(e), onTap: () => Navigator.pop(context, e))]),
+        ),
+      ]),
+    );
+  }
+}
+
 /// Catálogo de lugares (bodegas, patios, aduanas) con su alias.
 class LugaresScreen extends StatefulWidget {
   final FuenteOps fuente;
@@ -53,12 +121,14 @@ class _LugaresScreenState extends State<LugaresScreen> {
           final q = _q.trim().toUpperCase();
           final lista = [
             for (final x in (snap.data!['lugares'] as List? ?? const []))
-              if (q.isEmpty || '${(x as Map)['nombre']} ${x['ciudad'] ?? ''}'.toUpperCase().contains(q)) Map<String, dynamic>.from(x as Map)
+              if (q.isEmpty ||
+                  '${(x as Map)['nombre']} ${x['estado'] ?? ''} ${x['ciudad'] ?? ''} ${x['direccion'] ?? ''}'.toUpperCase().contains(q))
+                Map<String, dynamic>.from(x as Map)
           ];
           return Angosto(
             child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: [
               TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar lugar'),
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar por nombre, estado, ciudad o dirección'),
                 onChanged: (v) => setState(() => _q = v),
               ),
               const SizedBox(height: 8),
@@ -73,8 +143,8 @@ class _LugaresScreenState extends State<LugaresScreen> {
                   title: Text('${l['nombre']}', style: TextStyle(color: l['activo'] == false ? Colors.grey : null)),
                   subtitle: Text([
                     tiposLugar[l['tipo']] ?? '',
-                    l['lado'] == 'us' ? 'EE.UU.' : 'México',
-                    if (l['ciudad'] != null) '${l['ciudad']}',
+                    ubicacionLugar(l),
+                    if (texto(l['direccion']).isNotEmpty) texto(l['direccion']),
                     if (l['activo'] == false) 'Inactivo',
                   ].join(' · ')),
                   onTap: () => _editar(l),
@@ -104,6 +174,7 @@ class _DialogoLugarState extends State<_DialogoLugar> {
   late final _horas = TextEditingController(text: texto(widget.lugar?['horas_traslado']));
   late String _tipo = widget.lugar?['tipo'] as String? ?? 'bodega';
   late String _lado = widget.lugar?['lado'] as String? ?? 'mx';
+  late String? _estado = widget.lugar?['estado'] as String?;
   late bool _activo = widget.lugar?['activo'] as bool? ?? true;
 
   @override
@@ -133,14 +204,30 @@ class _DialogoLugarState extends State<_DialogoLugar> {
           ),
           DropdownButtonFormField<String>(
             initialValue: _lado,
-            decoration: const InputDecoration(labelText: 'Lado'),
+            decoration: const InputDecoration(labelText: 'País'),
             items: const [
               DropdownMenuItem(value: 'mx', child: Text('México')),
               DropdownMenuItem(value: 'us', child: Text('EE.UU.')),
             ],
-            onChanged: (v) => setState(() => _lado = v ?? 'mx'),
+            onChanged: (v) => setState(() {
+              if (v != _lado) _estado = null;
+              _lado = v ?? 'mx';
+            }),
           ),
-          TextField(controller: _ciudad, decoration: const InputDecoration(labelText: 'Ciudad')),
+          InkWell(
+            onTap: () async {
+              final e = await elegirEstado(context, _lado);
+              if (e != null) setState(() => _estado = e);
+            },
+            child: InputDecorator(
+              decoration: const InputDecoration(labelText: 'Estado', suffixIcon: Icon(Icons.arrow_drop_down)),
+              child: Text(_estado ?? 'Elegir'),
+            ),
+          ),
+          TextField(
+              controller: _ciudad,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Ciudad')),
           const SizedBox(height: 8),
           TextField(
             controller: _horas,
@@ -172,6 +259,7 @@ class _DialogoLugarState extends State<_DialogoLugar> {
                 'nombre': _nombre.text,
                 'tipo': _tipo,
                 'lado': _lado,
+                'estado': _estado,
                 'ciudad': _ciudad.text,
                 'direccion': _direccion.text,
                 'notas': _notas.text,

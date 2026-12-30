@@ -55,13 +55,14 @@
   },
   {
    "id": "00000000-0000-0000-0000-00000000aa01",
-   "lado": "us",
+   "lado": "mx",
    "tipo": "bodega",
    "notas": null,
    "activo": true,
-   "ciudad": "Laredo, TX",
+   "ciudad": "El Marqués",
    "nombre": "BODEGA QRO",
-   "direccion": null
+   "direccion": "Parque Industrial 1",
+   "estado": "QUERÉTARO"
   }
  ],
  "clientes": [

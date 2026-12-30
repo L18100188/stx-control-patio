@@ -399,12 +399,14 @@ class _HomeScreenState extends State<HomeScreen> {
   ];
 
   List<_Opcion> get _opcionesOperaciones => [
+    if (perfil.veCruces)
     _Opcion('Tablero de cruces', Icons.view_list_rounded,
         perfil.operaCruces
             ? 'Documentos, asignación y estatus'
             : (perfil.esServicioCliente ? 'Solicitudes y estatus de STX' : 'Consulta de movimientos'),
         const Color(0xFF283593),
         () => _abrirOps(() => ops.TableroCrucesScreen(opera: perfil.operaCruces, servicio: perfil.esServicioCliente))),
+    if (perfil.veNacional)
     _Opcion('Tablero nacional', Icons.route, perfil.operaNacional ? 'Viajes, tramos, seguimiento y POD' : 'Consulta de viajes nacionales',
           const Color(0xFF00695C),
           () => _abrirOps(() => ops.TableroCrucesScreen(
@@ -414,10 +416,14 @@ class _HomeScreenState extends State<HomeScreen> {
         () => _abrirOps(() => ops.OrdenesScreen(
             opera: perfil.esServicioCliente || perfil.operaCruces || perfil.operaNacional,
             servicio: perfil.esServicioCliente))),
-    if (perfil.operaCruces || perfil.operaNacional)
-      _Opcion('Entrega de turno', Icons.swap_horizontal_circle_outlined, 'Despacho: pendiente, en ruta e imprevistos',
-          const Color(0xFF5D4037),
-          () => _abrirOps(() => ops.TurnoOpsScreen(area: perfil.operaCruces ? 'americano' : 'nacional'))),
+    if (perfil.operaCruces)
+      _Opcion(perfil.operaNacional ? 'Entrega de turno · Internacional' : 'Entrega de turno', Icons.swap_horizontal_circle_outlined,
+          'Cruces: pendiente, en ruta e imprevistos', const Color(0xFF5D4037),
+          () => _abrirOps(() => ops.TurnoOpsScreen(area: 'americano'))),
+    if (perfil.operaNacional)
+      _Opcion(perfil.operaCruces ? 'Entrega de turno · Nacional' : 'Entrega de turno', Icons.swap_horizontal_circle_outlined,
+          'Nacional: pendiente, en ruta e imprevistos', const Color(0xFF4E342E),
+          () => _abrirOps(() => ops.TurnoOpsScreen(area: 'nacional'))),
     // Los movimientos se crean desde el tablero de cada área
     if (perfil.operaCruces || perfil.operaNacional)
       _Opcion('Jornada de operadores', Icons.event_available, 'Descanso, faltas, vacaciones', const Color(0xFF6A1B9A),

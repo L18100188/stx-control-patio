@@ -215,3 +215,20 @@ Ninguna colocación lleva AVC (el AVC solo aparece en cruce transfer y B1).
 - **Tractos con el mismo número**: "401" con 401M y 401STX registrados pregunta cuál. "401S"
   encuentra 401STX.
 - Lo que se elige se **recuerda** (tabla `ops_alias`) y la siguiente lista ya lo encuentra.
+
+## 3.4.0 · Nacional igual que cruces, lugares con estado
+
+Migración `20270128000064_operaciones_lugares_estado.sql`. Prueba OPS-74.
+
+- **Servicios armados → Nuevo servicio** deja elegir Internacional o Nacional (también admin).
+- **Viaje nacional con "Servicio completo (+ cruce)"**: abajo del nacional aparece la sección
+  del cruce (transfer o B1) con su asignación de tractos y operadores de cruce, AVC y
+  autorización. En impo el cruce va primero (llega a STX); en expo, después (sale de STX).
+  Se combina con stops y redondo.
+- **Tableros por área**: el despacho americano ya no ve el tablero nacional ni el nacional el de
+  cruces. Supervisor, manager, admin, servicio a cliente y consulta ven los dos.
+- **Entrega de turno** para las dos áreas: quien opera ambas (admin, supervisor, manager) ve
+  "Entrega de turno · Internacional" y "Entrega de turno · Nacional".
+- **Lugares**: país, **estado** (lista con buscador de estados de México o EE.UU.), ciudad (a mano)
+  y dirección. Al elegir origen, destino o stop se busca por nombre, estado, ciudad o dirección y
+  se ve "País · Estado · Ciudad · Dirección". El lugar nuevo desde el formulario también los pide.

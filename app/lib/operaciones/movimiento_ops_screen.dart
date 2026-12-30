@@ -6,7 +6,7 @@ import '../data/repositorio.dart' show mensajeDeError;
 import '../taller/comun.dart';
 import '../taller/datos_taller.dart' show Fila, fechaIso;
 import 'datos_ops.dart';
-import 'lugares_screen.dart' show tiposLugar;
+import 'lugares_screen.dart' show elegirEstado, tiposLugar, ubicacionLugar;
 
 /// Alta, edición o copia de un movimiento. Revisa la disponibilidad
 /// (caseta, taller, documentos y jornada) mientras se captura.
@@ -18,6 +18,7 @@ class MovimientoOpsScreen extends StatefulWidget {
   final String? area; // americano | nacional (si no, el del movimiento o americano)
   final String? ordenId; // tramo nuevo de una orden de servicio
   final String? tipoInicial;
+  final bool elegirArea; // alta desde Servicios armados: elige internacional o nacional
   const MovimientoOpsScreen(
       {super.key,
       this.fuente = const FuenteOps(),
@@ -26,7 +27,8 @@ class MovimientoOpsScreen extends StatefulWidget {
       this.servicio = false,
       this.area,
       this.ordenId,
-      this.tipoInicial});
+      this.tipoInicial,
+      this.elegirArea = false});
 
   @override
   State<MovimientoOpsScreen> createState() => _MovimientoOpsScreenState();
@@ -90,7 +92,7 @@ class _Tramo {
 
 class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   late final _Tramo _t; // tramo principal
-  _Tramo? _nac; // servicio completo: sección nacional
+  _Tramo? _otro; // servicio completo: la sección de la otra área (nacional si el principal es cruce, cruce si es nacional)
   _Tramo? _reg; // regreso del viaje nacional
   String? _ext; // transfer externo: deja (impo) | lleva (expo)
   String? _extLinea;
@@ -115,17 +117,18 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   String get _tipo => _t.tipo;
   String get _area => _t.area;
   bool get _esTrompo => _tipo == 'trompo';
-  bool get _esB1 => _tipo == 'cruce_b1';
   bool get _nacional => _area == 'nacional';
   bool get _esViaje => _tipo == 'viaje_nacional';
   bool get _externo => esExterno(_tipo);
   bool get _esCruce => _tipo == 'cruce_transfer' || _tipo == 'cruce_b1';
-  bool get _conAvc => _esCruce; // colocación y trompo no llevan AVC; nacional tampoco
+  /// Tramo de cruce del formulario (el principal o la sección de servicio completo).
+  _Tramo? get _cruceT => _esCruce ? _t : (_otro != null && !_otro!.esViaje ? _otro : null);
+  bool get _conAvc => _cruceT != null; // colocación, trompo y nacional no llevan AVC
   String? get _ordenId => widget.ordenId ?? (widget.copiar ? null : widget.inicial?['orden_id'] as String?);
   /// Las secciones extra solo se arman en un alta suelta (no en edición ni en tramos de una orden).
   bool get _armable => _id == null && _ordenId == null;
   Fila? get _recursos => _rec[_area];
-  List<_Tramo> get _tramos => [_t, ?_nac, ?_reg];
+  List<_Tramo> get _tramos => [_t, ?_otro, ?_reg];
 
   @override
   void initState() {
@@ -228,13 +231,13 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         'caja': t.tipo == 'trompo' ? '' : _caja.text.trim(),
         'guia': _guia.text.trim(),
         if (esExterno(t.tipo)) ...{'unidad_id': null, 'operador_id': null},
-        if (t == _t) ...{
-          'avc_tipo': _conAvc ? _avcTipo : null,
-          'avc_fecha': _conAvc && _avcTipo != null ? _avcFecha : null,
-          'autorizo': _autorizo.text.trim(),
-          'autorizo_medio': _medio,
-          'notas': _notas.text.trim(),
+        if (t == _cruceT || t == _t) ...{
+          'avc_tipo': t == _cruceT ? _avcTipo : null,
+          'avc_fecha': t == _cruceT && _avcTipo != null ? _avcFecha : null,
+          'autorizo': t == _cruceT ? _autorizo.text.trim() : '',
+          'autorizo_medio': t == _cruceT ? _medio : null,
         },
+        if (t == _t) 'notas': _notas.text.trim(),
       };
 
   /// Revisa la disponibilidad del tramo poco después del último cambio.
@@ -262,25 +265,23 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   }
 
   /// Tramos en el orden en que ocurren (para guardarlos como un servicio armado).
+  /// Servicio completo: en expo primero el nacional y luego el cruce; en impo al revés.
   List<Fila> _tramosOrdenados() {
-    final principal = _datos(_t);
     final lista = <Fila>[];
     int? pasoViaje;
-    if (_nac != null) {
-      final n = _datos(_nac!);
-      // Expo: primero el nacional hasta la frontera; impo: primero el cruce
+    if (_otro != null) {
+      final viaje = _t.esViaje ? _t : _otro!;
+      final cruce = _t.esViaje ? _otro! : _t;
       if (_sentido == 'expo') {
-        lista.addAll([n, principal]);
+        lista.addAll([_datos(viaje), _datos(cruce)]);
         pasoViaje = 1;
       } else {
-        lista.addAll([principal, n]);
+        lista.addAll([_datos(cruce), _datos(viaje)]);
         pasoViaje = 2;
       }
     } else {
-      if (_ext == 'deja') {
-        lista.add({..._datosExterno('recepcion_externo')});
-      }
-      lista.add(principal);
+      if (_ext == 'deja') lista.add(_datosExterno('recepcion_externo'));
+      lista.add(_datos(_t));
       pasoViaje = lista.length;
       if (_ext == 'lleva') lista.add(_datosExterno('entrega_externo'));
     }
@@ -304,7 +305,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     if (!_esTrompo && _caja.text.trim().isEmpty) return _externo ? 'Escribe la caja' : 'Escribe la caja (o elige Trompo)';
     for (final t in _tramos) {
       if (t.tipo != 'trompo' && (t.origen == null || t.destino == null)) {
-        return 'Elige el origen y el destino${t == _t ? '' : (t == _reg ? ' del regreso' : ' de la sección nacional')}';
+        return 'Elige el origen y el destino${t == _t ? '' : (t == _reg ? ' del regreso' : (t.esViaje ? ' de la sección nacional' : ' del cruce'))}';
       }
     }
     if (_ext != null && _extLinea == null) return 'Elige el transfer externo';
@@ -319,8 +320,10 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     }
     setState(() => _guardando = true);
     try {
-      final armado = _armable && (_nac != null || _reg != null || _ext != null);
+      final armado = _armable && (_otro != null || _reg != null || _ext != null);
       if (armado) {
+        final tramos = _tramosOrdenados();
+        final ida = [for (final x in tramos) if (!x.containsKey('regreso_de_paso')) x];
         final r = await _f.guardarOrden({
           'cliente': _cliente.text.trim(),
           'ref_cliente': _guia.text.trim(),
@@ -328,11 +331,11 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           'caja_linea_id': _ext == 'deja' ? _extLinea : _lineaId,
           'carga': _t.carga == 'trompo' ? 'cargada' : _t.carga,
           'sentido': _sentido,
-          'origen': (_nac != null && _sentido == 'expo' ? _nac! : _t).origen,
-          'destino': (_nac != null && _sentido == 'impo' ? _nac! : _t).destino,
+          'origen': ida.first['origen'],
+          'destino': ida.last['destino'],
           'instrucciones': _notas.text.trim(),
           'confirmada': true,
-          'tramos': _tramosOrdenados(),
+          'tramos': tramos,
         });
         if (!mounted) return;
         final n = (r['tramos'] as List? ?? const []).length;
@@ -373,6 +376,12 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     }
   }
 
+  String? _detalleLugar(String? nombre) {
+    final l = nombre == null ? null : _de('lugares').where((x) => x['nombre'] == nombre).firstOrNull;
+    if (l == null) return null;
+    return [ubicacionLugar(l), if (texto(l['direccion']).isNotEmpty) texto(l['direccion'])].join(' · ');
+  }
+
   /// Elige un lugar del catálogo (o lo da de alta ahí mismo).
   Future<void> _elegirLugar(String titulo, String? actual, ValueChanged<String?> alElegir) async {
     final r = await showModalBottomSheet<(String?,)>(
@@ -383,7 +392,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         titulo: titulo,
         lugares: [for (final l in _de('lugares')) if (l['activo'] != false) l],
         actual: actual,
-        alta: (nombre, tipo) => _f.guardarLugar({'nombre': nombre, 'tipo': tipo}),
+        alta: (datos) => _f.guardarLugar(datos),
       ),
     );
     if (r == null) return;
@@ -456,39 +465,50 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       _t.tipo = t;
       if (widget.servicio && !_externo) _lineaId = _recursos?['linea_stx'] as String? ?? _lineaId;
       // Las secciones extra dependen del tipo
-      if (!_esCruce) _quitarNac();
-      if (!_esViaje) {
-        _ext = null;
-        if (_nac == null) _quitarReg();
-      }
+      if (_otro != null && !((_esCruce && _otro!.esViaje) || (_esViaje && !_otro!.esViaje))) _quitarNac();
+      if (!_esViaje) _ext = null;
+      if (_viajeBase == null) _quitarReg();
     });
     _revisar();
   }
 
   void _quitarNac() {
-    _nac?.dispose();
-    _nac = null;
+    _otro?.dispose();
+    _otro = null;
     if (!_esViaje) _quitarReg();
   }
+
+  String? get _patioStx => _de('lugares').where((l) => l['tipo'] == 'patio_stx').firstOrNull?['nombre'] as String?;
 
   void _quitarReg() {
     _reg?.dispose();
     _reg = null;
   }
 
-  /// Viaje al que se le arma el regreso: la sección nacional o el principal.
-  _Tramo? get _viajeBase => _nac ?? (_esViaje ? _t : null);
+  /// Viaje al que se le arma el regreso: el principal o la sección nacional.
+  _Tramo? get _viajeBase => _esViaje ? _t : (_otro?.esViaje == true ? _otro : null);
 
   void _alternarNac(bool si) {
     setState(() {
       if (si) {
-        _nac = _Tramo(area: 'nacional', tipo: 'viaje_nacional', fecha: _t.fecha, carga: _t.carga);
-        // Expo: el nacional llega a STX; impo: sale de STX
-        final stx = _de('lugares').where((l) => l['tipo'] == 'patio_stx').firstOrNull?['nombre'] as String?;
-        if (_sentido == 'expo') {
-          _nac!.destino = stx;
+        final stx = _patioStx;
+        if (_esViaje) {
+          // Nacional + cruce. Expo: el cruce sale de STX; impo: el cruce llega a STX
+          _ext = null;
+          _otro = _Tramo(area: 'americano', tipo: 'cruce_transfer', fecha: _t.fecha, carga: _t.carga);
+          if (_sentido == 'expo') {
+            _otro!.origen = stx;
+          } else {
+            _otro!.destino = stx;
+          }
         } else {
-          _nac!.origen = stx;
+          // Cruce + nacional. Expo: el nacional llega a STX; impo: sale de STX
+          _otro = _Tramo(area: 'nacional', tipo: 'viaje_nacional', fecha: _t.fecha, carga: _t.carga);
+          if (_sentido == 'expo') {
+            _otro!.destino = stx;
+          } else {
+            _otro!.origen = stx;
+          }
         }
       } else {
         _quitarNac();
@@ -519,7 +539,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     final estilo = Theme.of(context).textTheme.titleSmall;
     return [
       // Servicio a cliente y tramos de una orden eligen el área; despacho usa la de su tablero
-      if ((widget.servicio || _ordenId != null) && _id == null) ...[
+      if ((widget.servicio || widget.elegirArea || _ordenId != null) && _id == null) ...[
         SegmentedButton<String>(
           segments: const [
             ButtonSegment(value: 'americano', label: Text('Internacional'), icon: Icon(Icons.swap_horiz)),
@@ -622,9 +642,9 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         ),
       ],
       const SizedBox(height: 16),
-      Text(_nac != null ? (_sentido == 'expo' ? 'Cruce (después del nacional)' : 'Cruce') : 'Ruta', style: estilo),
+      Text(_otro == null ? 'Ruta' : _tituloSeccion(_t), style: estilo),
       ..._seccion(_t),
-      if (_armable && _esViaje) ...[
+      if (_armable && _esViaje && _otro == null) ...[
         const SizedBox(height: 8),
         Text('Transfer externo', style: estilo),
         Wrap(spacing: 8, runSpacing: 4, children: [
@@ -647,14 +667,14 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             onChanged: (v) => setState(() => _extLinea = v),
           ),
       ],
-      if (_armable && (_esCruce || _viajeBase != null)) ...[
+      if (_armable && (_esCruce || _esViaje)) ...[
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 4, children: [
-          if (_esCruce)
+          if (_esCruce || _esViaje)
             FilterChip(
               avatar: const Icon(Icons.add_road, size: 18),
-              label: const Text('Servicio completo (+ nacional)'),
-              selected: _nac != null,
+              label: Text(_esViaje ? 'Servicio completo (+ cruce)' : 'Servicio completo (+ nacional)'),
+              selected: _otro != null,
               onSelected: _alternarNac,
             ),
           if (_viajeBase != null)
@@ -666,8 +686,22 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             ),
         ]),
       ],
-      if (_nac != null) ..._tarjeta('Nacional${_sentido == 'expo' ? ' (antes del cruce)' : ' (después del cruce)'}', Icons.route,
-          () => _alternarNac(false), _seccion(_nac!)),
+      if (_otro != null)
+        ..._tarjeta(_tituloSeccion(_otro!), _otro!.esViaje ? Icons.route : Icons.swap_horiz, () => _alternarNac(false), [
+          if (!_otro!.esViaje)
+            Wrap(spacing: 6, children: [
+              for (final tc in [if (widget.servicio) 'cruce_transfer' else ...['cruce_transfer', 'cruce_b1']])
+                ChoiceChip(
+                  label: Text(tiposMovimiento[tc]!),
+                  selected: _otro!.tipo == tc,
+                  onSelected: (_) {
+                    setState(() => _otro!.tipo = tc);
+                    _revisar(_otro);
+                  },
+                ),
+            ]),
+          ..._seccion(_otro!),
+        ]),
       if (_reg != null) ..._tarjeta('Regreso', Icons.loop, () => _alternarReg(false), _seccion(_reg!)),
       if (_conAvc) ...[
         const SizedBox(height: 16),
@@ -695,11 +729,11 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             Expanded(child: CampoFecha(etiqueta: 'Fecha del AVC', valor: _avcFecha, alCambiar: (v) => setState(() => _avcFecha = v))),
         ]),
       ],
-      if (!widget.servicio && !_externo && !_nacional) ...[
+      if (!widget.servicio && _cruceT != null) ...[
         const SizedBox(height: 16),
         Text('Autorización', style: estilo),
         Text(
-          _esB1
+          _cruceT?.esB1 == true
               ? 'En B1 la lista por correo ya es la autorización.'
               : 'Solo hace falta si la unidad o la caja va en mal estado (autoriza el supervisor de Millennial del área).',
           style: Theme.of(context).textTheme.bodySmall,
@@ -738,6 +772,13 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     ];
   }
 
+  /// "Cruce (después del nacional)", "Nacional (antes del cruce)"…
+  String _tituloSeccion(_Tramo t) {
+    final nacionalPrimero = _sentido == 'expo';
+    if (t.esViaje) return 'Nacional ${nacionalPrimero ? '(antes del cruce)' : '(después del cruce)'}';
+    return 'Cruce ${nacionalPrimero ? '(después del nacional)' : '(antes del nacional)'}';
+  }
+
   List<Widget> _tarjeta(String titulo, IconData icono, VoidCallback quitar, List<Widget> hijos) => [
         const SizedBox(height: 12),
         Card(
@@ -773,6 +814,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             child: _CampoLugar(
               etiqueta: 'Origen',
               valor: t.origen,
+              detalle: _detalleLugar(t.origen),
               alTocar: () => _elegirLugar('Origen', t.origen, (v) => setState(() => t.origen = v)),
             ),
           ),
@@ -781,6 +823,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             child: _CampoLugar(
               etiqueta: 'Destino',
               valor: t.destino,
+              detalle: _detalleLugar(t.destino),
               alTocar: () => _elegirLugar('Destino', t.destino, (v) => setState(() => t.destino = v)),
             ),
           ),
@@ -793,6 +836,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
               child: _CampoLugar(
                 etiqueta: 'Stop ${i + 1}',
                 valor: t.paradas[i],
+                detalle: _detalleLugar(t.paradas[i]),
                 alTocar: () => _elegirLugar('Stop ${i + 1}', t.paradas[i], (v) => setState(() => t.paradas[i] = v)),
               ),
             ),
@@ -980,8 +1024,9 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
 class _CampoLugar extends StatelessWidget {
   final String etiqueta;
   final String? valor;
+  final String? detalle; // país · estado · ciudad · dirección
   final VoidCallback alTocar;
-  const _CampoLugar({required this.etiqueta, required this.valor, required this.alTocar});
+  const _CampoLugar({required this.etiqueta, required this.valor, required this.alTocar, this.detalle});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -989,7 +1034,11 @@ class _CampoLugar extends StatelessWidget {
         child: InkWell(
           onTap: alTocar,
           child: InputDecorator(
-            decoration: InputDecoration(labelText: '$etiqueta *', suffixIcon: const Icon(Icons.place_outlined)),
+            decoration: InputDecoration(
+                labelText: '$etiqueta *',
+                suffixIcon: const Icon(Icons.search),
+                helperText: detalle,
+                helperMaxLines: 2),
             child: Text(valor ?? 'Elegir', style: valor == null ? TextStyle(color: Theme.of(context).colorScheme.primary) : null),
           ),
         ),
@@ -1001,7 +1050,7 @@ class _SelectorLugar extends StatefulWidget {
   final String titulo;
   final List<Fila> lugares;
   final String? actual;
-  final Future<String> Function(String nombre, String tipo) alta;
+  final Future<String> Function(Fila datos) alta;
   const _SelectorLugar({required this.titulo, required this.lugares, required this.actual, required this.alta});
 
   @override
@@ -1014,13 +1063,17 @@ class _SelectorLugarState extends State<_SelectorLugar> {
 
   Future<void> _agregar() async {
     final nombre = TextEditingController(text: _q.trim().toUpperCase());
-    var tipo = 'bodega';
+    final ciudad = TextEditingController();
+    final direccion = TextEditingController();
+    var tipo = 'bodega', lado = 'mx';
+    String? estado;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
           title: const Text('Nuevo lugar'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
               controller: nombre,
               autofocus: true,
@@ -1034,7 +1087,34 @@ class _SelectorLugarState extends State<_SelectorLugar> {
               items: [for (final e in tiposLugar.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
               onChanged: (v) => set(() => tipo = v ?? tipo),
             ),
+            DropdownButtonFormField<String>(
+              initialValue: lado,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'País'),
+              items: const [
+                DropdownMenuItem(value: 'mx', child: Text('México')),
+                DropdownMenuItem(value: 'us', child: Text('EE.UU.')),
+              ],
+              onChanged: (v) => set(() {
+                if (v != lado) estado = null;
+                lado = v ?? 'mx';
+              }),
+            ),
+            InkWell(
+              onTap: () async {
+                final e = await elegirEstado(c, lado);
+                if (e != null) set(() => estado = e);
+              },
+              child: InputDecorator(
+                decoration: const InputDecoration(labelText: 'Estado', suffixIcon: Icon(Icons.arrow_drop_down)),
+                child: Text(estado ?? 'Elegir'),
+              ),
+            ),
+            TextField(
+                controller: ciudad, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Ciudad')),
+            TextField(controller: direccion, decoration: const InputDecoration(labelText: 'Dirección')),
           ]),
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
             FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Agregar')),
@@ -1047,7 +1127,14 @@ class _SelectorLugarState extends State<_SelectorLugar> {
     if (ok != true || n.isEmpty || !mounted) return;
     setState(() => _guardando = true);
     try {
-      await widget.alta(n, tipo);
+      await widget.alta({
+        'nombre': n,
+        'tipo': tipo,
+        'lado': lado,
+        'estado': estado,
+        'ciudad': ciudad.text.trim(),
+        'direccion': direccion.text.trim(),
+      });
       if (mounted) Navigator.pop(context, (n,));
     } catch (e) {
       if (mounted) {
@@ -1062,7 +1149,9 @@ class _SelectorLugarState extends State<_SelectorLugar> {
     final q = _q.trim().toUpperCase();
     final lista = [
       for (final l in widget.lugares)
-        if (q.isEmpty || '${l['nombre']} ${l['alias'] ?? ''}'.toUpperCase().contains(q)) l
+        if (q.isEmpty ||
+            '${l['nombre']} ${l['estado'] ?? ''} ${l['ciudad'] ?? ''} ${l['direccion'] ?? ''}'.toUpperCase().contains(q))
+          l
     ]..sort((a, b) => '${a['nombre']}'.compareTo('${b['nombre']}'));
     return SizedBox(
       height: MediaQuery.of(context).size.height * 0.8,
@@ -1071,7 +1160,7 @@ class _SelectorLugarState extends State<_SelectorLugar> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: TextField(
             autofocus: true,
-            decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Buscar ${widget.titulo.toLowerCase()}'),
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar por nombre, estado, ciudad o dirección'),
             onChanged: (v) => setState(() => _q = v),
           ),
         ),
@@ -1090,7 +1179,15 @@ class _SelectorLugarState extends State<_SelectorLugar> {
                 selected: l['nombre'] == widget.actual,
                 leading: const Icon(Icons.place_outlined),
                 title: Text('${l['nombre']}'),
-                subtitle: Text(tiposLugar[l['tipo']] ?? ''),
+                subtitle: Text(
+                  [
+                    tiposLugar[l['tipo']] ?? '',
+                    ubicacionLugar(l),
+                    if (texto(l['direccion']).isNotEmpty) texto(l['direccion']),
+                  ].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 onTap: () => Navigator.pop(context, ('${l['nombre']}',)),
               ),
             if (lista.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Sin resultados'))),

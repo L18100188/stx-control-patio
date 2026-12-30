@@ -70,7 +70,7 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
       floatingActionButton: widget.opera
           ? FloatingActionButton.extended(
               // Se arma en el mismo formulario: cruce + nacional, redondo y stops
-              onPressed: () => _abrir(MovimientoOpsScreen(fuente: _f, servicio: widget.servicio)),
+              onPressed: () => _abrir(MovimientoOpsScreen(fuente: _f, servicio: widget.servicio, elegirArea: true)),
               icon: const Icon(Icons.add),
               label: const Text('Nuevo servicio'),
             )

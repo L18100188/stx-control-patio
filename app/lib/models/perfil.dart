@@ -54,6 +54,11 @@ class Perfil {
   bool get operaNacional =>
       esAdmin || modulos.any((m) => const {'ops_nacional', 'ops_supervisor', 'ops_manager'}.contains(m));
 
+  /// Cada despacho ve solo el tablero de su área; supervisor, manager, admin,
+  /// servicio a cliente y consulta ven los dos.
+  bool get veCruces => operaCruces || !operaNacional;
+  bool get veNacional => operaNacional || !operaCruces;
+
   /// Servicio a cliente: da de alta solicitudes de STX; despacho asigna.
   bool get esServicioCliente => !operaCruces && modulos.contains('ops_servicio');
 

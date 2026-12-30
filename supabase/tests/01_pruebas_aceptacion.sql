@@ -3155,6 +3155,15 @@ select pruebas.ok((select (o ->> 'cliente') = 'Sin cliente' and o -> 'tramos' ->
 reset role;
 drop table _sc3;
 
+-- 3.4.0: lugares con estado y ciudad
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b2');
+select ops_guardar_lugar('{"nombre": "Bodega Estado", "tipo": "bodega", "lado": "mx", "estado": "NUEVO LEÓN", "ciudad": "Apodaca", "direccion": "Calle 1"}');
+select pruebas.ok((select l ->> 'estado' = 'NUEVO LEÓN' and l ->> 'ciudad' = 'Apodaca'
+                     from ops_recursos(current_date, 'nacional') r, jsonb_array_elements(r -> 'lugares') l
+                    where l ->> 'nombre' = 'BODEGA ESTADO'), 'OPS-74 El lugar guarda país, estado, ciudad y dirección');
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off

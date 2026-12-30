@@ -564,6 +564,45 @@ void main() {
       expect(o['caja'], 'CJ-SC');
     });
 
+    testWidgets('Nacional impo con servicio completo (+ cruce): cruce primero, con AVC', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 4000));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija();
+      await t.pumpWidget(_app(MovimientoOpsScreen(fuente: f, area: 'nacional')));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.text('Impo'));
+      await t.pump();
+      await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'CJ-N');
+      await _lugar(t, 'Origen', 'STX');
+      await _lugar(t, 'Destino', 'BODEGA QRO');
+      expect(find.text('México · QUERÉTARO · El Marqués · Parque Industrial 1'), findsOneWidget);
+      expect(find.text('AVC'), findsNothing);
+      await t.tap(find.text('Servicio completo (+ cruce)'));
+      await t.pumpAndSettle();
+      expect(find.text('Cruce (antes del nacional)'), findsOneWidget);
+      expect(find.text('AVC'), findsOneWidget);
+      expect(find.text('Asignación (tractos y operadores de cruce)'), findsOneWidget);
+      await _lugar(t, 'Origen', 'PROTRANS', ultimo: true);
+      await t.tap(find.text('Guardar'));
+      await t.pump(const Duration(milliseconds: 500));
+      final tramos = (f.guardados.single['tramos'] as List).cast<Map>();
+      expect([for (final x in tramos) x['tipo']], ['cruce_transfer', 'viaje_nacional']);
+      expect(tramos[0]['area'], 'americano');
+      expect(tramos[0]['destino'], 'STX');
+      expect(tramos[1]['destino'], 'BODEGA QRO');
+    });
+
+    testWidgets('Servicios armados: Nuevo servicio deja elegir internacional o nacional', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2000));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(_app(MovimientoOpsScreen(fuente: FuenteFija(), elegirArea: true)));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.text('Nacional'));
+      await t.pumpAndSettle();
+      expect(find.text('Viaje nacional'), findsOneWidget);
+      expect(find.text('Servicio completo (+ cruce)'), findsOneWidget);
+    });
+
     testWidgets('Colocación nacional sin AVC; lugar nuevo desde el formulario', (t) async {
       await t.binding.setSurfaceSize(const Size(420, 2400));
       addTearDown(() => t.binding.setSurfaceSize(null));
