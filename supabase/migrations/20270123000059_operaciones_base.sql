@@ -459,6 +459,12 @@ begin
     v_caja := _obtener_unidad('caja', p ->> 'caja', v_linea);
   end if;
   if v_carga = 'trompo' then v_caja := null; end if;
+  -- Placas y VIN de la caja (vienen en la lista de Millennial): solo si no los tiene
+  if v_caja is not null and (_texto(p, 'caja_placas') is not null or _texto(p, 'caja_vin') is not null) then
+    update unidades set placas = coalesce(nullif(placas, ''), upper(_texto(p, 'caja_placas'))),
+                        vin = coalesce(nullif(vin, ''), upper(_texto(p, 'caja_vin')))
+     where id = v_caja and not propia;
+  end if;
   p := p || jsonb_build_object('caja_id', v_caja, 'tipo', v_tipo, 'area', v_area,
                                'origen_id', coalesce(nullif(p ->> 'origen_id', '')::uuid, _ops_lugar(p ->> 'origen', true)),
                                'destino_id', coalesce(nullif(p ->> 'destino_id', '')::uuid, _ops_lugar(p ->> 'destino', true)));
@@ -799,3 +805,12 @@ grant execute on function ops_guardar_lugar(jsonb), ops_guardar_jornada(uuid, da
   ops_tablero(date, date, text), ops_movimiento(uuid), ops_recursos(date, text) to authenticated;
 -- Las reglas de lectura usan _ops_veo(): debe poder ejecutarse.
 grant execute on function _ops_veo(), _ops_avc_vence(text, date) to authenticated;
+
+-- Tiempo real: el tablero se actualiza solo en todas las pantallas
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'ops_movimientos') then
+    alter publication supabase_realtime add table ops_movimientos;
+  end if;
+end $$;

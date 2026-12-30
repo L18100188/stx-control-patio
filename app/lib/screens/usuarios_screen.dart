@@ -32,6 +32,10 @@ class Usuario {
 
   bool get conTaller => modulos.contains('taller');
   bool get conDiesel => modulos.contains('diesel');
+  String? get puestoOps => modulos.where((m) => m.startsWith('ops_')).firstOrNull;
+
+  /// Módulos con el puesto de operaciones cambiado (solo uno a la vez).
+  List<String> modulosConPuesto(String? p) => [...modulos.where((x) => !x.startsWith('ops_')), ?p];
 
   /// Módulos con uno cambiado.
   List<String> modulosCon(String m, bool si) => [...modulos.where((x) => x != m), if (si) m];
@@ -44,8 +48,21 @@ class Usuario {
         _ => rolesUsuario[rol] ?? 'Sin rol',
       } +
       (conTaller && !rolesConTaller.contains(rol) ? ' + Taller' : '') +
-      (conDiesel && !rolesConDiesel.contains(rol) ? ' + Diésel' : '');
+      (conDiesel && !rolesConDiesel.contains(rol) ? ' + Diésel' : '') +
+      (puestoOps != null && !rolesSinPuesto.contains(rol) ? ' + ${puestosOps[puestoOps]}' : '');
 }
+
+/// Puestos de operaciones (un módulo por puesto).
+const puestosOps = {
+  'ops_americano': 'Despacho americano',
+  'ops_nacional': 'Despacho nacional',
+  'ops_supervisor': 'Supervisor de operaciones',
+  'ops_manager': 'Manager de operaciones',
+  'ops_consulta': 'Operaciones (consulta)',
+};
+
+/// Roles que no llevan puesto de operaciones (ya lo ven todo o no aplica).
+const rolesSinPuesto = {'admin', 'direccion', 'mecanico', 'caseta'};
 
 /// Roles que el administrador asigna desde la app.
 const rolesUsuario = {
@@ -220,6 +237,7 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
   bool _autoriza = false;
   bool _conTaller = false;
   bool _conDiesel = false;
+  String? _puesto;
   bool _enviando = false;
   String? _error;
 
@@ -245,7 +263,11 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
         'contrasena': _contrasena.text,
         'rol': _rol,
         'puede_autorizar': _rol == 'despachador' && _autoriza,
-        if (!widget.soloMecanicos && !rolesConTaller.contains(_rol)) 'modulos': [if (_conTaller) 'taller', if (_conDiesel) 'diesel'],
+        if (!widget.soloMecanicos && !rolesConTaller.contains(_rol)) 'modulos': [
+          if (_conTaller) 'taller',
+          if (_conDiesel) 'diesel',
+          if (_puesto != null && !rolesSinPuesto.contains(_rol)) _puesto!,
+        ],
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -331,6 +353,16 @@ class _DialogoNuevoState extends State<_DialogoNuevo> {
                     title: const Text('Captura cargas de diésel'),
                     value: _conDiesel,
                     onChanged: (v) => setState(() => _conDiesel = v),
+                  ),
+                if (!widget.soloMecanicos && !rolesSinPuesto.contains(_rol) && !rolesConTaller.contains(_rol))
+                  DropdownButtonFormField<String?>(
+                    initialValue: _puesto,
+                    decoration: const InputDecoration(labelText: 'Puesto en operaciones'),
+                    items: [
+                      const DropdownMenuItem(value: null, child: Text('Ninguno')),
+                      for (final e in puestosOps.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    ],
+                    onChanged: (v) => setState(() => _puesto = v),
                   ),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
@@ -482,6 +514,25 @@ class _OpcionesUsuarioState extends State<_OpcionesUsuario> {
                   ? null
                   : (v) => _ejecutar({'accion': 'editar', 'id': u.id, 'modulos': u.modulosCon('diesel', v)},
                       v ? 'Ahora captura diésel' : 'Ya no captura diésel'),
+            ),
+          if (widget.esAdmin && !rolesSinPuesto.contains(u.rol))
+            ListTile(
+              leading: const Icon(Icons.route_outlined),
+              title: const Text('Puesto en operaciones'),
+              subtitle: Text(puestosOps[u.puestoOps] ?? 'Ninguno'),
+              enabled: !_enviando,
+              trailing: PopupMenuButton<String>(
+                enabled: !_enviando,
+                onSelected: (v) {
+                  final p = v == 'ninguno' ? null : v;
+                  _ejecutar({'accion': 'editar', 'id': u.id, 'modulos': u.modulosConPuesto(p)},
+                      p == null ? 'Sin puesto en operaciones' : 'Ahora es ${puestosOps[p]}');
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'ninguno', child: Text('Ninguno')),
+                  for (final e in puestosOps.entries) PopupMenuItem(value: e.key, child: Text(e.value)),
+                ],
+              ),
             ),
           ListTile(
             leading: Icon(u.activo ? Icons.block : Icons.check_circle_outline, color: u.activo ? Colors.red : Colors.green),

@@ -4,7 +4,7 @@ Plan completo: documento "Plan de Operaciones STX" (fases 1 a 6).
 
 ## Fase 1 · Tablero de cruces
 
-Migración `20270123000059_operaciones_base.sql`.
+Versión 3.0.0. Migraciones `20270123000059_operaciones_base.sql` y `20270124000060_operaciones_reportes.sql`.
 
 ### Puestos (módulos del usuario)
 
@@ -55,3 +55,37 @@ Solo supervisor, manager o admin pueden forzar un bloqueo, escribiendo el motivo
 `ops_guardar_jornada(operador, fecha, estado, nota)`.
 
 Pruebas: OPS-1 a OPS-31.
+
+### Reportes (`ops_reporte(desde, hasta, area)`, máximo 3 meses)
+
+- **Movimientos**: lista completa con horas; Excel para facturación (sin dinero).
+- **Bitácora por tracto**: cargados, vacíos, trompos, colocaciones, días, salidas/entradas en caseta,
+  litros de diésel de taller y el detalle de cada movimiento.
+- **Operadores**: movimientos y asistencia por día (T trabajó, G guardia, D descanso, P pidió el día,
+  F falta, I incapacidad, V vacaciones). Con movimientos ese día cuenta como trabajado.
+- **Tiempos**: horas promedio esperando CCP, documentos de cruce, hasta docs listos y esperando al
+  operador, por cliente y por línea.
+
+Pruebas OPS-32 a OPS-37.
+
+## App (sección Operaciones)
+
+| Pantalla | Qué hace |
+| --- | --- |
+| Tablero de cruces | Hoy/ayer/mañana/semana, resumen, búsqueda, filtros (activos, por asignar, docs pendientes, terminados), avanzar estatus de documentos con un toque, tiempo real |
+| Nuevo movimiento | Tipo, expo/impo, cargada/vacía, línea, cliente, caja, guía, origen/destino, cita, tracto y operador(es) con disponibilidad en vivo, AVC, autorización |
+| Detalle | Pasos de documentos con hora, botones de estatus de operación, AVC, inspeccionada, horas, historial, copiar, cancelar |
+| Pegar lista | Pega la tabla del correo o de Excel; reconoce columnas, busca tracto y operadores (team) y crea todo. Lo bloqueado se crea sin asignar |
+| Mensajes | Docs listos, asignación y estatus al cliente, listos para copiar al grupo de WhatsApp o mandar por correo |
+| Jornada de operadores | Estado del día de cada operador |
+| Lugares | Catálogo de bodegas, patios y aduanas |
+| Reportes de operaciones | Movimientos, bitácora, operadores con asistencia, tiempos y Excel |
+
+Facturación (`ops_consulta`) ve el tablero y los reportes sin botones para operar.
+
+## Para publicar 3.0.0
+
+1. Correr las migraciones 59 y 60 en Supabase (SQL Editor).
+2. Volver a desplegar la función `admin-usuarios` (acepta los puestos de operaciones).
+3. En **Usuarios**, dar el puesto a cada persona de operaciones.
+4. Dar de alta los lugares que más se usan (el patio STX ya viene).

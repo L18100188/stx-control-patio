@@ -10,6 +10,7 @@ import '../data/repositorio.dart';
 import '../data/sesion.dart';
 import '../data/tiempo_real.dart';
 import '../models/perfil.dart';
+import '../operaciones/operaciones.dart' deferred as ops;
 import '../taller/taller.dart' deferred as taller;
 import '../theme.dart';
 import '../widgets/estado_notificaciones.dart';
@@ -66,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (const {Rol.admin, Rol.despachador, Rol.caseta, Rol.consulta, Rol.direccion, Rol.gerencia}
             .contains(perfil.rol))
           Seccion.caseta,
+        if (perfil.tieneOperaciones) Seccion.operaciones,
         if (perfil.tieneTaller) Seccion.taller,
         if (perfil.administraTaller) Seccion.inventario,
         if (perfil.cargaDiesel) Seccion.diesel,
@@ -191,6 +193,21 @@ class _HomeScreenState extends State<HomeScreen> {
     await _abrir(crear());
   }
 
+  /// Abre una pantalla del módulo de operaciones (en la web lo descarga la primera vez).
+  Future<void> _abrirOps(Widget Function() crear) async {
+    try {
+      await ops.loadLibrary();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No se pudo cargar el módulo de operaciones. Revisa tu conexión.')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    await _abrir(crear());
+  }
+
   Future<void> _abrir(Widget pantalla) async {
     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => pantalla));
     if (mounted) setState(() => _version++);
@@ -198,6 +215,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<_Opcion> _opcionesDe(Seccion s) => switch (s) {
         Seccion.caseta => _opcionesCaseta,
+        Seccion.operaciones => _opcionesOperaciones,
         Seccion.taller => _opcionesTaller,
         Seccion.inventario => _opcionesInventario,
         Seccion.diesel => _opcionesDiesel,
@@ -378,6 +396,24 @@ class _HomeScreenState extends State<HomeScreen> {
         () => _abrirInventario('movimientos')),
     _Opcion('Reportes de inventario', Icons.bar_chart, 'Consumo por unidad, compras y faltantes', const Color(0xFF283593),
         () => _abrirInventario('reportes')),
+  ];
+
+  List<_Opcion> get _opcionesOperaciones => [
+    _Opcion('Tablero de cruces', Icons.view_list_rounded,
+        perfil.operaCruces ? 'Documentos, asignación y estatus' : 'Consulta de movimientos', const Color(0xFF283593),
+        () => _abrirOps(() => ops.TableroCrucesScreen(opera: perfil.operaCruces))),
+    if (perfil.operaCruces) ...[
+      _Opcion('Nuevo movimiento', Icons.add_road, 'Cruce, B1, colocación o trompo', const Color(0xFF2E7D32),
+          () => _abrirOps(() => ops.MovimientoOpsScreen())),
+      _Opcion('Pegar lista', Icons.content_paste_go, 'Asignaciones del correo o de Excel', const Color(0xFF00838F),
+          () => _abrirOps(() => ops.PegarListaScreen())),
+      _Opcion('Jornada de operadores', Icons.event_available, 'Descanso, faltas, vacaciones', const Color(0xFF6A1B9A),
+          () => _abrirOps(() => ops.JornadaScreen())),
+      _Opcion('Lugares', Icons.place_outlined, 'Bodegas, patios y aduanas', const Color(0xFF6D4C41),
+          () => _abrirOps(() => ops.LugaresScreen())),
+    ],
+    _Opcion('Reportes de operaciones', Icons.assessment_outlined, 'Bitácora, operadores, tiempos y Excel', const Color(0xFF0277BD),
+        () => _abrirOps(() => ops.ReportesOpsScreen())),
   ];
 
   List<_Opcion> get _opcionesDiesel => [
@@ -779,6 +815,7 @@ class _TarjetaOpcion extends StatelessWidget {
 /// Secciones del menú principal.
 enum Seccion {
   caseta('Caseta', 'Caseta y patio', Icons.security_outlined, Icons.security, Color(0xFF1E88E5)),
+  operaciones('Operaciones', 'Cruces y movimientos', Icons.route_outlined, Icons.route, Color(0xFF283593)),
   taller('Taller', 'Taller y flota', Icons.build_outlined, Icons.build, Color(0xFFEF6C00)),
   inventario('Inventario', 'Refacciones y almacén', Icons.inventory_2_outlined, Icons.inventory_2, Color(0xFF6D4C41)),
   diesel('Diésel', 'Cargas y rendimiento', Icons.local_gas_station_outlined, Icons.local_gas_station,

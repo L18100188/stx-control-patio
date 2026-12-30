@@ -1,0 +1,12 @@
+/// Módulo de operaciones. En la web se descarga solo cuando alguien lo abre
+/// (importación diferida).
+library;
+
+export 'datos_ops.dart';
+export 'detalle_ops_screen.dart';
+export 'jornada_screen.dart';
+export 'lugares_screen.dart';
+export 'movimiento_ops_screen.dart';
+export 'pegar_lista_screen.dart';
+export 'reportes_ops_screen.dart';
+export 'tablero_cruces_screen.dart';

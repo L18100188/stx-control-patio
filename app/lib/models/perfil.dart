@@ -43,6 +43,13 @@ class Perfil {
   bool get administraTaller => (esAdmin || rol == Rol.taller) && tieneTaller;
   /// Captura cargas de diésel: taller, admin, o quien tenga el módulo (no el mecánico).
   bool get cargaDiesel => administraTaller || (tieneModulo('diesel') && rol != Rol.mecanico);
+  /// Operaciones: ve el tablero (incluye facturación, solo consulta).
+  bool get tieneOperaciones => esAdmin || modulos.any((m) => m.startsWith('ops_'));
+
+  /// Opera cruces (despacho americano, supervisor, manager o admin).
+  bool get operaCruces =>
+      esAdmin || modulos.any((m) => const {'ops_americano', 'ops_supervisor', 'ops_manager'}.contains(m));
+
   bool get autorizaAnomalias => esAdmin || (rol == Rol.despachador && puedeAutorizar);
 
   String get rolTexto => switch (rol) {

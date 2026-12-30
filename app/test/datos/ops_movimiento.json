@@ -1,0 +1,117 @@
+
+{
+    "id": "a99d6abf-0d8a-4680-b1fe-4d8ebaa0afff",
+    "vin": null,
+    "area": "americano",
+    "caja": "OPS-C1",
+    "guia": "REF-1",
+    "tipo": "cruce_transfer",
+    "carga": "cargada",
+    "fecha": "2026-12-29",
+    "folio": "M-000001",
+    "linea": "MILLENNIAL",
+    "notas": null,
+    "origen": "STX",
+    "placas": null,
+    "unidad": "OPS-T1",
+    "caja_id": "e2b8d94a-a60a-46a9-b9d1-49c602712368",
+    "cliente": "Cliente Prueba",
+    "destino": "PROTRANS",
+    "sentido": "expo",
+    "autorizo": null,
+    "avc_tipo": "normal",
+    "linea_id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
+    "operador": "Ops Cruce Uno",
+    "avc_fecha": "2026-12-29",
+    "avc_vence": "2027-01-01",
+    "creado_en": "2026-12-30T00:16:25.77089+00:00",
+    "estado_op": "entregado",
+    "historial": [
+        {
+            "a": "pendiente",
+            "de": null,
+            "en": "2026-12-30T00:16:25.77089+00:00",
+            "por": "Despacho Americano",
+            "nota": null,
+            "campo": "alta"
+        },
+        {
+            "a": "paper_pending",
+            "de": "layout_pending",
+            "en": "2026-12-30T00:16:25.77993+00:00",
+            "por": "Despacho Americano",
+            "nota": null,
+            "campo": "docs"
+        },
+        {
+            "a": "docs_in_process",
+            "de": "paper_pending",
+            "en": "2026-12-30T00:16:25.781336+00:00",
+            "por": "Despacho Americano",
+            "nota": null,
+            "campo": "docs"
+        },
+        {
+            "a": "OPS-T1 / Ops Cruce Uno",
+            "de": null,
+            "en": "2026-12-30T00:16:25.794104+00:00",
+            "por": "Despacho Americano",
+            "nota": null,
+            "campo": "asignacion"
+        },
+        {
+            "a": "ready",
+            "de": "docs_in_process",
+            "en": "2026-12-30T00:16:25.799089+00:00",
+            "por": "Despacho Americano",
+            "nota": null,
+            "campo": "docs"
+        },
+        {
+            "a": "en_camino",
+            "de": "asignado",
+            "en": "2026-12-30T00:16:25.799898+00:00",
+            "por": "Despacho Americano",
+            "nota": null,
+            "campo": "op"
+        },
+        {
+            "a": "crossing",
+            "de": "ready",
+            "en": "2026-12-30T00:16:25.803105+00:00",
+            "por": "Despacho Americano",
+            "nota": null,
+            "campo": "docs"
+        },
+        {
+            "a": "entregado",
+            "de": "cruzando",
+            "en": "2026-12-30T00:16:25.804907+00:00",
+            "por": "Despacho Americano",
+            "nota": null,
+            "campo": "op"
+        }
+    ],
+    "hora_cita": null,
+    "operador2": null,
+    "origen_id": "61cffafd-942f-48ef-9e4a-9bd0235dc578",
+    "unidad_id": "b12c431d-1789-4187-afbb-e8a2a12f5b39",
+    "avc_estado": "usado",
+    "destino_id": "acf8f944-fd2d-4b22-8863-e25eff230f18",
+    "docs_desde": "2026-12-30T00:16:25.803105+00:00",
+    "despachador": "Despacho Americano",
+    "estado_docs": "closed",
+    "hora_salida": "2026-12-30T00:16:25.799898+00:00",
+    "operador_id": "07b03c4c-be36-4697-bbfd-89a513d1ff25",
+    "hora_llegada": "2026-12-30T00:16:25.804907+00:00",
+    "operador2_id": null,
+    "inspeccionada": false,
+    "actualizado_en": "2026-12-30T00:16:25.804907+00:00",
+    "autorizo_medio": null,
+    "disponibilidad": null,
+    "forzado_motivo": null,
+    "hora_aduana_mx": "2026-12-30T00:16:25.803105+00:00",
+    "hora_aduana_us": null,
+    "cancelado_motivo": null,
+    "avc_rectificacion": false
+}

@@ -2935,6 +2935,25 @@ select pruebas.ok((select (r -> 'areas') = '["americano"]'::jsonb and jsonb_arra
 drop table _m;
 reset role;
 
+select pruebas.como('00000000-0000-0000-0000-0000000000b4');
+create temp table _rop as select ops_reporte(current_date - 1, current_date + 1) r;
+select pruebas.ok((select jsonb_array_length(r -> 'dias') = 3 and jsonb_array_length(r -> 'movimientos') = (select count(*) from ops_movimientos)
+                     from _rop), 'OPS-32 Reporte: días y todos los movimientos del periodo (facturación lo consulta)');
+select pruebas.ok((select (b ->> 'trompos')::int >= 1 and (b ->> 'salidas_caseta')::int >= 1 and jsonb_array_length(b -> 'detalle') >= 1
+                     from _rop, jsonb_array_elements(r -> 'bitacora') b where b ->> 'unidad' = 'OPS-T2'),
+  'OPS-33 Bitácora por tracto con movimientos y salidas de caseta');
+select pruebas.ok((select (o ->> 'movimientos')::int >= 3 and o -> 'asistencia' ->> current_date::text = 'trabajando'
+                     from _rop, jsonb_array_elements(r -> 'operadores') o where o ->> 'operador' = 'Ops Cruce Uno'),
+  'OPS-34 Control por operador con asistencia del día');
+select pruebas.ok((select o -> 'asistencia' ->> current_date::text = 'vacaciones'
+                     from _rop, jsonb_array_elements(r -> 'operadores') o where o ->> 'operador' = 'Ops Cruce Dos'),
+  'OPS-35 La asistencia toma la jornada marcada (vacaciones)');
+select pruebas.ok((select (c ->> 'horas_docs') is not null from _rop, jsonb_array_elements(r -> 'tiempos' -> 'por_cliente') c
+                    where c ->> 'nombre' = 'Cliente Prueba'), 'OPS-36 Tiempo de documentos por cliente');
+drop table _rop;
+select pruebas.falla($q$ select ops_reporte(current_date - 200, current_date) $q$, '3 meses', 'OPS-37 Periodo máximo de 3 meses');
+reset role;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off

@@ -1,0 +1,166 @@
+/// Lectura de la lista de asignaciones copiada del correo o de Excel.
+/// Sin dependencias de Flutter para poder probarla sola.
+library;
+
+/// Campos que se reconocen en la lista.
+enum CampoLista {
+  ignorar('—'),
+  unidad('Tracto'),
+  team('Operador(es)'),
+  caja('Caja'),
+  placas('Placas'),
+  vin('VIN'),
+  guia('Guía / ref.'),
+  linea('Línea'),
+  origen('Origen'),
+  destino('Destino'),
+  cliente('Cliente'),
+  fecha('Fecha'),
+  hora('Hora');
+
+  final String titulo;
+  const CampoLista(this.titulo);
+}
+
+String sinAcentos(String s) {
+  const de = 'ÁÉÍÓÚÜÑáéíóúüñ';
+  const a = 'AEIOUUNaeiouun';
+  final b = StringBuffer();
+  for (final r in s.runes) {
+    final c = String.fromCharCode(r);
+    final i = de.indexOf(c);
+    b.write(i < 0 ? c : a[i]);
+  }
+  return b.toString();
+}
+
+String normal(String s) => sinAcentos(s).toUpperCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+
+/// Reconoce el encabezado de una columna.
+CampoLista campoDeEncabezado(String h) {
+  final t = normal(h);
+  bool tiene(List<String> ps) => ps.any((p) => RegExp('(^|[^A-Z])$p([^A-Z]|\$)').hasMatch(t));
+  if (tiene(['VIN', 'SERIE'])) return CampoLista.vin;
+  if (tiene(['PLACAS?', 'PLATES?', 'PLACA'])) return CampoLista.placas;
+  if (tiene(['TEAM', 'OPERADOR(ES)?', 'DRIVERS?', 'CHOFER(ES)?'])) return CampoLista.team;
+  if (tiene(['CAJA', 'TRAILER', 'REMOLQUE', 'CONTENEDOR'])) return CampoLista.caja;
+  if (tiene(['UNIDAD', 'UNIT', 'TRUCK', 'TRACTO', 'TRACTOR', 'CAMION', 'ECO'])) return CampoLista.unidad;
+  if (tiene(['GUIA', 'BOL', 'REF', 'REFERENCIA', 'SHIPMENT', 'PRO', 'LOAD'])) return CampoLista.guia;
+  if (tiene(['LINEA', 'CARRIER', 'TRANSPORTISTA'])) return CampoLista.linea;
+  if (tiene(['ORIGEN', 'ORIGIN', 'PICK ?UP', 'SHIPPER'])) return CampoLista.origen;
+  if (tiene(['DESTINO', 'DEST', 'DESTINATION', 'CONSIGNEE', 'DELIVERY'])) return CampoLista.destino;
+  if (tiene(['CLIENTE', 'CUSTOMER', 'CLIENT'])) return CampoLista.cliente;
+  if (tiene(['FECHA', 'DATE', 'DIA'])) return CampoLista.fecha;
+  if (tiene(['HORA', 'TIME', 'CITA', 'APPT', 'APPOINTMENT'])) return CampoLista.hora;
+  return CampoLista.ignorar;
+}
+
+/// Orden de columnas de la lista de B1 cuando no trae encabezado.
+const ordenSinEncabezado = [
+  CampoLista.unidad,
+  CampoLista.team,
+  CampoLista.caja,
+  CampoLista.placas,
+  CampoLista.vin,
+  CampoLista.guia,
+  CampoLista.linea,
+  CampoLista.destino,
+  CampoLista.cliente,
+  CampoLista.fecha,
+];
+
+class ListaPegada {
+  final List<List<String>> filas;
+  final List<CampoLista> columnas;
+  final bool conEncabezado;
+  const ListaPegada(this.filas, this.columnas, this.conEncabezado);
+
+  int get numColumnas => columnas.length;
+}
+
+List<String> _partir(String linea) {
+  if (linea.contains('\t')) return linea.split('\t').map((x) => x.trim()).toList();
+  if (linea.contains('|')) return linea.split('|').map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+  if (linea.contains(';')) return linea.split(';').map((x) => x.trim()).toList();
+  return linea.split(RegExp(r'\s{2,}')).map((x) => x.trim()).toList();
+}
+
+/// Separa el texto en renglones y columnas y reconoce el encabezado.
+ListaPegada leerLista(String textoPegado) {
+  final lineas = textoPegado.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();
+  if (lineas.isEmpty) return const ListaPegada([], [], false);
+  var filas = lineas.map(_partir).toList();
+  final n = filas.map((f) => f.length).reduce((a, b) => a > b ? a : b);
+  filas = [for (final f in filas) [...f, for (var i = f.length; i < n; i++) '']];
+  final enc = [for (final h in filas.first) campoDeEncabezado(h)];
+  final reconocidos = enc.where((c) => c != CampoLista.ignorar).length;
+  if (reconocidos >= 2) {
+    return ListaPegada(filas.skip(1).toList(), enc, true);
+  }
+  return ListaPegada(filas, [for (var i = 0; i < n; i++) i < ordenSinEncabezado.length ? ordenSinEncabezado[i] : CampoLista.ignorar], false);
+}
+
+/// Nombres del team: "JUAN PEREZ / PEDRO LOPEZ", "Juan & Pedro", "Juan, Pedro", "Juan y Pedro".
+List<String> partirTeam(String t) => t
+    .split(RegExp(r'\s*(?:/|&|,|\+|\s+Y\s+|\s+AND\s+)\s*', caseSensitive: false))
+    .map((x) => x.trim())
+    .where((x) => x.isNotEmpty)
+    .toList();
+
+/// Busca un nombre en la lista de operadores: exacto, luego que contenga
+/// todas las palabras escritas. Regresa null si no hay uno solo.
+T? buscarPorNombre<T>(String nombre, List<T> opciones, String Function(T) nombreDe) {
+  final q = normal(nombre);
+  if (q.isEmpty) return null;
+  final exactos = opciones.where((o) => normal(nombreDe(o)) == q).toList();
+  if (exactos.length == 1) return exactos.first;
+  final palabras = q.split(' ');
+  final parecidos = opciones.where((o) {
+    final n = normal(nombreDe(o));
+    return palabras.every((p) => n.split(' ').any((w) => w.startsWith(p)));
+  }).toList();
+  return parecidos.length == 1 ? parecidos.first : null;
+}
+
+/// Fecha escrita como 30/12/2026, 12/30/2026, 2026-12-30, 30/12 o 30-dic.
+DateTime? leerFecha(String s, DateTime hoy) {
+  final t = normal(s);
+  if (t.isEmpty) return null;
+  final iso = DateTime.tryParse(t);
+  if (iso != null) return DateTime(iso.year, iso.month, iso.day);
+  final m = RegExp(r'^(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?$').firstMatch(t);
+  if (m != null) {
+    var a = int.parse(m.group(1)!), b = int.parse(m.group(2)!);
+    var y = m.group(3) == null ? hoy.year : int.parse(m.group(3)!);
+    if (y < 100) y += 2000;
+    // Día primero (México); si no cuadra, mes primero (EE.UU.)
+    if (b > 12 && a <= 12) (a, b) = (b, a);
+    if (b < 1 || b > 12 || a < 1 || a > 31) return null;
+    return DateTime(y, b, a);
+  }
+  const meses = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+  const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  final w = RegExp(r'^(\d{1,2})[\s\-/]*([A-Z]{3})[A-Z]*(?:[\s\-/]*(\d{2,4}))?$').firstMatch(t);
+  if (w != null) {
+    var mes = meses.indexOf(w.group(2)!);
+    if (mes < 0) mes = months.indexOf(w.group(2)!);
+    if (mes < 0) return null;
+    var y = w.group(3) == null ? hoy.year : int.parse(w.group(3)!);
+    if (y < 100) y += 2000;
+    return DateTime(y, mes + 1, int.parse(w.group(1)!));
+  }
+  return null;
+}
+
+/// Hora "7:30", "07:30 AM", "1930".
+String? leerHora(String s) {
+  final t = normal(s).replaceAll('.', '');
+  final m = RegExp(r'^(\d{1,2}):?(\d{2})\s*(AM|PM)?$').firstMatch(t);
+  if (m == null) return null;
+  var h = int.parse(m.group(1)!);
+  final min = int.parse(m.group(2)!);
+  if (m.group(3) == 'PM' && h < 12) h += 12;
+  if (m.group(3) == 'AM' && h == 12) h = 0;
+  if (h > 23 || min > 59) return null;
+  return '${h.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')}';
+}
