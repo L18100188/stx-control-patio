@@ -2806,6 +2806,7 @@ insert into operadores (nombre, propio, tipo_operador, empresa_id, licencia_venc
   ('Ops Cruce Uno', true, 'transfer', (select id from empresas where nombre = 'MILLENNIAL'), current_date + 300, current_date + 300, current_date + 300, current_date + 300, current_date + 300),
   ('Ops Cruce Dos', true, 'b1', (select id from empresas where nombre = 'MILLENNIAL'), current_date + 300, current_date + 300, current_date + 300, current_date + 300, current_date + 300),
   ('Ops Visa Vencida', true, 'transfer', (select id from empresas where nombre = 'MILLENNIAL'), current_date + 300, current_date + 300, current_date - 1, current_date + 300, current_date + 300);
+update operadores set opera_stx = true where nombre like 'Ops %';
 -- OPS-T3 con una OT abierta
 insert into ordenes_trabajo (folio, unidad_id, tipo, estado, falla)
 select (select max(folio) + 1 from ordenes_trabajo), id, 'correctiva', 'diagnostico', 'Prueba ops' from unidades where numero = 'OPS-T3';
@@ -2835,13 +2836,10 @@ select pruebas.ok((select estado_op = 'pendiente' and estado_docs = 'layout_pend
   'OPS-7 Cruce sin asignar: pendiente, LAYOUT PENDING y AVC normal a 3 días');
 select pruebas.ok(_ops_avc_vence('remesa', '2026-12-30') = '2027-01-03' and _ops_avc_vence('remesa', '2027-01-03') = '2027-01-03',
   'OPS-8 AVC remesa vence el domingo de esa semana');
-select pruebas.falla($q$ select ops_guardar_movimiento('{"tipo":"cruce_transfer"}') $q$, 'Falta la caja', 'OPS-9 Cruce cargado pide caja');
-select pruebas.falla(format('select ops_cambiar_estado(%L, ''docs'', ''ready'')', (select id from _m where k = 'a')),
-  'asigna operador', 'OPS-10 No se entregan documentos sin operador');
-select ops_cambiar_estado((select id from _m where k = 'a'), 'docs', 'paper_pending');
-select ops_cambiar_estado((select id from _m where k = 'a'), 'docs', 'docs_in_process');
-select pruebas.ok((select count(*) = 3 from ops_historial where mov_id = (select id from _m where k = 'a')),
-  'OPS-11 Cada cambio de estatus queda en el historial con su hora');
+select pruebas.falla($q$ select ops_guardar_movimiento('{"tipo":"cruce_transfer","caja":"OPS-STX"}') $q$, 'servicio a cliente o el supervisor',
+  'OPS-9 El despachador no crea servicios de STX (los crea servicio a cliente o el supervisor)');
+select pruebas.falla(format('select ops_cambiar_estado(%L, ''docs'', ''paper_pending'')', (select id from _m where k = 'a')),
+  'completa el tracto, el operador', 'OPS-10 No sale de LAYOUT PENDING sin tracto ni operador');
 
 -- Disponibilidad conectada
 select pruebas.ok((select (d ->> 'puede')::boolean = false and d::text like '%OT%'
@@ -2882,6 +2880,10 @@ select pruebas.ok((select estado_op = 'asignado' and despachador_id = '00000000-
   'OPS-19 Al asignar tracto y operador queda asignado con despachador e historial');
 select pruebas.ok((select estado = 'trabajando' from ops_jornadas where operador_id = (select id from operadores where nombre = 'Ops Cruce Uno')
                      and fecha = current_date), 'OPS-20 El operador asignado queda trabajando ese día (asistencia)');
+select ops_cambiar_estado((select id from _m where k = 'a'), 'docs', 'paper_pending');
+select ops_cambiar_estado((select id from _m where k = 'a'), 'docs', 'docs_in_process');
+select pruebas.ok((select count(*) = 2 from ops_historial where mov_id = (select id from _m where k = 'a') and campo = 'docs'),
+  'OPS-11 Con caja, tracto y operador avanza; cada cambio queda en el historial con su hora');
 select ops_cambiar_estado((select id from _m where k = 'a'), 'docs', 'ready');
 select ops_cambiar_estado((select id from _m where k = 'a'), 'op', 'en_camino');
 select ops_cambiar_estado((select id from _m where k = 'a'), 'docs', 'crossing');
@@ -2898,7 +2900,7 @@ select pruebas.falla(format('select ops_cancelar(%L, ''x'')', (select id from _m
 select pruebas.ok((ops_disponibilidad(jsonb_build_object('tipo', 'cruce_b1', 'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))))::text
                   like '%team%', 'OPS-24 Cruce B1 con un operador avisa que va en team');
 select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('tipo', 'cruce_b1', 'caja', 'OPS-C2',
-  'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'), 'operador2_id', (select id from operadores where nombre = 'Ops Cruce Uno'))),
+  'linea_id', (select id from empresas where nombre = 'MILLENNIAL'), 'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'), 'operador2_id', (select id from operadores where nombre = 'Ops Cruce Uno'))),
   'check', 'OPS-25 El team no puede repetir operador');
 
 -- Caseta marca la salida sola
@@ -2976,11 +2978,22 @@ select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_obj
   'linea_id', (select id from empresas where nombre = 'STX'))), 'transfer, colocaciones',
   'OPS-40 Servicio a cliente no da de alta B1');
 insert into _sc select (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_transfer', 'caja', 'SC-3',
-  'linea_id', (select id from empresas where nombre = 'STX'), 'unidad_id', (select id from unidades where numero = 'OPS-T1'))) ->> 'id')::uuid;
-select pruebas.ok((select unidad_id is not null from ops_movimientos where caja_id = (select id from unidades where numero = 'SC-3')),
-  'OPS-41 Servicio a cliente asigna el tracto desde el mismo formulario');
+  'linea_id', (select id from empresas where nombre = 'STX'), 'unidad_id', (select id from unidades where numero = 'OPS-T1'),
+  'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))) ->> 'id')::uuid;
+select pruebas.ok((select unidad_id is null and operador_id is null and estado_op = 'pendiente' from ops_movimientos
+                    where caja_id = (select id from unidades where numero = 'SC-3')),
+  'OPS-41 Servicio a cliente no asigna tracto ni operador (lo hace despacho)');
 select ops_cancelar((select id from ops_movimientos where caja_id = (select id from unidades where numero = 'SC-3')), 'prueba');
 delete from _sc where id = (select id from ops_movimientos where caja_id = (select id from unidades where numero = 'SC-3'));
+select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('tipo', 'trompo',
+  'linea_id', (select id from empresas where nombre = 'STX'))), 'trompos los crea despacho',
+  'OPS-41a Servicio a cliente no captura trompos');
+insert into _sc select (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_transfer',
+  'linea_id', (select id from empresas where nombre = 'STX'), 'cliente', 'Cliente SC', 'destino', 'PROTRANS')) ->> 'id')::uuid;
+select pruebas.ok((select caja_id is null and estado_docs = 'layout_pending' from ops_movimientos where id = (select id from _sc offset 1)),
+  'OPS-41b Servicio a cliente guarda sin caja (despacho la completa)');
+select ops_cancelar((select id from _sc offset 1), 'prueba');
+delete from _sc where id = (select id from _sc offset 1);
 select pruebas.falla(format('select ops_cambiar_estado(%L, ''docs'', ''layout_email'')', (select id from _sc)), 'permiso',
   'OPS-42 Servicio a cliente no mueve estatus de documentos');
 select ops_guardar_movimiento(jsonb_build_object('id', (select id from _sc), 'tipo', 'cruce_transfer', 'sentido', 'impo', 'caja', 'SC-1',
@@ -3009,6 +3022,7 @@ insert into unidades (tipo, numero, propia, empresa_id, servicio) values
 insert into operadores (nombre, propio, tipo_operador, empresa_id, licencia_vence, examen_medico_vence) values
   ('Ops Nacional Uno', true, 'nacional', (select id from empresas where nombre = 'STX'), current_date + 300, current_date + 300),
   ('Ops Permisionario', false, 'permisionario', null, current_date + 300, current_date + 300);
+update operadores set opera_stx = true where nombre like 'Ops %';
 insert into asignaciones_operador (unidad_id, operador_id, asignado_por)
 select (select id from unidades where numero = 'OPS-P1'), id, '00000000-0000-0000-0000-00000000000a' from operadores where nombre = 'Ops Permisionario';
 create temp table _os (k text, id uuid);
@@ -3071,12 +3085,14 @@ select pruebas.ok((select bool_or(u ->> 'numero' = 'OPS-N1' and u ->> 'libre_en'
                           and bool_or(u ->> 'numero' = 'OPS-P1' and (u -> 'permisionario')::boolean)
                      from ops_recursos(current_date, 'nacional') r, jsonb_array_elements(r -> 'unidades') u),
   'OPS-56 Unidades libres por ciudad y tractos de permisionarios en nacional');
--- Viaje corto redondo: el regreso es su propio tramo
+-- Viaje corto redondo: el regreso es su propio tramo (lo crea el supervisor)
+select pruebas.como('00000000-0000-0000-0000-0000000000b3');
 insert into _os select 'c', (ops_guardar_movimiento(jsonb_build_object('tipo', 'viaje_nacional', 'caja', 'OS-C2', 'corto', true,
   'redondo', true, 'origen', 'STX', 'destino', 'BODEGA MTY', 'linea_id', (select id from empresas where nombre = 'STX'))) ->> 'id')::uuid;
 select pruebas.ok((select count(*) = 1 from ops_movimientos where regreso_de = (select id from _os where k = 'c') and corto
                      and destino_id = (select id from ops_lugares where nombre = 'STX')),
   'OPS-57 Viaje corto redondo: el regreso queda como su propio tramo');
+select pruebas.como('00000000-0000-0000-0000-0000000000b2');
 -- Oferta a permisionario fuera de ruta
 insert into _os select 'f', ops_ofrecer((select id from _os where k = 'c'), (select id from operadores where nombre = 'Ops Permisionario'));
 select pruebas.falla(format('select ops_ofrecer(%L, %L)', (select id from _os where k = 'c'), (select id from operadores where nombre = 'Ops Nacional Uno')),
@@ -3140,7 +3156,8 @@ select pruebas.ok((select r -> 'alias' @> jsonb_build_array(jsonb_build_object('
 select ops_guardar_lugar('{"nombre": "Patio prueba", "tipo": "patio"}');
 select pruebas.ok((select tipo = 'patio' from ops_lugares where nombre = 'PATIO PRUEBA'),
   'OPS-72 Lugar tipo patio (de donde se engancha la caja)');
--- Servicio completo nacional + regreso, asignado desde el mismo formulario
+-- Servicio completo nacional + regreso, asignado desde el mismo formulario (supervisor)
+select pruebas.como('00000000-0000-0000-0000-0000000000b3');
 create temp table _sc3 as select ops_guardar_orden(jsonb_build_object('caja', 'SC3-1', 'caja_de', 'stx', 'tramos', jsonb_build_array(
   jsonb_build_object('tipo', 'viaje_nacional', 'area', 'nacional', 'origen', 'STX', 'destino', 'BODEGA MTY',
                      'unidad_id', (select id from unidades where numero = 'OPS-N1'),
@@ -3229,6 +3246,68 @@ select pruebas.ok((select x ->> 'cliente' = 'CLIENTE PRUEBA UNO' and (x ->> 'ser
                     where x ->> 'cliente' = 'CLIENTE PRUEBA UNO'), 'OPS-86 Indicadores por cliente: a tiempo, facturado, importe y reclamos');
 reset role;
 drop table _cli;
+
+-- 3.6.0: jornada por rango, operadores de operaciones, altas del supervisor, amarre, LAYOUT PENDING
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select pruebas.ok(ops_guardar_jornada_rango((select id from operadores where nombre = 'Ops Cruce Uno'), current_date + 10, current_date + 14,
+                                            'vacaciones', 'Vacaciones de prueba') = 5, 'OPS-87a El rango cuenta 5 días');
+select pruebas.ok((select count(*) = 5 from ops_jornadas where operador_id = (select id from operadores where nombre = 'Ops Cruce Uno')
+                     and estado = 'vacaciones' and fecha between current_date + 10 and current_date + 14),
+  'OPS-87 Jornada por rango: marca todos los días de vacaciones');
+select pruebas.ok((select (o ->> 'jornada_desde')::date = current_date + 10 and (o ->> 'jornada_hasta')::date = current_date + 14
+                     from ops_recursos(current_date + 12, 'americano') r, jsonb_array_elements(r -> 'operadores') o
+                    where o ->> 'nombre' = 'Ops Cruce Uno'), 'OPS-88 La jornada dice desde y hasta cuándo');
+select ops_guardar_jornada_rango((select id from operadores where nombre = 'Ops Cruce Uno'), current_date + 10, current_date + 14, null);
+select pruebas.ok(not exists (select 1 from ops_jornadas where operador_id = (select id from operadores where nombre = 'Ops Cruce Uno')
+                                and fecha between current_date + 10 and current_date + 14), 'OPS-89 Quitar el rango completo');
+select pruebas.falla(format('select ops_guardar_jornada_rango(%L, current_date, current_date - 1, ''falta'')',
+  (select id from operadores where nombre = 'Ops Cruce Uno')), 'Revisa las fechas', 'OPS-90 "Hasta" antes de "desde" no se acepta');
+reset role;
+insert into operadores (nombre, propio, tipo_operador, empresa_id) values ('Ops Solo Caseta', false, 'transfer', null);
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select pruebas.ok(not exists (select 1 from ops_recursos(current_date, 'americano') r, jsonb_array_elements(r -> 'operadores') o
+                               where o ->> 'nombre' = 'Ops Solo Caseta'), 'OPS-91 Jornada y asignación solo muestran operadores de operaciones');
+select pruebas.falla($q$ select ops_operadores_stx() $q$, 'Solo supervisor', 'OPS-92 El despachador no administra quién opera para STX');
+select pruebas.como('00000000-0000-0000-0000-0000000000b3');
+select ops_marcar_opera_stx((select id from operadores where nombre = 'Ops Solo Caseta'), true);
+select pruebas.ok(exists (select 1 from ops_recursos(current_date, 'americano') r, jsonb_array_elements(r -> 'operadores') o
+                           where o ->> 'nombre' = 'Ops Solo Caseta'), 'OPS-93 El supervisor lo marca y ya sale');
+select guardar_operador(jsonb_build_object('nombre', 'Ops Alta Supervisor', 'numero_empleado', 'OPS-E1', 'tipo_operador', 'nacional'));
+select pruebas.ok((select opera_stx from operadores where nombre = 'Ops Alta Supervisor'),
+  'OPS-94 El supervisor da de alta operadores (quedan en operaciones)');
+select pruebas.ok(guardar_unidad(jsonb_build_object('numero', 'OPS-SUP1', 'tipo', 'tractocamion', 'servicio', 'nacional')) is not null,
+  'OPS-95 El supervisor da de alta unidades');
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select pruebas.falla($q$ select guardar_unidad('{"numero": "OPS-X", "tipo": "tractocamion"}') $q$, 'permiso',
+  'OPS-96 El despachador no da de alta unidades');
+-- Despacho crea cruces de Millennial (vienen autorizados) y trompos; el STX lo crea servicio
+create temp table _m6 (k text, id uuid);
+grant all on _m6 to authenticated;
+insert into _m6 select 'b1', (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_b1', 'linea_id', (select id from empresas where nombre = 'MILLENNIAL'),
+  'caja', 'OPS-B1X', 'unidad_id', (select id from unidades where numero = 'OPS-T1'),
+  'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))) ->> 'id')::uuid;
+select pruebas.falla(format('select ops_cambiar_estado(%L, ''docs'', ''layout_email'')', (select id from _m6 where k = 'b1')),
+  'segundo operador', 'OPS-97 B1 sin el segundo operador no sale de LAYOUT PENDING');
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+insert into _m6 select 'sc', (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_transfer', 'linea_id', (select id from empresas where nombre = 'STX'),
+  'cliente', 'Cliente Amarre', 'destino', 'PROTRANS')) ->> 'id')::uuid;
+select ops_amarre((select id from _m6 where k = 'sc'), '{"bandas": 2, "gatas": 1, "cadenas": 0}');
+select pruebas.ok((select f -> 'amarre' = '{"bandas": 2, "gatas": 1}'::jsonb from ops_movimiento((select id from _m6 where k = 'sc')) f),
+  'OPS-98 Servicio a cliente indica el equipo de amarre (bandas 2, gatas 1)');
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select pruebas.falla(format('select ops_cambiar_estado(%L, ''docs'', ''layout_email'')', (select id from _m6 where k = 'sc')),
+  'completa la caja, el tracto, el operador', 'OPS-99 Sin caja, tracto ni operador no sale de LAYOUT PENDING');
+select ops_guardar_movimiento((select to_jsonb(m) from ops_movimientos m where m.id = (select id from _m6 where k = 'sc'))
+  || jsonb_build_object('caja', 'OPS-AM1', 'caja_id', null, 'linea_id', (select id from empresas where nombre = 'STX'),
+                        'destino', 'PROTRANS', 'unidad_id', (select id from unidades where numero = 'OPS-T2'),
+                        'operador_id', (select id from operadores where nombre = 'Ops Solo Caseta')));
+select ops_cambiar_estado((select id from _m6 where k = 'sc'), 'docs', 'layout_email');
+select pruebas.ok((select estado_docs = 'layout_email' and amarre is not null from ops_movimientos where id = (select id from _m6 where k = 'sc')),
+  'OPS-100 Despacho completa caja, tracto y operador y lo avanza (el amarre se conserva)');
+reset role;
+drop table _m6;
 
 -- Resumen final del patio
 \o
