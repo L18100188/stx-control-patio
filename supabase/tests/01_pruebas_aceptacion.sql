@@ -2029,12 +2029,12 @@ select guardar_unidad(jsonb_build_object('tipo', 'tractocamion', 'numero', 'UNI-
   'empresa_id', (select id from empresas where nombre = 'MILLENNIAL')));
 select pruebas.ok((select jsonb_array_length(documentos_faltantes) = 6 and linea = 'MILLENNIAL'
                      from v_unidades_propias where numero = 'UNI-1'),
-  'UNI-2 B1/transfer pide aseguranza MX y USA y los 4 TAGs');
+  'UNI-2 B1/transfer pide aseguranza MX y USA, tarjeta de circulación y 3 TAGs');
 select guardar_documento(jsonb_build_object('unidad_id', (select id from unidades where numero = 'UNI-1'),
   'tipo', 'seguro_usa', 'folio', 'POL-1', 'descripcion', 'Progressive', 'vence', '2030-01-01'));
 select guardar_documento(jsonb_build_object('unidad_id', (select id from unidades where numero = 'UNI-1'),
   'tipo', 'tag_anam', 'folio', 'TAG-1'));
-select pruebas.ok((select documentos_faltantes = '["poliza_seguro", "tag_puente_colombia", "tag_laredo_expo", "tag_laredo_impo"]'::jsonb
+select pruebas.ok((select documentos_faltantes = '["poliza_seguro", "tarjeta_circulacion", "tag_laredo_expo", "tag_laredo_impo"]'::jsonb
                      from v_unidades_propias where numero = 'UNI-1'),
   'UNI-3 Al registrar documentos dejan de faltar');
 select guardar_unidad(jsonb_build_object('id', (select id from unidades where numero = 'UNI-1'),
@@ -2807,6 +2807,13 @@ insert into operadores (nombre, propio, tipo_operador, empresa_id, licencia_venc
   ('Ops Cruce Dos', true, 'b1', (select id from empresas where nombre = 'MILLENNIAL'), current_date + 300, current_date + 300, current_date + 300, current_date + 300, current_date + 300),
   ('Ops Visa Vencida', true, 'transfer', (select id from empresas where nombre = 'MILLENNIAL'), current_date + 300, current_date + 300, current_date - 1, current_date + 300, current_date + 300);
 update operadores set opera_stx = true where nombre like 'Ops %';
+-- Tractos de prueba con placas y documentos completos (3.7.0: faltantes bloquean)
+update unidades set placas = coalesce(placas, 'PL-' || numero) where numero like 'OPS-%';
+insert into unidad_documentos (unidad_id, tipo, vence, creado_por)
+select u.id, t, current_date + 300, '00000000-0000-0000-0000-00000000000a'
+  from unidades u cross join unnest(_documentos_requeridos('b1_transfer')) t
+ where u.numero like 'OPS-%' and u.tipo = 'tractocamion'
+on conflict do nothing;
 -- OPS-T3 con una OT abierta
 insert into ordenes_trabajo (folio, unidad_id, tipo, estado, falla)
 select (select max(folio) + 1 from ordenes_trabajo), id, 'correctiva', 'diagnostico', 'Prueba ops' from unidades where numero = 'OPS-T3';
@@ -2861,7 +2868,7 @@ select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_obj
   'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))), 'Pide autorización',
   'OPS-16 El despachador no puede forzar una asignación bloqueada');
 select pruebas.como('00000000-0000-0000-0000-0000000000b3');
-select pruebas.ok((ops_guardar_movimiento(jsonb_build_object('tipo', 'trompo', 'unidad_id', (select id from unidades where numero = 'OPS-T3'),
+select pruebas.ok((ops_guardar_movimiento(jsonb_build_object('cliente', 'Cliente Prueba', 'tipo', 'trompo', 'unidad_id', (select id from unidades where numero = 'OPS-T3'),
   'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'), 'forzar_motivo', 'Autorizó supervisor Millennial por teléfono'))
   ->> 'estado_op') = 'asignado', 'OPS-17 El supervisor fuerza con motivo y queda registrado');
 select pruebas.ok((select forzado_motivo is not null and carga = 'trompo' and caja_id is null and estado_docs is null
@@ -2904,7 +2911,7 @@ select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_obj
   'mismo', 'OPS-25 El team no puede repetir operador');
 
 -- Caseta marca la salida sola
-insert into _m select 'b', (ops_guardar_movimiento(jsonb_build_object('tipo', 'trompo', 'origen', 'STX', 'destino', 'STX',
+insert into _m select 'b', (ops_guardar_movimiento(jsonb_build_object('cliente', 'Cliente Prueba', 'tipo', 'trompo', 'origen', 'STX', 'destino', 'STX',
   'unidad_id', (select id from unidades where numero = 'OPS-T2'), 'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))) ->> 'id')::uuid;
 select pruebas.como('00000000-0000-0000-0000-00000000000c');
 select registrar_movimiento(pruebas.extra() || jsonb_build_object('empresa_id', (select id from empresas where nombre = 'MILLENNIAL'),
@@ -2977,7 +2984,7 @@ select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_obj
 select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('tipo', 'cruce_b1', 'caja', 'SC-2',
   'linea_id', (select id from empresas where nombre = 'STX'))), 'transfer, colocaciones',
   'OPS-40 Servicio a cliente no da de alta B1');
-insert into _sc select (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_transfer', 'caja', 'SC-3',
+insert into _sc select (ops_guardar_movimiento(jsonb_build_object('cliente', 'Cliente Prueba', 'tipo', 'cruce_transfer', 'caja', 'SC-3',
   'linea_id', (select id from empresas where nombre = 'STX'), 'unidad_id', (select id from unidades where numero = 'OPS-T1'),
   'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))) ->> 'id')::uuid;
 select pruebas.ok((select unidad_id is null and operador_id is null and estado_op = 'pendiente' from ops_movimientos
@@ -3023,6 +3030,13 @@ insert into operadores (nombre, propio, tipo_operador, empresa_id, licencia_venc
   ('Ops Nacional Uno', true, 'nacional', (select id from empresas where nombre = 'STX'), current_date + 300, current_date + 300),
   ('Ops Permisionario', false, 'permisionario', null, current_date + 300, current_date + 300);
 update operadores set opera_stx = true where nombre like 'Ops %';
+-- Tractos de prueba con placas y documentos completos (3.7.0: faltantes bloquean)
+update unidades set placas = coalesce(placas, 'PL-' || numero) where numero like 'OPS-%';
+insert into unidad_documentos (unidad_id, tipo, vence, creado_por)
+select u.id, t, current_date + 300, '00000000-0000-0000-0000-00000000000a'
+  from unidades u cross join unnest(_documentos_requeridos('b1_transfer')) t
+ where u.numero like 'OPS-%' and u.tipo = 'tractocamion'
+on conflict do nothing;
 insert into asignaciones_operador (unidad_id, operador_id, asignado_por)
 select (select id from unidades where numero = 'OPS-P1'), id, '00000000-0000-0000-0000-00000000000a' from operadores where nombre = 'Ops Permisionario';
 create temp table _os (k text, id uuid);
@@ -3087,7 +3101,7 @@ select pruebas.ok((select bool_or(u ->> 'numero' = 'OPS-N1' and u ->> 'libre_en'
   'OPS-56 Unidades libres por ciudad y tractos de permisionarios en nacional');
 -- Viaje corto redondo: el regreso es su propio tramo (lo crea el supervisor)
 select pruebas.como('00000000-0000-0000-0000-0000000000b3');
-insert into _os select 'c', (ops_guardar_movimiento(jsonb_build_object('tipo', 'viaje_nacional', 'caja', 'OS-C2', 'corto', true,
+insert into _os select 'c', (ops_guardar_movimiento(jsonb_build_object('cliente', 'Cliente Prueba', 'tipo', 'viaje_nacional', 'caja', 'OS-C2', 'corto', true,
   'redondo', true, 'origen', 'STX', 'destino', 'BODEGA MTY', 'linea_id', (select id from empresas where nombre = 'STX'))) ->> 'id')::uuid;
 select pruebas.ok((select count(*) = 1 from ops_movimientos where regreso_de = (select id from _os where k = 'c') and corto
                      and destino_id = (select id from ops_lugares where nombre = 'STX')),
@@ -3195,12 +3209,19 @@ select pruebas.ok((select c ->> 'nombre' = 'CLIENTE PRUEBA UNO' and c ->> 'rfc' 
                      from ops_cliente((select id from _cli)) c), 'OPS-75 Servicio a cliente da de alta un cliente con contactos');
 select pruebas.falla(format('select ops_guardar_cliente(%L)', '{"nombre": "cliente prueba uno"}'), 'Ya existe el cliente',
   'OPS-76 No se duplica un cliente');
-select pruebas.ok((select (r ->> 'nuevas')::int = 2 and (r ->> 'clientes_nuevos')::int = 1 and (r ->> 'omitidas')::int = 1
+select pruebas.ok((select (r ->> 'nuevas')::int = 1 and (r ->> 'clientes_nuevos')::int = 1 and (r ->> 'omitidas')::int = 1
+                          and (r ->> 'sin_lugar')::int = 1 and r -> 'errores' ->> 0 like '%país, estado o ciudad%'
                      from ops_importar_tarifas(jsonb_build_array(
-                       jsonb_build_object('cliente', 'Cliente Prueba Uno', 'origen', 'Bodega A', 'edo_origen', 'NL', 'destino', 'Laredo TX', 'edo_destino', 'TX', 'flete', 400, 'cruce', 100),
+                       jsonb_build_object('cliente', 'Cliente Prueba Uno', 'origen', 'Bodega A', 'pais_origen', 'México', 'estado_origen', 'NL',
+                                          'ciudad_origen', 'Monterrey', 'destino', 'Laredo TX', 'pais_destino', 'EE.UU.', 'estado_destino', 'TX',
+                                          'ciudad_destino', 'Laredo', 'flete', 400, 'cruce', 100),
                        jsonb_build_object('cliente', 'Cliente Prueba Dos', 'origen', 'Bodega B', 'destino', 'Laredo TX', 'flete', 1500.5, 'cruce', 100),
                        jsonb_build_object('cliente', '', 'origen', 'X', 'destino', 'Y'))) r),
-  'OPS-77 Importa el Excel de tarifas y crea el cliente que falta');
+  'OPS-77 Importa el Excel de tarifas y crea el cliente que falta; sin país, estado y ciudad no entra');
+select pruebas.ok((select t.origen_lugar_id is not null and l.lado = 'us' and l.estado = 'TX' and l.ciudad = 'Laredo'
+                     from ops_tarifas t join ops_lugares l on l.id = t.destino_lugar_id
+                    where t.cliente_id = (select id from _cli) and t.origen = 'BODEGA A'),
+  'OPS-77a La tarifa queda ligada al lugar con país, estado y ciudad');
 select pruebas.ok((select (r ->> 'actualizadas')::int = 1 from ops_importar_tarifas(jsonb_build_array(
                      jsonb_build_object('cliente', 'CLIENTE PRUEBA UNO', 'origen', 'bodega a', 'destino', 'laredo tx', 'flete', 420, 'cruce', 110))) r),
   'OPS-78a Volver a importar cuenta como actualizada');
@@ -3264,8 +3285,8 @@ select pruebas.ok(not exists (select 1 from ops_jornadas where operador_id = (se
 select pruebas.falla(format('select ops_guardar_jornada_rango(%L, current_date, current_date - 1, ''falta'')',
   (select id from operadores where nombre = 'Ops Cruce Uno')), 'Revisa las fechas', 'OPS-90 "Hasta" antes de "desde" no se acepta');
 reset role;
-insert into operadores (nombre, propio, tipo_operador, empresa_id) values ('Ops Solo Caseta', true, 'transfer', null),
-  ('Ops Externo Caseta', false, 'transfer', null);
+insert into operadores (nombre, propio, tipo_operador, empresa_id, licencia_vence, examen_medico_vence, visa_vence, gafete_anam_vence) values ('Ops Solo Caseta', true, 'transfer', null, current_date + 300, current_date + 300, current_date + 300, current_date + 300),
+  ('Ops Externo Caseta', false, 'transfer', null, null, null, null, null);
 set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-0000000000b1');
 select pruebas.ok(not exists (select 1 from ops_recursos(current_date, 'americano') r, jsonb_array_elements(r -> 'operadores') o
@@ -3293,7 +3314,7 @@ select pruebas.falla($q$ select guardar_unidad('{"numero": "OPS-X", "tipo": "tra
 -- Despacho crea cruces de Millennial (vienen autorizados) y trompos; el STX lo crea servicio
 create temp table _m6 (k text, id uuid);
 grant all on _m6 to authenticated;
-insert into _m6 select 'b1', (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_b1', 'linea_id', (select id from empresas where nombre = 'MILLENNIAL'),
+insert into _m6 select 'b1', (ops_guardar_movimiento(jsonb_build_object('cliente', 'Cliente Prueba', 'tipo', 'cruce_b1', 'linea_id', (select id from empresas where nombre = 'MILLENNIAL'),
   'caja', 'OPS-B1X', 'unidad_id', (select id from unidades where numero = 'OPS-T1'),
   'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))) ->> 'id')::uuid;
 select ops_cambiar_estado((select id from _m6 where k = 'b1'), 'docs', 'layout_email');
@@ -3377,6 +3398,68 @@ select ops_recibir_turno((ops_turno_pendiente() -> 0 ->> 'id')::uuid);
 select pruebas.ok((select jsonb_array_length(ops_turno_pendiente()) = 0), 'OPS-111 Al darlo por enterado ya no aparece');
 reset role;
 drop table _m7;
+
+-- 3.7.0: documentos obligatorios, diésel, borrar cliente, cliente obligatorio y jornada automática
+insert into unidades (tipo, numero, propia, empresa_id, servicio) values
+  ('tractocamion', 'DOC-T1', true, (select id from empresas where nombre = 'MILLENNIAL'), 'b1_transfer');
+insert into operadores (nombre, propio, tipo_operador, empresa_id, licencia_vence, examen_medico_vence) values
+  ('Doc Sin Visa', true, 'transfer', (select id from empresas where nombre = 'MILLENNIAL'), current_date + 300, current_date + 300);
+select pruebas.ok((select r -> 'bloqueos' @> '["Tracto DOC-T1: faltan las placas"]'::jsonb
+                          and r -> 'bloqueos' @> '["Tracto DOC-T1: falta registrar TAG ANAM"]'::jsonb
+                          and r -> 'bloqueos' @> '["Tracto DOC-T1: falta registrar tarjeta de circulación"]'::jsonb
+                          and not (r::text like '%Colombia%')
+                     from _ops_revisar_unidad((select id from unidades where numero = 'DOC-T1'), current_date, null, true) r),
+  'OPS-112 Tracto B1/transfer sin placas ni documentos no se asigna (TAG Colombia ya no es obligatorio)');
+select pruebas.ok((select r -> 'bloqueos' @> '["Doc Sin Visa: falta registrar visa"]'::jsonb
+                          and r -> 'bloqueos' @> '["Doc Sin Visa: falta registrar gafete anam"]'::jsonb
+                          and not (r::text like '%FAST%')
+                     from _ops_revisar_operador((select id from operadores where nombre = 'Doc Sin Visa'), current_date, null) r),
+  'OPS-113 Operador transfer sin visa ni gafete ANAM no se asigna (FAST no es obligatorio)');
+update unidades set placas = 'PL-DOC1' where numero = 'DOC-T1';
+insert into unidad_documentos (unidad_id, tipo, vence, creado_por)
+select (select id from unidades where numero = 'DOC-T1'), t, current_date + 300, '00000000-0000-0000-0000-00000000000a'
+  from unnest(_documentos_requeridos('b1_transfer')) t;
+update unidad_documentos set vence = current_date - 1
+ where unidad_id = (select id from unidades where numero = 'DOC-T1') and tipo = 'seguro_usa';
+select pruebas.ok((select r -> 'bloqueos' = jsonb_build_array('Tracto DOC-T1: aseguranza USA vencido el ' || to_char(current_date - 1, 'DD/MM/YYYY'))
+                     from _ops_revisar_unidad((select id from unidades where numero = 'DOC-T1'), current_date, null, true) r),
+  'OPS-114 Documento vencido bloquea');
+update unidad_documentos set vence = current_date + 300
+ where unidad_id = (select id from unidades where numero = 'DOC-T1') and tipo = 'seguro_usa';
+insert into diesel_cargas (folio, unidad_id, km, galones, rendimiento)
+values ((select coalesce(max(folio), 0) + 1 from diesel_cargas), (select id from unidades where numero = 'DOC-T1'), 1000, 50, 1.5);
+select pruebas.ok((select (r -> 'bloqueos')::text like '%RETENIDA por taller: Rendimiento de diésel bajo%'
+                     from _ops_revisar_unidad((select id from unidades where numero = 'DOC-T1'), current_date, null, true) r),
+  'OPS-115 Rendimiento de diésel bajo: la unidad queda retenida y no se asigna');
+update retenciones_taller set liberada_en = now() where unidad_id = (select id from unidades where numero = 'DOC-T1');
+select pruebas.ok((select jsonb_array_length(r -> 'bloqueos') = 0
+                     from _ops_revisar_unidad((select id from unidades where numero = 'DOC-T1'), current_date, null, true) r),
+  'OPS-116 Liberada la retención ya se puede asignar');
+-- Jornada automática: su unidad en taller
+update operadores set opera_stx = true where nombre = 'Doc Sin Visa';
+insert into asignaciones_operador (unidad_id, operador_id, asignado_por)
+values ((select id from unidades where numero = 'OPS-T3'), (select id from operadores where nombre = 'Doc Sin Visa'),
+        '00000000-0000-0000-0000-00000000000a');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b3');
+select pruebas.ok((select o ->> 'jornada_auto' = 'unidad_taller' and o ->> 'unidad_asignada' = 'OPS-T3'
+                     from ops_recursos(current_date, 'americano') r, jsonb_array_elements(r -> 'operadores') o
+                    where o ->> 'nombre' = 'Doc Sin Visa'), 'OPS-117 Jornada: su unidad en taller se ve sola');
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('tipo', 'cruce_transfer', 'sentido', 'expo',
+  'linea_id', (select id from empresas where nombre = 'STX'), 'guia', 'R-1', 'origen', 'STX', 'destino', 'PROTRANS')),
+  'Escribe el cliente', 'OPS-118 La solicitud de servicio pide cliente');
+select ops_borrar_cliente((select id from ops_clientes where nombre = 'CLIENTE PRUEBA DOS'));
+select pruebas.ok(not exists (select 1 from jsonb_array_elements(ops_clientes()) c where c ->> 'nombre' like 'CLIENTE PRUEBA DOS%')
+              and not exists (select 1 from jsonb_array_elements(ops_tarifas()) t where t ->> 'cliente' like 'CLIENTE PRUEBA DOS%'),
+  'OPS-119 Cliente borrado sale del catálogo y de las tarifas');
+select ops_guardar_cliente('{"nombre": "Cliente Prueba Dos"}');
+select pruebas.ok((select count(*) = 1 from jsonb_array_elements(ops_clientes()) c where c ->> 'nombre' = 'CLIENTE PRUEBA DOS'),
+  'OPS-120 Se puede volver a dar de alta con el mismo nombre');
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select pruebas.falla(format('select ops_borrar_cliente(%L)', (select id from ops_clientes where nombre = 'CLIENTE PRUEBA DOS')),
+  'permiso', 'OPS-121 Despacho no borra clientes');
+reset role;
 
 -- Resumen final del patio
 \o
