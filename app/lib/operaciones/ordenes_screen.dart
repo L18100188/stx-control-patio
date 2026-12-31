@@ -4,6 +4,7 @@ import '../data/repositorio.dart' show mensajeDeError;
 import '../taller/comun.dart';
 import '../taller/datos_taller.dart' show Fila, fechaIso;
 import '../util.dart';
+import 'clientes_screen.dart' show preguntarAltaCliente;
 import 'datos_ops.dart';
 import 'detalle_ops_screen.dart';
 import 'mensajes_ops.dart';
@@ -245,6 +246,7 @@ class _DetalleOrdenScreenState extends State<DetalleOrdenScreen> {
         final o = snap.data;
         final abierta = o != null && const {'solicitada', 'confirmada', 'en_proceso'}.contains(o['estado']);
         final tramos = [for (final t in (o?['tramos'] as List? ?? const [])) Map<String, dynamic>.from(t as Map)];
+        final siguiente = o == null ? null : siguienteTramo(tramos, '${o['sentido'] ?? 'expo'}');
         return Scaffold(
           appBar: AppBar(
             title: Text(o == null ? 'Orden' : '${o['folio']}'),
@@ -280,17 +282,30 @@ class _DetalleOrdenScreenState extends State<DetalleOrdenScreen> {
                 ),
             ],
           ),
-          floatingActionButton: o != null && abierta && widget.opera
+          floatingActionButton: o != null && abierta && widget.opera && siguiente != null
               ? FloatingActionButton.extended(
-                  onPressed: () => _abrir(MovimientoOpsScreen(fuente: _f, ordenId: widget.id, servicio: widget.servicio, inicial: {
-                    'cliente': o['cliente'],
-                    'caja': o['caja'],
-                    'guia': o['ref_cliente'],
-                    'sentido': o['sentido'],
-                    'carga': o['carga'],
-                  }, copiar: true)),
+                  onPressed: () => _abrir(MovimientoOpsScreen(
+                      fuente: _f,
+                      ordenId: widget.id,
+                      servicio: widget.servicio,
+                      area: siguiente.area,
+                      tipoInicial: siguiente.tipo,
+                      areaFija: true,
+                      inicial: {
+                        'cliente': o['cliente'],
+                        'caja': o['caja'],
+                        'guia': o['ref_cliente'],
+                        'sentido': o['sentido'],
+                        'carga': siguiente.regreso ? 'vacia' : o['carga'],
+                        'area': siguiente.area,
+                        'tipo': siguiente.tipo,
+                        'origen': siguiente.origen,
+                        'destino': siguiente.destino,
+                        if (siguiente.antes) 'orden_paso': 0,
+                      },
+                      copiar: true)),
                   icon: const Icon(Icons.add),
-                  label: const Text('Agregar tramo'),
+                  label: Text(siguiente.titulo),
                 )
               : null,
           body: o == null
@@ -377,6 +392,54 @@ class _DetalleOrdenScreenState extends State<DetalleOrdenScreen> {
   }
 }
 
+/// Siguiente tramo de un servicio armado, con sentido:
+///  * con un solo tramo: el que falta (nacional ↔ cruce). En impo el cruce va antes del nacional
+///    y en expo el nacional va antes del cruce;
+///  * ida completa: el regreso en orden inverso (impo: nacional y luego cruce; expo: cruce y luego nacional);
+///  * ida y regreso completos (4 tramos): ya no se agrega nada.
+({String tipo, String area, String titulo, String? origen, String? destino, bool antes, bool regreso})? siguienteTramo(
+    List<Map> tramos, String sentido) {
+  bool cruce(Map t) => t['tipo'] == 'cruce_transfer' || t['tipo'] == 'cruce_b1';
+  final ts = [for (final t in tramos) if (t['estado_op'] != 'cancelado' && (cruce(t) || t['tipo'] == 'viaje_nacional')) t];
+  String? lugar(Map t, String k) => texto(t[k]).isEmpty ? null : '${t[k]}';
+  final c = (tipo: 'cruce_transfer', area: 'americano');
+  final n = (tipo: 'viaje_nacional', area: 'nacional');
+  switch (ts.length) {
+    case 0:
+      return null; // el primero se arma en el formulario del servicio (o "Nuevo servicio")
+    case 1:
+      final t = ts.first;
+      final falta = cruce(t) ? n : c;
+      // impo: cruce → nacional; expo: nacional → cruce. Si el que existe es el segundo, el nuevo va antes.
+      final antes = sentido == 'impo' ? !cruce(t) : cruce(t);
+      return (
+        tipo: falta.tipo,
+        area: falta.area,
+        titulo: falta == c ? 'Agregar cruce' : 'Agregar viaje nacional',
+        origen: antes ? null : lugar(t, 'destino'),
+        destino: antes ? lugar(t, 'origen') : null,
+        antes: antes,
+        regreso: false,
+      );
+    case 2:
+    case 3:
+      // Regreso: primero el inverso del 2º tramo y luego el del 1º
+      final base = ts.length == 2 ? ts[1] : ts[0];
+      final r = cruce(base) ? c : n;
+      return (
+        tipo: r.tipo,
+        area: r.area,
+        titulo: r == c ? 'Agregar regreso (cruce)' : 'Agregar regreso (nacional)',
+        origen: lugar(base, 'destino'),
+        destino: lugar(base, 'origen'),
+        antes: false,
+        regreso: true,
+      );
+    default:
+      return null;
+  }
+}
+
 // ---------------------------------------------------------------------
 // Nueva orden / edición
 // ---------------------------------------------------------------------
@@ -424,12 +487,14 @@ class _NuevaOrdenScreenState extends State<NuevaOrdenScreen> {
   Fila? _recursos;
   bool _guardando = false;
 
+  List<Fila> _catalogo = const [];
   FuenteOps get _f => widget.fuente;
   bool get _editando => widget.inicial != null;
 
   @override
   void initState() {
     super.initState();
+    widget.fuente.clientes().then((l) => _catalogo = l).catchError((_) => <Fila>[]);
     final h = DateTime.now();
     _fecha = DateTime(h.year, h.month, h.day);
     final o = widget.inicial;
@@ -508,6 +573,8 @@ class _NuevaOrdenScreenState extends State<NuevaOrdenScreen> {
       avisar(context, 'Escribe la referencia del cliente');
       return;
     }
+    if (!_editando && !await preguntarAltaCliente(context, _f, _cliente.text, _catalogo)) return;
+    if (!mounted) return;
     setState(() => _guardando = true);
     try {
       final r = await _f.guardarOrden({

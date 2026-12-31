@@ -340,3 +340,25 @@ Migración **66** (`20270130000066_operaciones_permisos_jornada_amarre.sql`).
   (`ops_cliente` → `ultimos`). Origen y destino filtrados por país: nacional MX→MX, cruce expo MX→EE.UU., impo al revés.
 - Encabezado y puesto por rol en el menú de Operaciones.
 
+## 3.7.0 · Tarifas con lugar, clientes, documentos obligatorios y jornada automática (migración 68)
+
+- **Tarifas**: `origen_lugar_id` / `destino_lugar_id`. `ops_guardar_tarifa` recibe `pais_*`, `estado_*`, `ciudad_*`;
+  si el lugar no existe lo crea (tipo cliente) y país, estado y ciudad son obligatorios. `ops_importar_tarifas`
+  cuenta `sin_lugar` y devuelve hasta 20 `errores`. El formato de Excel tiene 12 columnas (sigue leyendo el viejo).
+  Las tarifas sin lugar no llenan la ruta en el formulario.
+- **Clientes**: `ops_borrar_cliente` (servicio a cliente / supervisor) marca `eliminado_en`, renombra con sufijo
+  "(borrado …)" para liberar el nombre e inactiva sus tarifas. Los movimientos guardan el cliente como texto.
+  En PC la lista es maestro-detalle. Al guardar un servicio con un cliente fuera del catálogo se pregunta si se agrega.
+- **Cliente obligatorio** en solicitudes de STX (servicio a cliente / supervisor), salvo trompos y transfer externo.
+- **Documentos obligatorios** (`_documentos_requeridos`, `_ops_revisar_unidad`, `_ops_revisar_operador`):
+  tracto: placas y aseguranza; B1/transfer además tarjeta de circulación, aseguranza USA, TAG Laredo expo/impo y TAG ANAM.
+  Operador: licencia y examen médico; B1/transfer además visa y gafete ANAM. Faltante o vencido bloquea.
+  TAG Puente Colombia y FAST ya no son obligatorios. El rendimiento de diésel bajo ya retenía la unidad
+  (retención de taller), así que también bloquea.
+- **Jornada automática**: `ops_recursos` → `jornada_auto` (`en_viaje` / `unidad_taller`) y `unidad_asignada`.
+  Sin marca se ve lo automático; lo marcado a mano manda (unidad en taller pero se reportó = Trabajando).
+- **Tramos con sentido** en servicios armados (`siguienteTramo`): falta uno (impo: cruce antes del nacional;
+  expo: nacional antes del cruce), luego el regreso en orden inverso; máximo 4.
+- Desde un tablero, la solicitud se queda en el área de ese tablero; Servicios armados deja elegir.
+- Lugares con filtros por país, tipo e inactivos.
+

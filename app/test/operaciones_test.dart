@@ -42,6 +42,13 @@ Future<void> _ref(WidgetTester t, [String ref = 'REF-1']) async {
   await t.ensureVisible(f);
   await t.enterText(f, ref);
   await t.pump();
+  // También el cliente (obligatorio en las solicitudes); está en el catálogo de FuenteFija
+  final c = find.widgetWithText(TextField, 'Cliente *');
+  if (c.evaluate().isNotEmpty && t.widget<TextField>(c).controller!.text.isEmpty) {
+    await t.ensureVisible(c);
+    await t.enterText(c, 'Cliente Prueba');
+    await t.pump();
+  }
 }
 
 class FuenteFija extends FuenteOps {
@@ -92,6 +99,11 @@ class FuenteFija extends FuenteOps {
 
   @override
   Future<Map<String, dynamic>> resumenTurno(String area) async => _fila('ops_turno');
+
+  @override
+  Future<List<Map<String, dynamic>>> clientes() async => [
+        {'id': 'cli-1', 'nombre': 'CLIENTE PRUEBA', 'activo': true}
+      ];
 
   @override
   Future<void> entregarTurno(String area, String recibe, String? notas) async => estados.add('turno:$area:$recibe:$notas');
@@ -865,6 +877,55 @@ void main() {
     });
   });
 
+  group('3.7.0', () {
+    test('Servicios armados: el siguiente tramo sigue el sentido (ida y regreso, máximo 4)', () {
+      Map<String, dynamic> n(String o, String d) => {'tipo': 'viaje_nacional', 'origen': o, 'destino': d, 'estado_op': 'pendiente'};
+      Map<String, dynamic> c(String o, String d) => {'tipo': 'cruce_transfer', 'origen': o, 'destino': d, 'estado_op': 'pendiente'};
+      // Expo: nacional (cliente → STX) y luego cruce (STX → EE.UU.)
+      var s = siguienteTramo([n('BODEGA', 'STX')], 'expo')!;
+      expect((s.tipo, s.origen, s.antes), ('cruce_transfer', 'STX', false));
+      // Impo con solo el nacional: el cruce va antes y llega a donde sale el nacional
+      s = siguienteTramo([n('STX', 'BODEGA')], 'impo')!;
+      expect((s.tipo, s.destino, s.antes), ('cruce_transfer', 'STX', true));
+      // Impo completo (cruce + nacional): regreso nacional y luego cruce
+      s = siguienteTramo([c('LAREDO', 'STX'), n('STX', 'BODEGA')], 'impo')!;
+      expect((s.tipo, s.origen, s.destino, s.regreso), ('viaje_nacional', 'BODEGA', 'STX', true));
+      s = siguienteTramo([c('LAREDO', 'STX'), n('STX', 'BODEGA'), n('BODEGA', 'STX')], 'impo')!;
+      expect((s.tipo, s.origen, s.destino), ('cruce_transfer', 'STX', 'LAREDO'));
+      expect(siguienteTramo([c('L', 'S'), n('S', 'B'), n('B', 'S'), c('S', 'L')], 'impo'), isNull);
+      // Los cancelados no cuentan
+      expect(siguienteTramo([n('B', 'S')..['estado_op'] = 'cancelado', n('B', 'S')], 'expo')!.tipo, 'cruce_transfer');
+    });
+
+    testWidgets('Cliente que no está en el catálogo: pregunta si se agrega', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2600));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija();
+      await t.pumpWidget(_app(MovimientoOpsScreen(fuente: f)));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.enterText(find.widgetWithText(TextField, 'Cliente *'), 'Cliente Nuevo');
+      await _lugar(t, 'Origen', 'STX');
+      await _lugar(t, 'Destino', 'PROTRANS');
+      await _ref(t);
+      await t.tap(find.text('Guardar'));
+      await t.pumpAndSettle();
+      expect(find.text('Cliente nuevo'), findsOneWidget);
+      await t.tap(find.text('No, solo este servicio'));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(f.guardados.single['cliente'], 'Cliente Nuevo');
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('Jornada: sin marca se ve lo automático (en viaje, unidad en taller)', (t) async {
+      final f = _FuenteJornada();
+      await t.pumpWidget(_app(JornadaScreen(fuente: f, area: 'americano')));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.text('Unidad en taller'), findsOneWidget);
+      expect(find.textContaining('Unidad en taller (automático)'), findsOneWidget, reason: 'se reportó: se ve Trabajando');
+      expect(find.text('Trabajando'), findsOneWidget);
+    });
+  });
+
   group('3.6.1', () {
     Map<String, dynamic> stxPendiente() {
       final stx = (_fila('ops_recursos')['lineas'] as List).cast<Map>().firstWhere((l) => l['nombre'] == 'STX')['id'];
@@ -993,4 +1054,19 @@ class _FuenteStx extends FuenteOps {
   @override
   Future<Map<String, dynamic>> guardar(Map<String, dynamic> p) => base.guardar(p);
 
+  @override
+  Future<List<Map<String, dynamic>>> clientes() => base.clientes();
+
+}
+
+/// Jornada: uno sin marcar con su unidad en taller y otro que ya se reportó.
+class _FuenteJornada extends FuenteFija {
+  @override
+  Future<Map<String, dynamic>> recursos(DateTime fecha, String? area) async => {
+        ..._fila('ops_recursos'),
+        'operadores': [
+          {'id': 'o1', 'nombre': 'Operador Taller', 'jornada': null, 'jornada_auto': 'unidad_taller', 'unidad_asignada': 'T-1'},
+          {'id': 'o2', 'nombre': 'Operador Reportado', 'jornada': 'trabajando', 'jornada_auto': 'unidad_taller', 'unidad_asignada': 'T-2'},
+        ],
+      };
 }

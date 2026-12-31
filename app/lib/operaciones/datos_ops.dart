@@ -84,6 +84,8 @@ class FuenteOps {
   Future<List<Fila>> clientes() async => _lista(await _db.rpc('ops_clientes'));
   Future<Fila> cliente(String id) async => _fila(await _db.rpc('ops_cliente', params: {'p_id': id}));
   Future<String> guardarCliente(Fila p) async => await _db.rpc('ops_guardar_cliente', params: {'p': p}) as String;
+  /// Sale del catálogo; los viajes conservan el nombre del cliente.
+  Future<void> borrarCliente(String id) => _db.rpc('ops_borrar_cliente', params: {'p_id': id});
   Future<List<Fila>> tarifas() async => _lista(await _db.rpc('ops_tarifas'));
   Future<String> guardarTarifa(Fila p) async => await _db.rpc('ops_guardar_tarifa', params: {'p': p}) as String;
   Future<Fila> importarTarifas(List<Fila> filas) async => _fila(await _db.rpc('ops_importar_tarifas', params: {'p_filas': filas}));

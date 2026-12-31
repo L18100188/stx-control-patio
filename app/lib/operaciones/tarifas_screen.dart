@@ -11,26 +11,33 @@ import 'datos_ops.dart';
 import 'lista_pegada.dart' show normal;
 import 'pegar_lista_screen.dart' show textoDeExcel;
 
-/// Lee la tabla de tarifas de facturación (Excel o pegada): Cliente, Origen,
-/// Edo. Origen, Destino, Edo. Destino, Carrier (flete) y Cruce.
-/// Reconoce el encabezado; sin encabezado usa ese orden.
+/// Lee la tabla de tarifas (Excel o pegada): Cliente, Origen, País, Estado y Ciudad del origen,
+/// Destino, País, Estado y Ciudad del destino, Carrier (flete), Cruce y Moneda.
+/// Reconoce el encabezado (también el formato viejo con "Edo. Origen"); sin encabezado usa ese orden.
 List<Fila> leerTarifas(String texto, {String moneda = 'USD'}) {
   final lineas = texto.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();
   if (lineas.isEmpty) return const [];
   List<String> partir(String l) => l.contains('\t') ? l.split('\t') : l.split(RegExp(r'\s{2,}|;'));
   final enc = partir(lineas.first).map(normal).toList();
   int col(bool Function(String) f) => enc.indexWhere(f);
+  bool esEdo(String h) => h.contains('EDO') || h.contains('ESTADO');
+  bool esDato(String h) => esEdo(h) || h.contains('PAIS') || h.contains('CIUDAD');
   var cCliente = col((h) => h.contains('CLIENTE') || h.contains('CUSTOMER'));
-  var cEdoOrigen = col((h) => h.contains('EDO') && h.contains('ORIGEN'));
-  var cOrigen = col((h) => h.contains('ORIGEN') && !h.contains('EDO'));
-  var cEdoDestino = col((h) => h.contains('EDO') && h.contains('DESTINO'));
-  var cDestino = col((h) => h.contains('DESTINO') && !h.contains('EDO'));
+  var cOrigen = col((h) => h.contains('ORIGEN') && !esDato(h));
+  var cPaisO = col((h) => h.contains('PAIS') && h.contains('ORIGEN'));
+  var cEdoO = col((h) => esEdo(h) && h.contains('ORIGEN'));
+  var cCiudadO = col((h) => h.contains('CIUDAD') && h.contains('ORIGEN'));
+  var cDestino = col((h) => h.contains('DESTINO') && !esDato(h));
+  var cPaisD = col((h) => h.contains('PAIS') && h.contains('DESTINO'));
+  var cEdoD = col((h) => esEdo(h) && h.contains('DESTINO'));
+  var cCiudadD = col((h) => h.contains('CIUDAD') && h.contains('DESTINO'));
   var cFlete = col((h) => h.contains('CARRIER') || h.contains('FLETE') || h.contains('TARIFA'));
   var cCruce = col((h) => h.contains('CRUCE') || h.contains('CROSS'));
   var cMoneda = col((h) => h.contains('MONEDA') || h.contains('CURRENCY'));
   final conEncabezado = cCliente >= 0 && cOrigen >= 0 && cDestino >= 0;
   if (!conEncabezado) {
-    (cCliente, cOrigen, cEdoOrigen, cDestino, cEdoDestino, cFlete, cCruce, cMoneda) = (0, 1, 2, 3, 4, 5, 6, 7);
+    (cCliente, cOrigen, cPaisO, cEdoO, cCiudadO, cDestino, cPaisD, cEdoD, cCiudadD, cFlete, cCruce, cMoneda) =
+        (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
   }
   String celda(List<String> f, int i) => i < 0 || i >= f.length ? '' : f[i].trim();
   return [
@@ -39,9 +46,13 @@ List<Fila> leerTarifas(String texto, {String moneda = 'USD'}) {
         {
           'cliente': celda(partir(l), cCliente),
           'origen': celda(partir(l), cOrigen),
-          'edo_origen': celda(partir(l), cEdoOrigen),
+          'pais_origen': celda(partir(l), cPaisO),
+          'estado_origen': celda(partir(l), cEdoO),
+          'ciudad_origen': celda(partir(l), cCiudadO),
           'destino': celda(partir(l), cDestino),
-          'edo_destino': celda(partir(l), cEdoDestino),
+          'pais_destino': celda(partir(l), cPaisD),
+          'estado_destino': celda(partir(l), cEdoD),
+          'ciudad_destino': celda(partir(l), cCiudadD),
           'flete': leerDinero(celda(partir(l), cFlete)),
           'cruce': leerDinero(celda(partir(l), cCruce)),
           'moneda': switch (normal(celda(partir(l), cMoneda))) {
@@ -54,7 +65,10 @@ List<Fila> leerTarifas(String texto, {String moneda = 'USD'}) {
 }
 
 /// Columnas del formato de tarifas (el mismo orden que lee [leerTarifas]).
-const columnasFormatoTarifas = ['Cliente', 'Origen', 'Edo. Origen', 'Destino', 'Edo. Destino', 'Carrier', 'Cruce', 'Moneda'];
+const columnasFormatoTarifas = [
+  'Cliente', 'Origen', 'País origen', 'Estado origen', 'Ciudad origen',
+  'Destino', 'País destino', 'Estado destino', 'Ciudad destino', 'Carrier', 'Cruce', 'Moneda'
+];
 
 /// Formato de Excel para llenar las tarifas: hoja "Tarifas" con los
 /// encabezados e "Instrucciones" con un ejemplo.
@@ -70,22 +84,23 @@ List<int>? formatoTarifas() {
   h.appendRow([for (final c in columnasFormatoTarifas) xls.TextCellValue(c)]);
   for (var i = 0; i < columnasFormatoTarifas.length; i++) {
     h.cell(xls.CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0)).cellStyle = enc;
-    h.setColumnWidth(i, i == 0 ? 30 : (i == 7 ? 10 : 18));
+    h.setColumnWidth(i, i == 0 ? 30 : (i == 11 ? 10 : 18));
   }
   final ins = libro['Instrucciones'];
   for (final r in [
     ['Cómo llenar la hoja "Tarifas"'],
     ['Un renglón por ruta de cada cliente. No cambies los encabezados ni el orden de las columnas.'],
     ['Cliente: como se escribe en los servicios. Si no está en el catálogo, el sistema lo crea.'],
-    ['Origen y Destino: nombre del lugar (igual que en Lugares, para que el precio se sugiera solo).'],
-    ['Edo. Origen / Edo. Destino: estado (opcional).'],
+    ['Origen y Destino: nombre del lugar (igual que en Lugares). Si no existe, se da de alta con su país, estado y ciudad.'],
+    ['País, Estado y Ciudad: OBLIGATORIOS (País: México o EE.UU.). Los renglones sin ellos no se cargan.'],
     ['Carrier: importe del flete. Cruce: importe del cruce (vacío si no cruza). Solo números, sin texto.'],
     ['Moneda: USD o MXN (vacío = la que elijas al importar).'],
     ['Si la ruta ya existe (mismo cliente, origen y destino) se actualiza el precio.'],
     [''],
     ['Ejemplo (no lo copies a la hoja Tarifas):'],
     columnasFormatoTarifas,
-    ['CLIENTE EJEMPLO', 'BODEGA EJEMPLO', 'NUEVO LEON', 'STX', 'TAMAULIPAS', '850', '120', 'USD'],
+    ['CLIENTE EJEMPLO', 'BODEGA EJEMPLO', 'México', 'NUEVO LEON', 'Monterrey', 'STX', 'México', 'TAMAULIPAS', 'Nuevo Laredo',
+      '850', '120', 'USD'],
   ]) {
     ins.appendRow([for (final c in r) xls.TextCellValue(c)]);
   }
@@ -179,7 +194,19 @@ class _TarifasScreenState extends State<TarifasScreen> {
       if (!mounted) return;
       avisar(context,
           '${r['nuevas']} nuevas, ${r['actualizadas']} actualizadas${(r['clientes_nuevos'] as num? ?? 0) > 0 ? ', ${r['clientes_nuevos']} clientes nuevos' : ''}'
-          '${(r['omitidas'] as num? ?? 0) > 0 ? ', ${r['omitidas']} renglones sin datos' : ''}');
+          '${(r['omitidas'] as num? ?? 0) > 0 ? ', ${r['omitidas']} renglones sin datos' : ''}'
+          '${(r['sin_lugar'] as num? ?? 0) > 0 ? ', ${r['sin_lugar']} sin país, estado o ciudad (no se cargaron)' : ''}');
+      final errores = [for (final e in (r['errores'] as List? ?? const [])) '$e'];
+      if (errores.isNotEmpty && mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('Renglones que no se cargaron'),
+            content: SingleChildScrollView(child: Text(errores.join('\n'))),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Entendido'))],
+          ),
+        );
+      }
       _recargar();
     } catch (e) {
       if (mounted) avisar(context, mensajeDeError(e));
@@ -234,8 +261,7 @@ class _TarifasScreenState extends State<TarifasScreen> {
                 Card(
                   child: ListTile(
                     title: Text('${t['cliente']}'),
-                    subtitle: Text('${t['origen']}${texto(t['edo_origen']).isEmpty ? '' : ' (${t['edo_origen']})'} → '
-                        '${t['destino']}${texto(t['edo_destino']).isEmpty ? '' : ' (${t['edo_destino']})'}'),
+                    subtitle: Text('${textoTarifa(t)}${tarifaSinLugar(t) ? '\nSin país, estado o ciudad: edítala' : ''}'),
                     trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                       if (t['flete'] != null) Text(dinero(t['flete'], '${t['moneda']}')),
                       if (t['cruce'] != null) Text('Cruce ${dinero(t['cruce'])}', style: Theme.of(context).textTheme.bodySmall),
@@ -257,41 +283,82 @@ class _TarifasScreenState extends State<TarifasScreen> {
   }
 }
 
-/// Alta o edición de una tarifa del cliente.
+/// "BODEGA A (NL, Monterrey) → LAREDO TX (TX, Laredo)".
+String textoTarifa(Map t) {
+  String lado(String k) {
+    final extra = [texto(t['estado_$k'] ?? t['edo_$k']), texto(t['ciudad_$k'])].where((x) => x.isNotEmpty).join(', ');
+    return '${t[k]}${extra.isEmpty ? '' : ' ($extra)'}';
+  }
+  return '${lado('origen')} → ${lado('destino')}';
+}
+
+/// Tarifas viejas sin lugar ligado (sin país, estado o ciudad): no llenan la ruta.
+bool tarifaSinLugar(Map t) => t['origen_lugar_id'] == null || t['destino_lugar_id'] == null;
+
+/// Alta o edición de una tarifa del cliente: origen y destino con país, estado y ciudad.
 Future<bool?> editarTarifa(BuildContext context, FuenteOps fuente, {required String clienteId, Fila? inicial}) {
-  final origen = TextEditingController(text: texto(inicial?['origen']));
-  final edoOrigen = TextEditingController(text: texto(inicial?['edo_origen']));
-  final destino = TextEditingController(text: texto(inicial?['destino']));
-  final edoDestino = TextEditingController(text: texto(inicial?['edo_destino']));
+  TextEditingController c0(String k) => TextEditingController(text: texto(inicial?[k]));
+  final origen = c0('origen'), destino = c0('destino');
+  final edoO = TextEditingController(text: texto(inicial?['estado_origen'] ?? inicial?['edo_origen']));
+  final edoD = TextEditingController(text: texto(inicial?['estado_destino'] ?? inicial?['edo_destino']));
+  final ciudadO = c0('ciudad_origen'), ciudadD = c0('ciudad_destino');
+  var paisO = inicial?['pais_origen'] as String? ?? 'mx';
+  var paisD = inicial?['pais_destino'] as String? ?? 'mx';
   final flete = TextEditingController(text: inicial?['flete'] == null ? '' : '${inicial!['flete']}');
   final cruce = TextEditingController(text: inicial?['cruce'] == null ? '' : '${inicial!['cruce']}');
   var moneda = inicial?['moneda'] as String? ?? 'USD';
+  Widget lugar(String titulo, TextEditingController nombre, String pais, ValueChanged<String> alPais,
+          TextEditingController edo, TextEditingController ciudad) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const SizedBox(height: 8),
+        TextField(
+            controller: nombre,
+            textCapitalization: TextCapitalization.characters,
+            decoration: InputDecoration(labelText: '$titulo (lugar) *')),
+        const SizedBox(height: 6),
+        SegmentedButton<String>(
+          segments: const [ButtonSegment(value: 'mx', label: Text('México')), ButtonSegment(value: 'us', label: Text('EE.UU.'))],
+          selected: {pais},
+          onSelectionChanged: (s) => alPais(s.first),
+        ),
+        Row(children: [
+          Expanded(
+              child: TextField(
+                  controller: edo,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Estado *'))),
+          const SizedBox(width: 8),
+          Expanded(child: TextField(controller: ciudad, decoration: const InputDecoration(labelText: 'Ciudad *'))),
+        ]),
+      ]);
   return showDialog<bool>(
     context: context,
     builder: (c) => StatefulBuilder(
       builder: (c, set) => AlertDialog(
         title: Text(inicial == null ? 'Nueva tarifa' : 'Editar tarifa'),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: origen, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Origen *')),
-            TextField(controller: edoOrigen, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Edo. origen')),
-            TextField(controller: destino, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Destino *')),
-            TextField(controller: edoDestino, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Edo. destino')),
-            TextField(
-                controller: flete,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Carrier (flete)')),
-            TextField(
-                controller: cruce,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Cruce')),
-            const SizedBox(height: 8),
-            SegmentedButton<String>(
-              segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'MXN', label: Text('MXN'))],
-              selected: {moneda},
-              onSelectionChanged: (s) => set(() => moneda = s.first),
-            ),
-          ]),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              lugar('Origen', origen, paisO, (v) => set(() => paisO = v), edoO, ciudadO),
+              lugar('Destino', destino, paisD, (v) => set(() => paisD = v), edoD, ciudadD),
+              const SizedBox(height: 8),
+              TextField(
+                  controller: flete,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Carrier (flete)')),
+              TextField(
+                  controller: cruce,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Cruce')),
+              const SizedBox(height: 8),
+              SegmentedButton<String>(
+                segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'MXN', label: Text('MXN'))],
+                selected: {moneda},
+                onSelectionChanged: (s) => set(() => moneda = s.first),
+              ),
+            ]),
+          ),
         ),
         actions: [
           if (inicial != null)
@@ -305,15 +372,24 @@ Future<bool?> editarTarifa(BuildContext context, FuenteOps fuente, {required Str
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
           FilledButton(
             onPressed: () async {
+              final falta = [origen, edoO, ciudadO, destino, edoD, ciudadD].any((x) => x.text.trim().isEmpty);
+              if (falta) {
+                avisar(c, 'Escribe lugar, estado y ciudad del origen y del destino');
+                return;
+              }
               final ok = await intentar(
                 c,
                 () => fuente.guardarTarifa({
                   if (inicial != null) 'id': inicial['id'],
                   'cliente_id': clienteId,
                   'origen': origen.text,
-                  'edo_origen': edoOrigen.text,
+                  'pais_origen': paisO,
+                  'estado_origen': edoO.text,
+                  'ciudad_origen': ciudadO.text,
                   'destino': destino.text,
-                  'edo_destino': edoDestino.text,
+                  'pais_destino': paisD,
+                  'estado_destino': edoD.text,
+                  'ciudad_destino': ciudadD.text,
                   'flete': leerDinero(flete.text),
                   'cruce': leerDinero(cruce.text),
                   'moneda': moneda,

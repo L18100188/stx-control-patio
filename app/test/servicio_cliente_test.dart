@@ -149,11 +149,13 @@ void main() {
       final t = leerTarifas(conEnc);
       expect(t, hasLength(2));
       expect(t.first['cliente'], 'CLIENTE UNO');
-      expect(t.first['edo_origen'], 'NL');
+      expect(t.first['estado_origen'], 'NL', reason: 'el formato viejo (Edo. Origen) se sigue leyendo');
       expect(t.first['flete'], 1750);
       expect(t.first['cruce'], 120);
       expect(t.first['moneda'], 'USD');
-      final sin = leerTarifas('CLIENTE TRES\tPATIO X\tTAMPS\tDALLAS\tTX\t2000\t120', moneda: 'MXN');
+      final sin = leerTarifas('CLIENTE TRES\tPATIO X\tMéxico\tTAMPS\tReynosa\tDALLAS\tEE.UU.\tTX\tDallas\t2000\t120', moneda: 'MXN');
+      expect(sin.single['pais_destino'], 'EE.UU.');
+      expect(sin.single['ciudad_origen'], 'Reynosa');
       expect(sin.single['destino'], 'DALLAS');
       expect(sin.single['flete'], 2000);
       expect(sin.single['moneda'], 'MXN');
@@ -164,13 +166,16 @@ void main() {
       expect(libro.tables.keys.first, 'Tarifas');
       expect(leerTarifas(textoDeExcel(formatoTarifas()!)), isEmpty, reason: 'el formato vacío no trae tarifas');
       libro['Tarifas'].appendRow([
-        for (final v in ['CLIENTE UNO', 'BODEGA A', 'NL', 'STX', 'TAMPS']) xls.TextCellValue(v),
+        for (final v in ['CLIENTE UNO', 'BODEGA A', 'México', 'NL', 'Monterrey', 'STX', 'México', 'TAMPS', 'Nuevo Laredo'])
+          xls.TextCellValue(v),
         xls.DoubleCellValue(850),
         xls.DoubleCellValue(120),
         xls.TextCellValue('MXN'),
       ]);
       final t = leerTarifas(textoDeExcel(libro.encode()!));
       expect(t.single['cliente'], 'CLIENTE UNO');
+      expect(t.single['ciudad_origen'], 'Monterrey');
+      expect(t.single['estado_destino'], 'TAMPS');
       expect(t.single['flete'], 850);
       expect(t.single['cruce'], 120);
       expect(t.single['moneda'], 'MXN');
@@ -280,7 +285,7 @@ void main() {
     await t.tap(find.textContaining('Cruce Protrans'));
     await t.pumpAndSettle();
 
-    await t.enterText(find.widgetWithText(TextField, 'Cliente'), 'Cliente Prueba');
+    await t.enterText(find.widgetWithText(TextField, 'Cliente *'), 'Cliente Prueba');
     await t.pumpAndSettle();
     expect(find.text('Avisar 30 min antes de llegar'), findsOneWidget);
     expect(find.text(r'Usar tarifa $500.00 USD'), findsOneWidget, reason: 'cruce: carrier 400 + cruce 100');

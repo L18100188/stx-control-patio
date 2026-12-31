@@ -7,6 +7,31 @@ import '../util.dart';
 import 'datos_ops.dart';
 import 'tarifas_screen.dart';
 
+/// Al crear un servicio con un cliente que no está en el catálogo: pregunta si se agrega.
+/// Regresa false si el usuario cancela (no se guarda el servicio).
+Future<bool> preguntarAltaCliente(BuildContext context, FuenteOps fuente, String nombre, List<Map> catalogo) async {
+  final n = nombre.trim().toUpperCase();
+  if (n.isEmpty || !FuenteOps.comercial) return true;
+  if (catalogo.any((c) => '${c['nombre']}'.trim().toUpperCase() == n)) return true;
+  final r = await showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Cliente nuevo'),
+      content: Text('"$n" no está en el catálogo de clientes. ¿Lo agrego? Después puedes completar sus datos y tarifas.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+        TextButton(onPressed: () => Navigator.pop(c, 'no'), child: const Text('No, solo este servicio')),
+        FilledButton(onPressed: () => Navigator.pop(c, 'si'), child: const Text('Agregar')),
+      ],
+    ),
+  );
+  if (r == null) return false;
+  if (r == 'si' && context.mounted) {
+    await intentar(context, () => fuente.guardarCliente({'nombre': n}), exito: 'Cliente agregado al catálogo');
+  }
+  return true;
+}
+
 /// Catálogo de clientes: servicio a cliente los da de alta uno a uno.
 class ClientesScreen extends StatefulWidget {
   final FuenteOps fuente;
@@ -20,6 +45,7 @@ class _ClientesScreenState extends State<ClientesScreen> {
   late Future<List<Fila>> _datos = widget.fuente.clientes();
   String _q = '';
   bool _inactivos = false;
+  String? _elegido; // PC: cliente abierto a la derecha
 
   void _recargar() {
     setState(() {
@@ -65,44 +91,93 @@ class _ClientesScreenState extends State<ClientesScreen> {
                   (q.isEmpty || '${c['nombre']} ${c['razon_social'] ?? ''} ${c['rfc'] ?? ''}'.toUpperCase().contains(q)))
                 c
           ];
-          return Angosto(
-            child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: [
-              TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar cliente, razón social o RFC'),
-                onChanged: (v) => setState(() => _q = v),
+          return LayoutBuilder(builder: (context, caja) {
+            final ancho = caja.maxWidth >= 1000;
+            final panel = _lista(lista, todos, ancho);
+            if (!ancho) return Angosto(child: panel);
+            // PC: lista compacta a la izquierda y la ficha a la derecha
+            return Row(children: [
+              SizedBox(width: 380, child: panel),
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: _elegido == null
+                    ? const Center(child: Text('Elige un cliente de la lista'))
+                    : DetalleClienteScreen(
+                        key: ValueKey(_elegido),
+                        fuente: widget.fuente,
+                        id: _elegido!,
+                        alBorrar: () {
+                          setState(() => _elegido = null);
+                          _recargar();
+                        },
+                      ),
               ),
-              if (todos.any((c) => c['activo'] == false))
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Mostrar inactivos'),
-                  value: _inactivos,
-                  onChanged: (v) => setState(() => _inactivos = v),
-                ),
-              const SizedBox(height: 8),
-              if (lista.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Text('Sin clientes. Da de alta el primero con el botón "Cliente".', textAlign: TextAlign.center),
-                ),
-              for (final c in lista)
-                Card(
-                  child: ListTile(
-                    leading: CircleAvatar(child: Text(texto(c['nombre']).isEmpty ? '?' : texto(c['nombre'])[0])),
-                    title: Text('${c['nombre']}', style: TextStyle(color: c['activo'] == false ? Colors.grey : null)),
-                    subtitle: Text([
-                      if (texto(c['razon_social']).isNotEmpty) texto(c['razon_social']),
-                      '${c['servicios_30'] ?? 0} servicios (30 días)',
-                      '${c['tarifas'] ?? 0} tarifas',
-                    ].join(' · ')),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _abrir(DetalleClienteScreen(fuente: widget.fuente, id: '${c['id']}')),
-                  ),
-                ),
-            ]),
-          );
+            ]);
+          });
         },
       ),
     );
+  }
+
+  /// Buscador fijo arriba y la lista compacta con letra inicial (no hay que bajar tanto).
+  Widget _lista(List<Fila> lista, List<Fila> todos, bool ancho) {
+    final tema = Theme.of(context);
+    String letra(Fila c) => texto(c['nombre']).isEmpty ? '#' : texto(c['nombre'])[0].toUpperCase();
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: TextField(
+          decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: 'Buscar cliente, razón social o RFC',
+              suffixText: '${lista.length} de ${todos.length}'),
+          onChanged: (v) => setState(() => _q = v),
+        ),
+      ),
+      if (todos.any((c) => c['activo'] == false))
+        SwitchListTile(
+          dense: true,
+          title: const Text('Mostrar inactivos'),
+          value: _inactivos,
+          onChanged: (v) => setState(() => _inactivos = v),
+        ),
+      Expanded(
+        child: lista.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.all(32),
+                child: Text('Sin clientes. Da de alta el primero con el botón "Cliente".', textAlign: TextAlign.center),
+              )
+            : ListView.builder(
+                padding: const EdgeInsets.only(bottom: 96),
+                itemCount: lista.length,
+                itemBuilder: (_, i) {
+                  final c = lista[i];
+                  final nueva = i == 0 || letra(lista[i - 1]) != letra(c);
+                  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (nueva)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+                        child: Text(letra(c), style: tema.textTheme.labelLarge?.copyWith(color: tema.colorScheme.primary)),
+                      ),
+                    ListTile(
+                      dense: true,
+                      selected: ancho && _elegido == c['id'],
+                      title: Text('${c['nombre']}', style: TextStyle(color: c['activo'] == false ? Colors.grey : null)),
+                      subtitle: Text([
+                        if (texto(c['razon_social']).isNotEmpty) texto(c['razon_social']),
+                        '${c['servicios_30'] ?? 0} serv. (30 d)',
+                        '${c['tarifas'] ?? 0} tarifas',
+                      ].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: ancho ? null : const Icon(Icons.chevron_right),
+                      onTap: () => ancho
+                          ? setState(() => _elegido = '${c['id']}')
+                          : _abrir(DetalleClienteScreen(fuente: widget.fuente, id: '${c['id']}')),
+                    ),
+                  ]);
+                },
+              ),
+      ),
+    ]);
   }
 }
 
@@ -110,7 +185,8 @@ class _ClientesScreenState extends State<ClientesScreen> {
 class DetalleClienteScreen extends StatefulWidget {
   final FuenteOps fuente;
   final String id;
-  const DetalleClienteScreen({super.key, this.fuente = const FuenteOps(), required this.id});
+  final VoidCallback? alBorrar; // PC (lista a la izquierda); en el teléfono cierra la ficha
+  const DetalleClienteScreen({super.key, this.fuente = const FuenteOps(), required this.id, this.alBorrar});
 
   @override
   State<DetalleClienteScreen> createState() => _DetalleClienteScreenState();
@@ -128,6 +204,21 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
   Future<void> _abrir(Widget w) async {
     await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => w));
     if (mounted) _recargar();
+  }
+
+  Future<void> _borrar(Fila c) async {
+    final ok = await confirmar(context,
+        titulo: '¿Borrar ${c['nombre']}?',
+        mensaje: 'Sale del catálogo junto con sus tarifas. Los viajes que ya tiene conservan el nombre del cliente.',
+        boton: 'Borrar');
+    if (!ok || !mounted) return;
+    if (await intentar(context, () => widget.fuente.borrarCliente(widget.id), exito: 'Cliente borrado') && mounted) {
+      if (widget.alBorrar != null) {
+        widget.alBorrar!();
+      } else {
+        Navigator.pop(context);
+      }
+    }
   }
 
   List<Fila> _lista(Fila c, String k) => [for (final x in (c[k] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
@@ -149,6 +240,12 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
                     tooltip: 'Editar',
                     icon: const Icon(Icons.edit_outlined),
                     onPressed: () => _abrir(EditarClienteScreen(fuente: widget.fuente, inicial: c)),
+                  ),
+                if (c != null && FuenteOps.comercial)
+                  IconButton(
+                    tooltip: 'Borrar cliente',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => _borrar(c),
                   ),
               ],
               bottom: const TabBar(isScrollable: true, tabs: [
@@ -257,10 +354,9 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
               for (final x in t)
                 Card(
                   child: ListTile(
-                    title: Text('${x['origen']} → ${x['destino']}'),
+                    title: Text(textoTarifa(x)),
                     subtitle: Text([
-                      if (texto(x['edo_origen']).isNotEmpty || texto(x['edo_destino']).isNotEmpty)
-                        '${texto(x['edo_origen'])} → ${texto(x['edo_destino'])}',
+                      if (tarifaSinLugar(x)) 'Sin país, estado o ciudad: edítala',
                       if (x['flete'] != null) 'Carrier ${dinero(x['flete'], '${x['moneda']}')}',
                       if (x['cruce'] != null) 'Cruce ${dinero(x['cruce'], '${x['moneda']}')}',
                     ].join(' · ')),

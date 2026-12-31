@@ -83,7 +83,7 @@ class _JornadaScreenState extends State<JornadaScreen> {
           final lista = [for (final o in todos) if (q.isEmpty || '${o['nombre']} ${o['linea'] ?? ''}'.toUpperCase().contains(q)) o];
           final cuenta = <String, int>{};
           for (final o in todos) {
-            final e = o['jornada'] as String? ?? 'sin_marcar';
+            final e = _mostrado(o) ?? 'sin_marcar';
             cuenta[e] = (cuenta[e] ?? 0) + 1;
           }
           return Angosto(
@@ -101,9 +101,10 @@ class _JornadaScreenState extends State<JornadaScreen> {
               ),
               const SizedBox(height: 8),
               Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final e in [...estadosJornada.keys, 'sin_marcar'])
+                for (final e in [...estadosAuto.keys, ...estadosJornada.keys, 'sin_marcar'])
                   if ((cuenta[e] ?? 0) > 0)
-                    Etiqueta('${estadosJornada[e] ?? 'Sin marcar'}: ${cuenta[e]}', colorJornada(e == 'sin_marcar' ? null : e)),
+                    Etiqueta('${estadosAuto[e]?.$1 ?? estadosJornada[e] ?? 'Sin marcar'}: ${cuenta[e]}',
+                        estadosAuto[e]?.$2 ?? colorJornada(e == 'sin_marcar' ? null : e)),
               ]),
               const SizedBox(height: 8),
               TextField(
@@ -119,8 +120,19 @@ class _JornadaScreenState extends State<JornadaScreen> {
     );
   }
 
+  /// Lo que se ve: lo marcado a mano manda; sin marca se ve lo automático (en viaje, unidad en taller).
+  String? _mostrado(Fila o) {
+    final e = o['jornada'] as String?;
+    final auto = o['jornada_auto'] as String?;
+    if (auto == 'en_viaje' && (e == null || e == 'trabajando')) return auto;
+    // Unidad en taller: si ya se reportó (Trabajando) se ve eso, con el dato del taller abajo
+    return auto != null && e == null ? auto : e;
+  }
+
   Widget _fila(Fila o) {
     final e = o['jornada'] as String?;
+    final m = _mostrado(o);
+    final auto = o['jornada_auto'] as String?;
     final bloqueos = ((o['revision'] as Map?)?['bloqueos'] as List? ?? const []).where((b) => !'$b'.contains(' ese día')).toList();
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 3),
@@ -128,6 +140,8 @@ class _JornadaScreenState extends State<JornadaScreen> {
         title: Text('${o['nombre']}'),
         subtitle: Text([
           if (o['linea'] != null) '${o['linea']}',
+          if (o['unidad_asignada'] != null) 'Unidad ${o['unidad_asignada']}',
+          if (auto != null && m != auto) '${estadosAuto[auto]!.$1} (automático)',
           if ((o['movimientos'] as num? ?? 0) > 0) '${o['movimientos']} movimiento(s)',
           if (_textoRango(o) != null) _textoRango(o)!,
           if (o['jornada_nota'] != null) '${o['jornada_nota']}',
@@ -142,12 +156,19 @@ class _JornadaScreenState extends State<JornadaScreen> {
             const PopupMenuDivider(),
             const PopupMenuItem(value: 'rango', child: Text('Varios días (vacaciones…)')),
           ],
-          child: Etiqueta(estadosJornada[e] ?? 'Disponible', colorJornada(e)),
+          child: Etiqueta(estadosAuto[m]?.$1 ?? estadosJornada[m] ?? 'Disponible', estadosAuto[m]?.$2 ?? colorJornada(m)),
         ),
       ),
     );
   }
 }
+
+/// Estados que el sistema pone solo (el despachador puede marcar otro, p. ej. "Se reportó" = Trabajando
+/// aunque su unidad siga en taller: se ve el automático como dato).
+const estadosAuto = <String, (String, Color)>{
+  'en_viaje': ('En viaje', Color(0xFF1565C0)),
+  'unidad_taller': ('Unidad en taller', Color(0xFFEF6C00)),
+};
 
 /// "Del 3 ene al 10 ene" cuando el estado dura más de un día.
 String? _textoRango(Fila o) {

@@ -1,9 +1,9 @@
-# Casos de prueba · Operaciones (versión 3.6.1)
+# Casos de prueba · Operaciones (versión 3.7.0)
 
 Antes de empezar:
 
-- Corre en Supabase las migraciones **63, 64, 65, 66 y 67**, en orden.
-- Instala la versión **3.6.1** (en el menú de la app debe decir 3.6.1).
+- Corre en Supabase las migraciones **63 a 68**, en orden.
+- Instala la versión **3.7.0** (en el menú de la app debe decir 3.7.0).
 - Usa datos inventados: cajas PRUEBA-1, PRUEBA-2…, cliente "CLIENTE PRUEBA".
 - Marca cada caso: ✅ pasó · ❌ falló (anota qué pasó y, si puedes, toma una captura).
 
@@ -385,4 +385,33 @@ Unidades y operadores (inventados):
 | 27.21 | U1 → U3 | U1 entrega el turno a U3; U3 cierra sesión y vuelve a entrar | Ventana que no se cierra; "Enterado (3)" cuenta 3 segundos y luego se puede tocar. Ya no vuelve a salir |
 | 27.22 | Todos | Encabezado del menú de Operaciones | U1 "Cruces y trompos", U2 "Viajes nacionales y trompos", U3 "Cruces, viajes y servicios", U4 "Servicios a clientes", U5 "Consulta y facturación"; el puesto sale en lugar de "Despachador" |
 | 27.23 | U3 | Jornada | Solo operadores dados de alta en taller |
+
+## 28. Mejoras 3.7.0
+
+| # | Usuario | Prueba | Esperado |
+|---|---|---|---|
+| 28.1 | U4 | Tarifas → Descargar formato | Columnas: Cliente, Origen, País/Estado/Ciudad origen, Destino, País/Estado/Ciudad destino, Carrier, Cruce, Moneda |
+| 28.2 | U4 | Subir formato con un renglón sin país, estado o ciudad (lugar nuevo) | Ese renglón no se carga; sale la lista de renglones que no entraron y por qué |
+| 28.3 | U4 | Nueva tarifa a mano sin estado o ciudad | Pide "Escribe lugar, estado y ciudad del origen y del destino" |
+| 28.4 | U4 | Formulario: tocar una tarifa completa del cliente | Se llena origen y destino y la lista se cierra sola |
+| 28.5 | U4 | Tarifa vieja sin país/estado/ciudad | Sale en gris "no llena la ruta"; en Tarifas dice "edítala" |
+| 28.6 | U4 | Nueva solicitud sin cliente | Pide "Escribe el cliente" |
+| 28.7 | U4 | Servicio con un cliente que no está en el catálogo | Pregunta "¿Lo agrego?": Agregar / No, solo este servicio / Cancelar (también en Servicios armados) |
+| 28.8 | U4 (PC) | Clientes | Lista compacta con letra inicial y buscador fijo a la izquierda; la ficha se abre a la derecha |
+| 28.9 | U4 | Ficha del cliente → 🗑 Borrar | Pide confirmación; sale del catálogo y de tarifas. Sus viajes conservan el nombre. Se puede volver a dar de alta con el mismo nombre |
+| 28.10 | U3 | Lugares: filtros México / EE.UU. y por tipo (Patio STX, Bodega, Aduana, Cliente…) | La lista se filtra; muestra "n de m" |
+| 28.11 | U4 | Tablero nacional → Nueva solicitud | No sale el selector Internacional/Nacional: solo nacional + "Servicio completo (+ cruce)" |
+| 28.12 | U4 | Tablero de cruces → Nueva solicitud | Solo cruce + "Servicio completo (+ nacional)" |
+| 28.13 | U4 | Servicios armados → Nuevo servicio | Sí deja elegir Internacional o Nacional |
+| 28.14 | U4 | Servicio armado expo con solo el nacional → botón | "Agregar cruce" (sale de donde llega el nacional) |
+| 28.15 | U4 | Servicio armado impo con solo el nacional → botón | "Agregar cruce", queda como tramo 1 (antes del nacional) |
+| 28.16 | U4 | Con ida completa | "Agregar regreso (nacional)" en impo / "Agregar regreso (cruce)" en expo; luego el otro regreso |
+| 28.17 | U4 | Con 4 tramos | Ya no aparece el botón |
+| 28.18 | U1 | Asignar un tracto sin placas o sin aseguranza | No deja: "falta registrar…" |
+| 28.19 | U1 | Tracto B1/transfer sin tarjeta de circulación, aseguranza USA, TAG Laredo expo/impo o TAG ANAM | No deja (TAG Puente Colombia ya no es obligatorio) |
+| 28.20 | U1 | Operador sin licencia o examen médico; B1/transfer sin visa o gafete ANAM | No deja (FAST no es obligatorio) |
+| 28.21 | U1 | Documento vencido, unidad en taller o retenida (también por rendimiento de diésel bajo), operador de vacaciones o con falta | No deja; el supervisor puede forzar con motivo |
+| 28.22 | U3 | Jornada: operador sin marcar con su unidad en taller | Se ve "Unidad en taller" solo |
+| 28.23 | U3 | Marcarlo Trabajando (se reportó) | Se ve "Trabajando" y abajo "Unidad en taller (automático)" |
+| 28.24 | U3 | Operador en viaje | Se ve "En viaje" |
 

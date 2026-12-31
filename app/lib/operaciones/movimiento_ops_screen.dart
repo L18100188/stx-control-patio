@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 import '../data/repositorio.dart' show mensajeDeError;
 import '../taller/comun.dart';
 import '../taller/datos_taller.dart' show Fila, fechaIso;
-import 'clientes_screen.dart' show resumenPlantilla;
+import 'clientes_screen.dart' show preguntarAltaCliente, resumenPlantilla;
 import 'datos_ops.dart';
-import 'tarifas_screen.dart' show tarifaPara;
+import 'tarifas_screen.dart' show tarifaPara, tarifaSinLugar, textoTarifa;
 import 'lugares_screen.dart' show elegirEstado, tiposLugar, ubicacionLugar;
 
 /// Alta, edición o copia de un movimiento. Revisa la disponibilidad
@@ -21,6 +21,7 @@ class MovimientoOpsScreen extends StatefulWidget {
   final String? ordenId; // tramo nuevo de una orden de servicio
   final String? tipoInicial;
   final bool elegirArea; // alta desde Servicios armados: elige internacional o nacional
+  final bool areaFija; // tramo de un servicio armado: el tipo ya viene decidido por la secuencia
   const MovimientoOpsScreen(
       {super.key,
       this.fuente = const FuenteOps(),
@@ -30,7 +31,8 @@ class MovimientoOpsScreen extends StatefulWidget {
       this.area,
       this.ordenId,
       this.tipoInicial,
-      this.elegirArea = false});
+      this.elegirArea = false,
+      this.areaFija = false});
 
   @override
   State<MovimientoOpsScreen> createState() => _MovimientoOpsScreenState();
@@ -254,11 +256,15 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
 
   /// Clientes, tarifas y plantillas (si el usuario no los ve, el formulario sigue sin ellos).
   Future<void> _cargarCatalogo() async {
+    // Cada catálogo por separado: si uno falla, los demás sí se cargan
     try {
-      final r = await Future.wait([_f.clientes(), _f.tarifas(), _f.plantillas()]);
-      _catClientes = [for (final c in r[0]) if (c['activo'] != false) c];
-      _catTarifas = r[1];
-      _catPlantillas = r[2];
+      _catClientes = [for (final c in await _f.clientes()) if (c['activo'] != false) c];
+    } catch (_) {}
+    try {
+      _catTarifas = await _f.tarifas();
+    } catch (_) {}
+    try {
+      _catPlantillas = await _f.plantillas();
     } catch (_) {}
   }
 
@@ -393,6 +399,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   Fila _datos(_Tramo t) => {
         if (_id != null && t == _t) 'id': _id,
         if (_ordenId != null) 'orden_id': _ordenId,
+        if (_ordenId != null && t == _t && widget.inicial?['orden_paso'] != null) 'orden_paso': widget.inicial!['orden_paso'],
         ...t.datos(),
         'ref_externa': _refExterna.text.trim(),
         'sentido': t.tipo == 'trompo' ? null : _sentido,
@@ -480,6 +487,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       return 'Elige la línea (Millennial, Jigsaw…). Los servicios de STX los crea servicio a cliente o el supervisor';
     }
     if (_pideRef && _guia.text.trim().isEmpty) return 'Escribe la guía / referencia del cliente';
+    if (_pideRef && _cliente.text.trim().isEmpty) return 'Escribe el cliente';
     for (final t in _tramos) {
       if (t.operadorId != null && t.operadorId == t.operador2Id) return 'El operador 2 no puede ser el mismo que el operador 1';
     }
@@ -498,6 +506,8 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       avisar(context, falta);
       return;
     }
+    if (_id == null && !await preguntarAltaCliente(context, _f, _cliente.text, _catClientes)) return;
+    if (!mounted) return;
     setState(() => _guardando = true);
     try {
       final armado = _armable && (_otro != null || _reg != null || _ext != null);
@@ -609,6 +619,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   // --- Tarifas y últimos servicios del cliente elegido
   String? _ultimosDe;
   Future<List<Fila>>? _ultimos;
+  int _vecesTarifa = 0; // cambia la llave para cerrar la lista al elegir una tarifa
 
   Future<List<Fila>> _cargarUltimos(String id) async {
     final c = await _f.cliente(id);
@@ -627,7 +638,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 6),
       child: ExpansionTile(
-        key: PageStorageKey('cliente-$id'),
+        key: ValueKey('cliente-$id-$_vecesTarifa'),
         leading: const Icon(Icons.history),
         title: Text('Tarifas (${tarifas.length}) y últimos servicios'),
         subtitle: const Text('Toca una tarifa para llenar la ruta'),
@@ -640,18 +651,24 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
               ListTile(
                 dense: true,
                 leading: const Icon(Icons.sell_outlined),
-                title: Text('${t['origen'] ?? '?'} → ${t['destino'] ?? '?'}'),
+                title: Text(textoTarifa(t)),
                 subtitle: Text([
                   if (t['flete'] != null) 'Carrier ${dinero(t['flete'] as num)}',
                   if ((t['cruce'] as num? ?? 0) > 0) 'cruce ${dinero(t['cruce'] as num)}',
                   '${t['moneda'] ?? 'USD'}',
+                  if (tarifaSinLugar(t)) 'sin país, estado o ciudad: no llena la ruta',
                 ].join(' · ')),
-                onTap: _soloCompleta
+                enabled: !tarifaSinLugar(t),
+                onTap: _soloCompleta || tarifaSinLugar(t)
                     ? null
-                    : () => setState(() {
-                          viaje.origen = texto(t['origen']).isEmpty ? viaje.origen : '${t['origen']}';
-                          viaje.destino = texto(t['destino']).isEmpty ? viaje.destino : '${t['destino']}';
-                        }),
+                    : () {
+                        setState(() {
+                          viaje.origen = '${t['origen_lugar'] ?? t['origen']}';
+                          viaje.destino = '${t['destino_lugar'] ?? t['destino']}';
+                          _vecesTarifa++;
+                        });
+                        _cargarRecursos(); // un lugar nuevo de la tarifa entra al catálogo
+                      },
               ),
           const Divider(),
           FutureBuilder<List<Fila>>(
@@ -884,8 +901,9 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             : (_soloDespacho ? const ['cruce_transfer', 'cruce_b1', 'trompo'] : tiposAmericano));
     final estilo = Theme.of(context).textTheme.titleSmall;
     return [
-      // Servicio a cliente y tramos de una orden eligen el área; despacho usa la de su tablero
-      if ((widget.servicio || widget.elegirArea || _ordenId != null) && _id == null) ...[
+      // Servicios armados y tramos de una orden eligen el área; desde un tablero se queda la de ese tablero
+      // (nacional: viajes + servicio completo con cruce; cruces: cruces + servicio completo con nacional)
+      if ((widget.elegirArea || (_ordenId != null && !widget.areaFija)) && _id == null) ...[
         SegmentedButton<String>(
           segments: const [
             ButtonSegment(value: 'americano', label: Text('Internacional'), icon: Icon(Icons.swap_horiz)),
@@ -981,7 +999,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         ignoring: _soloCompleta,
         child: _Sugerencias(
         controlador: _cliente,
-        etiqueta: 'Cliente',
+        etiqueta: _pideRef ? 'Cliente *' : 'Cliente',
         opciones: {...[for (final c in _catClientes) '${c['nombre']}'], ...clientes}.toList(),
         alCambiar: () => setState(() {}),
       ),

@@ -93,6 +93,9 @@ class LugaresScreen extends StatefulWidget {
 class _LugaresScreenState extends State<LugaresScreen> {
   late Future<Fila> _datos;
   String _q = '';
+  String? _pais; // mx | us
+  String? _tipo; // patio_stx, bodega…
+  bool _inactivos = false;
 
   @override
   void initState() {
@@ -119,19 +122,52 @@ class _LugaresScreenState extends State<LugaresScreen> {
         builder: (context, snap) {
           if (!snap.hasData) return EstadoCarga(snap: snap, reintentar: _recargar);
           final q = _q.trim().toUpperCase();
+          final todos = [for (final x in (snap.data!['lugares'] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
           final lista = [
-            for (final x in (snap.data!['lugares'] as List? ?? const []))
-              if (q.isEmpty ||
-                  '${(x as Map)['nombre']} ${x['estado'] ?? ''} ${x['ciudad'] ?? ''} ${x['direccion'] ?? ''}'.toUpperCase().contains(q))
-                Map<String, dynamic>.from(x as Map)
+            for (final x in todos)
+              if ((_inactivos || x['activo'] != false) &&
+                  (_pais == null || x['lado'] == _pais) &&
+                  (_tipo == null || x['tipo'] == _tipo) &&
+                  (q.isEmpty ||
+                      '${x['nombre']} ${x['estado'] ?? ''} ${x['ciudad'] ?? ''} ${x['direccion'] ?? ''}'.toUpperCase().contains(q)))
+                x
           ];
+          int cuenta(bool Function(Fila) f) => todos.where((x) => (_inactivos || x['activo'] != false) && f(x)).length;
           return Angosto(
             child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: [
               TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar por nombre, estado, ciudad o dirección'),
+                decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: 'Buscar por nombre, estado, ciudad o dirección',
+                    suffixText: '${lista.length} de ${todos.length}'),
                 onChanged: (v) => setState(() => _q = v),
               ),
               const SizedBox(height: 8),
+              // Filtros: país y tipo de lugar (patios, bodegas, aduanas, clientes…)
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final p in const [('mx', 'México'), ('us', 'EE.UU.')])
+                  FilterChip(
+                    label: Text('${p.$2} (${cuenta((x) => x['lado'] == p.$1)})'),
+                    selected: _pais == p.$1,
+                    onSelected: (v) => setState(() => _pais = v ? p.$1 : null),
+                  ),
+                const SizedBox(width: 8),
+                for (final t in tiposLugar.entries)
+                  if (cuenta((x) => x['tipo'] == t.key) > 0)
+                    FilterChip(
+                      label: Text('${t.value} (${cuenta((x) => x['tipo'] == t.key)})'),
+                      selected: _tipo == t.key,
+                      onSelected: (v) => setState(() => _tipo = v ? t.key : null),
+                    ),
+                if (todos.any((x) => x['activo'] == false))
+                  FilterChip(
+                    label: const Text('Inactivos'),
+                    selected: _inactivos,
+                    onSelected: (v) => setState(() => _inactivos = v),
+                  ),
+              ]),
+              const SizedBox(height: 8),
+              if (lista.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Sin lugares con esos filtros'))),
               for (final l in lista)
                 ListTile(
                   leading: Icon(switch (l['tipo']) {
