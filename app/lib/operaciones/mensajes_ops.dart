@@ -22,6 +22,9 @@ String _hora(Object? iso) {
 
 String _caja(Fila m) => m['carga'] == 'trompo' ? 'TROMPO' : 'CAJA ${texto(m['caja'])}${m['carga'] == 'vacia' ? ' (VACÍA)' : ''}';
 
+/// "   Llevar: 2 bandas, 1 gatas" (con salto de línea) o vacío.
+String _amarre(Fila m) => textoAmarre(m['amarre']).isEmpty ? '' : '   Llevar: ${textoAmarre(m['amarre'])}\n';
+
 String _operadores(Fila m) => [m['operador'], m['operador2']].whereType<String>().join(' / ');
 
 String _renglon(TipoMensaje t, Fila m) {
@@ -31,13 +34,15 @@ String _renglon(TipoMensaje t, Fila m) {
     case TipoMensaje.docsListos:
       return '✅ ${_caja(m)}$ref\n'
           '   Tracto ${texto(m['unidad']).isEmpty ? 'por asignar' : m['unidad']} · ${_operadores(m).isEmpty ? 'sin operador' : _operadores(m)}\n'
+          '${_amarre(m)}'
           '   Documentos listos, pasar a oficina por ellos';
     case TipoMensaje.asignacion:
       return '🚛 ${m['folio']} ${tiposMovimiento[m['tipo']] ?? ''}$sentido\n'
           '   ${_caja(m)}$ref${m['linea'] != null ? ' · ${m['linea']}' : ''}\n'
           '${rutaTexto(m).isEmpty ? '' : '   ${rutaTexto(m)}\n'}'
           '   Tracto ${texto(m['unidad']).isEmpty ? 'por asignar' : m['unidad']} · ${_operadores(m).isEmpty ? 'sin operador' : _operadores(m)}'
-          '${m['hora_cita'] != null ? '\n   Cita ${texto(m['hora_cita']).substring(0, 5)}' : ''}';
+          '${m['hora_cita'] != null ? '\n   Cita ${texto(m['hora_cita']).substring(0, 5)}' : ''}'
+          '${_amarre(m).isEmpty ? '' : '\n${_amarre(m).trimRight()}'}';
     case TipoMensaje.estatus:
       final op = m['estado_op'];
       final cuando = switch (op) {

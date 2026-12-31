@@ -3279,6 +3279,10 @@ select pruebas.ok((select opera_stx from operadores where nombre = 'Ops Alta Sup
   'OPS-94 El supervisor da de alta operadores (quedan en operaciones)');
 select pruebas.ok(guardar_unidad(jsonb_build_object('numero', 'OPS-SUP1', 'tipo', 'tractocamion', 'servicio', 'nacional')) is not null,
   'OPS-95 El supervisor da de alta unidades');
+select guardar_documento(jsonb_build_object('unidad_id', (select id from unidades where numero = 'OPS-SUP1'),
+                    'tipo', 'poliza_seguro', 'vence', current_date + 200));
+select pruebas.ok(exists (select 1 from v_documentos_unidad where unidad_id = (select id from unidades where numero = 'OPS-SUP1')),
+  'OPS-95a El supervisor registra y ve los documentos de la unidad');
 select pruebas.como('00000000-0000-0000-0000-0000000000b1');
 select pruebas.falla($q$ select guardar_unidad('{"numero": "OPS-X", "tipo": "tractocamion"}') $q$, 'permiso',
   'OPS-96 El despachador no da de alta unidades');

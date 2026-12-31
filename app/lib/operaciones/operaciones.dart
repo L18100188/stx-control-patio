@@ -9,6 +9,7 @@ export 'indicadores_clientes_screen.dart';
 export 'jornada_screen.dart';
 export 'lugares_screen.dart';
 export 'movimiento_ops_screen.dart';
+export 'operadores_stx_screen.dart';
 export 'ordenes_screen.dart';
 export 'pegar_lista_screen.dart';
 export 'reportes_ops_screen.dart';

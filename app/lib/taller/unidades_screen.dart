@@ -12,7 +12,9 @@ import 'reportes_screen.dart';
 class UnidadesTallerScreen extends StatefulWidget {
   final bool puedeEditar;
   final bool autoriza;
-  const UnidadesTallerScreen({super.key, required this.puedeEditar, this.autoriza = false});
+  /// Abierta desde operaciones (supervisor): altas, datos y documentos, sin cosas de taller.
+  final bool operaciones;
+  const UnidadesTallerScreen({super.key, required this.puedeEditar, this.autoriza = false, this.operaciones = false});
 
   @override
   State<UnidadesTallerScreen> createState() => _UnidadesTallerScreenState();
@@ -42,7 +44,7 @@ class _UnidadesTallerScreenState extends State<UnidadesTallerScreen> {
     final id = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const UnidadFormScreen()));
     if (!mounted) return;
     _recargar();
-    if (id != null) await preguntarSiEstaEnPatio(context, id);
+    if (id != null && !widget.operaciones) await preguntarSiEstaEnPatio(context, id);
     if (mounted) _recargar();
   }
 
@@ -52,7 +54,7 @@ class _UnidadesTallerScreenState extends State<UnidadesTallerScreen> {
       appBar: AppBar(
         title: const Text('Unidades de STX'),
         actions: [
-          if (widget.puedeEditar)
+          if (widget.puedeEditar && !widget.operaciones)
             IconButton(
               tooltip: 'Registrar entrada al patio',
               icon: const Icon(Icons.login),
@@ -166,7 +168,7 @@ class _UnidadesTallerScreenState extends State<UnidadesTallerScreen> {
                 for (final u in lista)
                   _TarjetaUnidad(
                     u: u,
-                    onTap: () => _abrir(ExpedienteScreen(id: u['id'] as String, puedeEditar: widget.puedeEditar, autoriza: widget.autoriza)),
+                    onTap: () => _abrir(ExpedienteScreen(id: u['id'] as String, puedeEditar: widget.puedeEditar, autoriza: widget.autoriza, operaciones: widget.operaciones)),
                   ),
               ],
             ),
@@ -242,7 +244,8 @@ class ExpedienteScreen extends StatefulWidget {
   final String id;
   final bool puedeEditar;
   final bool autoriza; // admin y directora (para abrir las OT con sus permisos)
-  const ExpedienteScreen({super.key, required this.id, required this.puedeEditar, this.autoriza = false});
+  final bool operaciones; // supervisor de operaciones: sin historial de taller, preventivo, entrada ni baja
+  const ExpedienteScreen({super.key, required this.id, required this.puedeEditar, this.autoriza = false, this.operaciones = false});
 
   @override
   State<ExpedienteScreen> createState() => _ExpedienteScreenState();
@@ -337,7 +340,7 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
           appBar: AppBar(
             title: Text(u == null ? 'Expediente' : '${u['tipo'] == 'caja' ? 'Caja' : 'Tracto'} ${u['numero']}'),
             actions: [
-              if (u != null && widget.puedeEditar)
+              if (u != null && widget.puedeEditar && !widget.operaciones)
                 IconButton(
                   tooltip: 'Historial de taller',
                   icon: const Icon(Icons.history),
@@ -352,6 +355,7 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
                 ),
               if (u != null && widget.puedeEditar) ...[
                 IconButton(tooltip: 'Editar datos', onPressed: _editar, icon: const Icon(Icons.edit_outlined)),
+                if (!widget.operaciones)
                 PopupMenuButton<String>(
                   onSelected: (v) => v == 'quitar' ? _quitar(u) : _baja(u),
                   itemBuilder: (_) => [
@@ -405,12 +409,12 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
                 subtitle: Text('${fechaCorta(u['baja_en'] as String?)} · ${u['baja_motivo'] ?? ''}\n'
                     'No aparece en caseta, diésel ni para abrir OT.'),
                 isThreeLine: true,
-                trailing: widget.puedeEditar
+                trailing: widget.puedeEditar && !widget.operaciones
                     ? TextButton(onPressed: () => _baja(u), child: const Text('Reactivar'))
                     : null,
               ),
             ),
-          if (u['activa'] == true && widget.puedeEditar)
+          if (u['activa'] == true && widget.puedeEditar && !widget.operaciones)
             Card(
               child: ListTile(
                 leading: const Icon(Icons.event_repeat, color: Color(0xFF00897B)),
@@ -460,7 +464,7 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
                 dato('Último operador en caseta', u['ultimo_operador']),
                 if (u['ot_abierta'] != null) dato('OT abierta', u['ot_abierta']),
                 dato('Kilometraje', u['km_actual'] == null ? null : '${miles(u['km_actual'] as num)} km'),
-                if (widget.puedeEditar && u['activa'] == true && (u['ubicacion'] == null || u['ubicacion'] == 'fuera')) ...[
+                if (widget.puedeEditar && !widget.operaciones && u['activa'] == true && (u['ubicacion'] == null || u['ubicacion'] == 'fuera')) ...[
                   const SizedBox(height: 8),
                   FilledButton.tonalIcon(
                     onPressed: () async {
@@ -547,7 +551,7 @@ class _ExpedienteScreenState extends State<ExpedienteScreen> {
               ]),
             ),
           ),
-          if (widget.puedeEditar && u['activa'] == true) ...[
+          if (widget.puedeEditar && !widget.operaciones && u['activa'] == true) ...[
             const SizedBox(height: 16),
             Align(
               alignment: Alignment.centerLeft,

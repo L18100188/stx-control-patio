@@ -1,9 +1,9 @@
-# Casos de prueba · Operaciones (versión 3.5.2)
+# Casos de prueba · Operaciones (versión 3.6.0)
 
 Antes de empezar:
 
-- Corre en Supabase las migraciones **63, 64 y 65**, en orden.
-- Instala la versión **3.5.2** (en el menú de la app debe decir 3.5.2).
+- Corre en Supabase las migraciones **63, 64, 65 y 66**, en orden.
+- Instala la versión **3.6.0** (en el menú de la app debe decir 3.6.0).
 - Usa datos inventados: cajas PRUEBA-1, PRUEBA-2…, cliente "CLIENTE PRUEBA".
 - Marca cada caso: ✅ pasó · ❌ falló (anota qué pasó y, si puedes, toma una captura).
 
@@ -49,6 +49,8 @@ Unidades y operadores (inventados):
 | 1.9 | Como U4 (servicio) | Ve los dos tableros, Servicios armados, Lugares, **Mi tablero de servicio**, **Clientes y tarifas** e **Indicadores por cliente** |
 | 1.10 | Como U5 (consulta / facturación) | Ve los tableros en consulta (sin Nuevo, avanzar, editar ni cancelar), **Por facturar**, **Clientes y tarifas** (solo ver) e **Indicadores por cliente** |
 | 1.11 | Como U6 (caseta) | No ve la sección Operaciones |
+| 1.12 | Como U3 (supervisor) | Ve además **Operadores de operaciones**, **Alta de operadores** y **Alta de unidades** |
+| 1.13 | Como U1, U2 o U4 | **No** ven esas tres opciones |
 
 ## 2. Lugares
 
@@ -67,10 +69,15 @@ Unidades y operadores (inventados):
 
 | # | Prueba | Esperado |
 |---|---|---|
-| 3.1 | U1 abre Jornada | Solo operadores de cruce |
-| 3.2 | U2 abre Jornada | Solo operadores nacionales y permisionarios |
+| 3.1 | U1 abre Jornada | Solo operadores de cruce **que operan para STX** |
+| 3.2 | U2 abre Jornada | Solo operadores nacionales y permisionarios que operan para STX |
 | 3.3 | Poner a O-A2 en "Vacaciones" hoy y asignarlo | Bloquea: "está de vacaciones ese día" |
 | 3.4 | Regresarlo a "Disponible" | Se puede asignar |
+| 3.5 | Menú del operador → **Varios días (vacaciones…)** → Vacaciones, desde hoy hasta en 6 días, nota | "Vacaciones del … al …"; abajo dice "7 día(s)" antes de guardar |
+| 3.6 | Cambiar el día del tablero a uno dentro del rango | El operador sale en Vacaciones con "Del … al …" |
+| 3.7 | Mismo menú → Varios días → **Quitar marca de esos días** | Se quitan todos los días del rango |
+| 3.8 | "Hasta" antes de "desde" / más de 93 días | No deja guardar |
+| 3.9 | Un operador que solo ha pasado por caseta (de otra línea) | **No** aparece en Jornada ni para asignar |
 
 ## 4. Tablero de cruces (U1)
 
@@ -79,7 +86,11 @@ Unidades y operadores (inventados):
 | 4.1 | Chips Ayer / Hoy / Mañana / Semana | Cambian los movimientos |
 | 4.2 | Vistas Activos / Por asignar / Docs pendientes / Terminados / Todos | Filtran; "N de M" cuadra |
 | 4.3 | Buscar por caja, tracto, operador o cliente | Encuentra |
-| 4.4 | Botón ⏭ en una tarjeta | Avanza al siguiente estatus de documentos |
+| 4.4 | Botón ⏭ en una tarjeta con caja, tracto y operador | Pregunta "¿Avanzar folio? Caja …: pasar de X a Y" → Avanzar lo cambia; Cancelar no |
+| 4.4b | Botón ⏭ en un cruce en LAYOUT PENDING sin tracto u operador | No pregunta: "Para avanzar de LAYOUT PENDING primero completa: caja, tracto, operador" |
+| 4.7 | Arriba: contadores grandes **Por asignar, Docs pendientes, En ruta, Atención, Entregados** | Cuentan bien; tocar uno filtra la lista y se marca; tocarlo otra vez regresa a Activos |
+| 4.8 | Tarjetas | Barra de color por etapa (roja si pide atención), caja en grande, ruta con íconos, tracto y operador; lo que falta en rojo: "Sin caja", "Sin tracto", "Sin operador" |
+| 4.9 | En PC (pantalla ancha) → ícono de **columnas** | Columnas Por asignar → Docs pendientes → Listos para salir → En ruta → Entregado con su conteo; el ícono regresa a lista |
 | 4.5 | Botón 💬 | Docs listos / Asignación / Estatus; Copiar y Correo funcionan |
 | 4.6 | Con dos teléfonos: crear en uno | Aparece solo en el otro (tiempo real) |
 
@@ -87,8 +98,13 @@ Unidades y operadores (inventados):
 
 | # | Prueba | Esperado |
 |---|---|---|
-| 5.1 | Cruce transfer, caja PRUEBA-1, origen y destino de la lista, sin asignar | "Por asignar", LAYOUT PENDING |
-| 5.2 | Guardar sin caja | "Escribe la caja (o elige Trompo)" |
+| 5.1 | U1: Cruce transfer, línea **MILLENNIAL**, caja PRUEBA-1, origen y destino de la lista, sin asignar | "Por asignar", LAYOUT PENDING |
+| 5.2 | U1 guarda sin caja | Se guarda: la caja puede quedar pendiente ("Sin caja" en rojo en la tarjeta) |
+| 5.2b | U1 → Nuevo: tipos | Solo Cruce transfer, Cruce B1 y Trompo (no Colocación); la línea **no** ofrece STX; no hay "Servicio completo" |
+| 5.2c | U1 guarda un cruce sin línea | "Elige la línea (Millennial o Jigsaw). Los servicios de STX los crea servicio a cliente o el supervisor" |
+| 5.2d | U1 abre un servicio STX que creó U4 → Editar | Puede poner caja, tracto, operadores y despacharlo |
+| 5.2e | U2 → Nuevo en el tablero nacional | Solo **Trompo**; no aparece "Pegar lista" |
+| 5.2f | U3 (supervisor) → Nuevo | Todos los tipos, línea STX, Servicio completo y Pegar lista de TSI |
 | 5.3 | Guardar sin origen o destino | "Elige el origen y el destino" |
 | 5.4 | Trompo | No pide caja ni AVC |
 | 5.5 | Colocación | No aparece la sección de AVC |
@@ -117,8 +133,8 @@ Unidades y operadores (inventados):
 
 | # | Prueba | Esperado |
 |---|---|---|
-| 7.1 | Avanzar de LAYOUT PENDING a PAPER READY sin asignar | Se puede |
-| 7.2 | Pasar a READY sin operador | "Primero asigna…" |
+| 7.1 | Avanzar de LAYOUT PENDING sin caja, tracto u operador (detalle o ⏭) | No se puede: dice qué falta |
+| 7.2 | B1 con un solo operador | No sale de LAYOUT PENDING: falta "el segundo operador (team)" |
 | 7.3 | Asignar y pasar a READY | Hora guardada en cada paso |
 | 7.4 | Regresar a un estatus anterior | Pide motivo; queda en el historial |
 | 7.5 | CROSSING / CLOSED | "Cruzando" con hora de aduana MX / "Entregado" |
@@ -235,9 +251,11 @@ Unidades y operadores (inventados):
 
 | # | Prueba | Esperado |
 |---|---|---|
-| 18.1 | Tablero de cruces → Nuevo | Línea fija en STX; **sí** aparece "Asignación (tractos y operadores de cruce)"; no aparece Autorización |
-| 18.2 | Guardar con tracto y operador | Se guarda asignado |
-| 18.3 | Guardar sin asignar | "Por asignar"; despacho la ve |
+| 18.1 | Tablero de cruces → Nueva solicitud | Línea fija en STX; **no** aparece Asignación (tracto/operador) ni Autorización; **no** hay Trompo |
+| 18.2 | Guardar **sin caja** | Se guarda; despacho completa la caja |
+| 18.3 | Guardar | "Por asignar"; despacho la ve y la asigna |
+| 18.7 | **Equipo de amarre** → encender → Bandas 2, Gatas 1 | Se guarda; el detalle dice "2 bandas, 1 gatas"; la tarjeta "Amarre: …"; el mensaje de Asignación y Docs listos dice "Llevar: …" |
+| 18.8 | Plantilla con equipo de amarre → Usar plantilla | Llena también el amarre |
 | 18.4 | Corregirla mientras está por asignar | Se puede |
 | 18.5 | Intentar B1 o línea Millennial | No se permite (salvo transfer externo) |
 | 18.6 | Intentar mover estatus | No tiene botones |
@@ -282,7 +300,9 @@ Unidades y operadores (inventados):
 
 | # | Prueba | Esperado |
 |---|---|---|
-| 22.1 | Abrir con servicios en distintos estados | Chips con conteo: Atención, Por asignar, En ruta, Entregado sin POD, Por cerrar, Listo para facturar, Facturado |
+| 22.1 | Abrir con servicios en distintos estados | Contadores grandes (Por asignar, Docs pendientes, En ruta, Atención, Entregados) y chips del semáforo: Atención, Por asignar, En ruta, Entregado sin POD, Por cerrar, Listo para facturar, Facturado |
+| 22.1b | Tarjetas | Mismo diseño que el tablero de cruces, con el semáforo arriba a la derecha, fecha, precio y documentos |
+| 22.1c | En PC → ícono de columnas | Vista por etapa igual que el tablero de cruces |
 | 22.2 | Tocar un chip / elegir cliente / buscar caja | Filtra |
 | 22.3 | Periodo Hoy / 7 días / 30 días | Cambia la lista |
 | 22.4 | Con el tablero abierto, despacho marca **Rojo** o **Imprevisto** en un servicio | En ≤ 1 min sale aviso rojo "⚠ folio cliente: …" con botón Ver; aparece arriba en Atención |
@@ -326,3 +346,14 @@ Unidades y operadores (inventados):
 | 25.3 | Asistencia | Según la jornada |
 | 25.4 | Excel | 5 hojas |
 | 25.5 | Periodo de más de 92 días | Lo rechaza |
+
+## 26. Operadores y unidades desde operaciones (U3)
+
+| # | Prueba | Esperado |
+|---|---|---|
+| 26.1 | **Operadores de operaciones** | Lista de operadores activos con switch "opera para STX"; los que ya trabajaron en operaciones vienen marcados |
+| 26.2 | Marcar un operador de caseta / desmarcar uno | Aparece / desaparece en Jornada y en la lista para asignar |
+| 26.3 | **Alta de operadores** → nuevo con tipo, licencia y vencimientos | Se guarda y queda marcado para operaciones |
+| 26.4 | Editar un operador: cambiar tipo y documentos (visa, FAST…) | Se guarda |
+| 26.5 | **Alta de unidades** → nuevo tracto con documentos | Se guarda; **no** pregunta si está en patio ni ofrece entrada de taller, preventivo, historial de taller o baja |
+| 26.6 | Registrar un documento de la unidad | Se guarda y se ve |

@@ -444,6 +444,15 @@ class _HomeScreenState extends State<HomeScreen> {
               area: perfil.operaCruces && !perfil.operaNacional
                   ? 'americano'
                   : (perfil.operaNacional && !perfil.operaCruces ? 'nacional' : null)))),
+    if (perfil.supervisaOps)
+      _Opcion('Operadores de operaciones', Icons.badge_outlined, 'Quién opera para STX (jornada y asignación)',
+          const Color(0xFF00838F), () => _abrirOps(() => ops.OperadoresStxScreen())),
+    if (perfil.supervisaOps)
+      _Opcion('Alta de operadores', Icons.person_add_alt_1_outlined, 'Datos, tipo y documentos del operador',
+          const Color(0xFF2E7D32), () => _abrirTaller(() => taller.OperadoresScreen(puedeEditar: true))),
+    if (perfil.supervisaOps)
+      _Opcion('Alta de unidades', Icons.local_shipping_outlined, 'Tractos y cajas: datos y documentos',
+          const Color(0xFF1565C0), () => _abrirTaller(() => taller.UnidadesTallerScreen(puedeEditar: true, operaciones: true))),
     if (perfil.operaCruces || perfil.operaNacional || perfil.esServicioCliente)
       _Opcion('Lugares', Icons.place_outlined, 'Patios, bodegas, clientes y aduanas', const Color(0xFF6D4C41),
           () => _abrirOps(() => ops.LugaresScreen())),

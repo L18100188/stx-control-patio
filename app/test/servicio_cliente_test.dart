@@ -281,7 +281,7 @@ void main() {
     await t.ensureVisible(find.text(r'Usar tarifa $500.00 USD'));
     await t.tap(find.text(r'Usar tarifa $500.00 USD'));
     await t.pump();
-    await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'PRB-1');
+    await t.enterText(find.widgetWithText(TextField, 'Caja'), 'PRB-1');
 
     await t.tap(find.byTooltip('Plantillas'));
     await t.pumpAndSettle();

@@ -234,6 +234,7 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
             dato('Línea', m['linea']),
             dato('Cliente', m['cliente']),
             dato('Guía / ref.', m['guia']),
+            dato('Equipo de amarre', textoAmarre(m['amarre'])),
             dato('Orden', m['orden'] == null ? null : '${m['orden']} · tramo ${m['orden_paso']} de ${m['orden_tramos']}'),
             dato('Viaje TSI/cliente', m['ref_externa']),
             if (m['tipo'] == 'viaje_nacional')

@@ -10,6 +10,7 @@ import 'clientes_screen.dart';
 import 'datos_ops.dart';
 import 'detalle_ops_screen.dart';
 import 'mensajes_ops.dart';
+import 'tablero_comun.dart';
 
 /// Mi tablero de servicio a cliente: cada servicio con su semáforo
 /// (atención, por asignar, en ruta, sin POD, por cerrar, listo, facturado),
@@ -27,6 +28,8 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
   int _dias = 7; // servicios de los últimos N días (los sin POD y por cerrar se arrastran)
   late Future<List<Fila>> _datos = _cargar();
   late Semaforo? _filtro = widget.filtroInicial;
+  Etapa? _etapa; // filtro por etapa desde los contadores
+  bool _columnas = false; // vista por etapa (PC)
   String? _cliente;
   String _q = '';
   Timer? _reloj;
@@ -105,6 +108,12 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
           appBar: AppBar(
             title: const Text('Mi tablero de servicio'),
             actions: [
+              if (MediaQuery.sizeOf(context).width >= anchoColumnas)
+                IconButton(
+                  tooltip: _columnas ? 'Ver como lista' : 'Ver en columnas por etapa',
+                  icon: Icon(_columnas ? Icons.view_agenda_outlined : Icons.view_week_outlined),
+                  onPressed: () => setState(() => _columnas = !_columnas),
+                ),
               IconButton(
                 tooltip: 'Estatus al cliente',
                 icon: const Icon(Icons.campaign_outlined),
@@ -135,6 +144,7 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
 
   Widget _cuerpo(List<Fila> todos, List<String> clientes) {
     final q = _q.trim().toUpperCase();
+    final columnas = _columnas && MediaQuery.sizeOf(context).width >= anchoColumnas;
     final delCliente = [for (final m in todos) if (_cliente == null || texto(m['cliente']).toUpperCase() == _cliente) m];
     final cuenta = <Semaforo, int>{};
     for (final m in delCliente) {
@@ -142,11 +152,91 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
     }
     final lista = [
       for (final m in delCliente)
-        if ((_filtro == null || semaforoDe(m) == _filtro) &&
+        if ((columnas || ((_filtro == null || semaforoDe(m) == _filtro) && (_etapa == null || etapaDe(m) == _etapa))) &&
             (q.isEmpty || '${m['folio']} ${m['caja'] ?? ''} ${m['guia'] ?? ''} ${m['cliente'] ?? ''} ${rutaTexto(m)}'.toUpperCase().contains(q)))
           m
     ]..sort((a, b) => semaforoDe(a)!.index.compareTo(semaforoDe(b)!.index));
     final atencion = [for (final m in delCliente) if (semaforoDe(m) == Semaforo.atencion) m];
+    int n(bool Function(Fila) f) => delCliente.where(f).length;
+    Contador porEtapa(Etapa e, String t) => Contador(t, n((m) => etapaDe(m) == e), e.color, e.icono,
+        elegido: !columnas && _etapa == e,
+        alTocar: () => setState(() {
+              _columnas = false;
+              _filtro = null;
+              _etapa = _etapa == e ? null : e;
+            }));
+    final encabezado = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ResumenTablero(contadores: [
+        porEtapa(Etapa.porAsignar, 'Por asignar'),
+        porEtapa(Etapa.docs, 'Docs pendientes'),
+        porEtapa(Etapa.enRuta, 'En ruta'),
+        Contador('Atención', atencion.length, Semaforo.atencion.color, Icons.warning_amber_rounded,
+            elegido: !columnas && _filtro == Semaforo.atencion,
+            alTocar: () => setState(() {
+                  _columnas = false;
+                  _etapa = null;
+                  _filtro = _filtro == Semaforo.atencion ? null : Semaforo.atencion;
+                })),
+        porEtapa(Etapa.entregado, 'Entregados'),
+      ]),
+      const SizedBox(height: 10),
+      if (!columnas)
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          ChoiceChip(
+            label: Text('Todos (${delCliente.length})'),
+            selected: _filtro == null && _etapa == null,
+            onSelected: (_) => setState(() {
+              _filtro = null;
+              _etapa = null;
+            }),
+          ),
+          for (final s in Semaforo.values)
+            if ((cuenta[s] ?? 0) > 0 || _filtro == s)
+              ChoiceChip(
+                avatar: CircleAvatar(backgroundColor: s.color, radius: 6),
+                label: Text('${s.titulo} (${cuenta[s] ?? 0})'),
+                selected: _filtro == s,
+                onSelected: (v) => setState(() {
+                  _etapa = null;
+                  _filtro = v ? s : null;
+                }),
+              ),
+        ]),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(
+          child: TextField(
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Folio, caja, referencia o ruta', isDense: true),
+            onChanged: (v) => setState(() => _q = v),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: DropdownButton<String?>(
+            isExpanded: true,
+            value: clientes.contains(_cliente) ? _cliente : null,
+            hint: const Text('Todos los clientes'),
+            items: [
+              const DropdownMenuItem(value: null, child: Text('Todos los clientes')),
+              for (final c in clientes) DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: (v) => setState(() => _cliente = v),
+          ),
+        ),
+      ]),
+    ]);
+    if (columnas) {
+      return Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: encabezado),
+        Expanded(
+          child: ColumnasTablero(
+            movimientos: lista,
+            etapas: const [Etapa.porAsignar, Etapa.docs, Etapa.listos, Etapa.enRuta, Etapa.entregado],
+            tarjeta: (m) => _tarjeta(m, compacta: true),
+          ),
+        ),
+      ]);
+    }
     return RefreshIndicator(
       onRefresh: () async {
         _recargar();
@@ -154,7 +244,7 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
       },
       child: Angosto(
         child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 32), children: [
-          if (atencion.isNotEmpty)
+          if (atencion.isNotEmpty && _filtro != Semaforo.atencion)
             Card(
               color: const Color(0xFFFFEBEE),
               child: Column(children: [
@@ -170,48 +260,30 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
                   TextButton(onPressed: () => setState(() => _filtro = Semaforo.atencion), child: Text('Ver las ${atencion.length}')),
               ]),
             ),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            ChoiceChip(
-              label: Text('Todos (${delCliente.length})'),
-              selected: _filtro == null,
-              onSelected: (_) => setState(() => _filtro = null),
-            ),
-            for (final s in Semaforo.values)
-              if ((cuenta[s] ?? 0) > 0 || _filtro == s)
-                ChoiceChip(
-                  avatar: CircleAvatar(backgroundColor: s.color, radius: 6),
-                  label: Text('${s.titulo} (${cuenta[s] ?? 0})'),
-                  selected: _filtro == s,
-                  onSelected: (v) => setState(() => _filtro = v ? s : null),
-                ),
-          ]),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Folio, caja, referencia o ruta', isDense: true),
-                onChanged: (v) => setState(() => _q = v),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: DropdownButton<String?>(
-                isExpanded: true,
-                value: clientes.contains(_cliente) ? _cliente : null,
-                hint: const Text('Todos los clientes'),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('Todos los clientes')),
-                  for (final c in clientes) DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (v) => setState(() => _cliente = v),
-              ),
-            ),
-          ]),
+          encabezado,
           const SizedBox(height: 8),
           if (lista.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Sin servicios'))),
-          for (final m in lista) _Renglon(m: m, alTocar: () => _abrir(m)),
+          for (final m in lista) _tarjeta(m),
         ]),
       ),
+    );
+  }
+
+  Widget _tarjeta(Fila m, {bool compacta = false}) {
+    final s = semaforoDe(m)!;
+    final tema = Theme.of(context);
+    return TarjetaOps(
+      m: m,
+      compacta: compacta,
+      alTocar: () => _abrir(m),
+      etiqueta: Etiqueta(s.titulo, s.color),
+      extra: [
+        Etiqueta(fechaCorta(texto(m['fecha'])), Colors.blueGrey, icono: Icons.event_outlined),
+        if (m['precio'] != null)
+          Etiqueta(dinero(m['precio'], '${m['moneda'] ?? 'USD'}'), const Color(0xFF2E7D32), icono: Icons.attach_money),
+        if ((m['documentos'] as num? ?? 0) > 0)
+          Etiqueta('${m['documentos']}', tema.colorScheme.outline, icono: Icons.attach_file),
+      ],
     );
   }
 
@@ -252,65 +324,6 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
     final l = DateTime.tryParse(texto(m['hora_llegada']))?.toLocal();
     final h = DateTime.now();
     return l != null && l.year == h.year && l.month == h.month && l.day == h.day;
-  }
-}
-
-class _Renglon extends StatelessWidget {
-  final Fila m;
-  final VoidCallback alTocar;
-  const _Renglon({required this.m, required this.alTocar});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = semaforoDe(m)!;
-    final tema = Theme.of(context);
-    return Card(
-      child: InkWell(
-        onTap: alTocar,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          decoration: BoxDecoration(border: Border(left: BorderSide(color: s.color, width: 5))),
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(
-                child: Text('${m['folio']} · ${texto(m['cliente']).isEmpty ? 'Sin cliente' : m['cliente']}',
-                    style: tema.textTheme.titleSmall, overflow: TextOverflow.ellipsis),
-              ),
-              Etiqueta(s.titulo, s.color),
-            ]),
-            const SizedBox(height: 4),
-            Text([
-              tiposMovimiento[m['tipo']] ?? '',
-              if (texto(m['caja']).isNotEmpty) 'Caja ${m['caja']}',
-              if (texto(m['guia']).isNotEmpty) 'Ref ${m['guia']}',
-              fechaCorta(texto(m['fecha'])),
-              if (m['hora_cita'] != null) 'Cita ${texto(m['hora_cita']).substring(0, 5)}',
-            ].join(' · ')),
-            if (rutaTexto(m).isNotEmpty) Text(rutaTexto(m), style: tema.textTheme.bodySmall),
-            if (s == Semaforo.atencion) Text(motivoAtencion(m), style: TextStyle(color: s.color, fontWeight: FontWeight.w600)),
-            Row(children: [
-              Expanded(
-                child: Text(
-                  [
-                    estadosOp[m['estado_op']] ?? '',
-                    if (texto(m['unidad']).isNotEmpty) 'Tracto ${m['unidad']}',
-                    if (texto(m['operador']).isNotEmpty) texto(m['operador']),
-                  ].join(' · '),
-                  style: tema.textTheme.bodySmall,
-                ),
-              ),
-              if (m['precio'] != null) Text(dinero(m['precio'], '${m['moneda'] ?? 'USD'}'), style: tema.textTheme.bodySmall),
-              if ((m['documentos'] as num? ?? 0) > 0) ...[
-                const SizedBox(width: 6),
-                Icon(Icons.attach_file, size: 14, color: tema.colorScheme.outline),
-                Text('${m['documentos']}', style: tema.textTheme.bodySmall),
-              ],
-            ]),
-          ]),
-        ),
-      ),
-    );
   }
 }
 

@@ -289,3 +289,32 @@ Quién hace qué:
 - Se quitó **Llamadas de clientes** de la app (menú, botón en el detalle, pestaña en la ficha
   del cliente y columnas de llamadas/reclamos en los indicadores). La tabla `ops_llamadas` y
   sus funciones quedan en la base sin uso; no hace falta migración.
+
+## 3.6.0 · Permisos de alta, jornada por días, amarre y tableros nuevos
+
+Migración **66** (`20270130000066_operaciones_permisos_jornada_amarre.sql`).
+
+- **Quién crea qué**
+  - Servicio a cliente, supervisor y manager crean los servicios de STX (transfer, colocaciones,
+    viajes nacionales, asignaciones de TSI y servicios armados).
+  - Servicio a cliente ya **no** asigna tracto ni operador ni captura trompos; la caja es opcional.
+  - Despacho completa lo que falta (caja, tracto, operadores, documentos) y despacha. Solo crea
+    trompos y cruces de otras líneas (Millennial, Jigsaw), a mano o con Pegar lista.
+  - El servidor lo valida (`_ops_crea_stx`, `ops_guardar_movimiento`, `ops_guardar_orden`).
+- **LAYOUT PENDING bloqueado**: un cruce no avanza de LAYOUT PENDING sin caja, tracto y operador
+  (y el segundo operador en B1). Puede cambiar en el futuro.
+- **⏭ pide confirmación** ("¿Avanzar folio? pasar de X a Y").
+- **Jornada por rango**: "Varios días (vacaciones…)" marca o quita hasta 93 días seguidos
+  (`ops_guardar_jornada_rango`); la jornada muestra "Del … al …".
+- **Operadores de operaciones**: marca `operadores.opera_stx`. Solo los marcados salen en la
+  jornada y para asignar. Se marcaron solos los que ya tenían movimientos, jornada o unidad asignada.
+  El supervisor los administra en "Operadores de operaciones".
+- **Altas para el supervisor/manager de operaciones**: alta y edición de operadores (tipo,
+  documentos, unidad asignada, baja) y de unidades (datos y documentos), sin OT ni cosas de taller.
+- **Equipo de amarre**: servicio a cliente indica si lleva bandas, gatas, cadenas, barras o lonas y
+  cuántas (`ops_movimientos.amarre`, `ops_amarre`). Sale en el detalle, la tarjeta, las plantillas
+  y los mensajes de Asignación y Docs listos ("Llevar: …").
+- **Tableros nuevos** (cruces, nacional y Mi tablero de servicio): contadores grandes tocables
+  (Por asignar, Docs pendientes, En ruta, Atención, Entregados); tarjetas con barra de color por
+  etapa, caja en grande, ruta con íconos, tracto/operador y lo que falta en rojo; en PC, vista en
+  columnas por etapa (Por asignar → Docs → Listos → En ruta → Entregado).

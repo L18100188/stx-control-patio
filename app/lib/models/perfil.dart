@@ -68,6 +68,14 @@ class Perfil {
   bool get facturaOps =>
       esAdmin || modulos.any((m) => const {'ops_consulta', 'ops_supervisor', 'ops_manager'}.contains(m));
 
+  /// Supervisor o manager de operaciones (o admin): altas de operadores y unidades,
+  /// quién opera para STX, forzar asignaciones.
+  bool get supervisaOps => esAdmin || modulos.any((m) => const {'ops_supervisor', 'ops_manager'}.contains(m));
+
+  /// Crea servicios de STX (transfer, colocaciones, nacionales): servicio a cliente,
+  /// supervisor, manager y admin. Despacho solo crea trompos y cruces de otras líneas.
+  bool get creaStx => comercialOps;
+
   bool get esServicioCliente => !operaCruces && modulos.contains('ops_servicio');
 
   bool get autorizaAnomalias => esAdmin || (rol == Rol.despachador && puedeAutorizar);

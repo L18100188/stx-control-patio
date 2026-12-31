@@ -28,7 +28,9 @@ class _JornadaScreenState extends State<JornadaScreen> {
     _cargar();
   }
 
-  void _cargar() => _datos = widget.fuente.recursos(_fecha, widget.area);
+  void _cargar() {
+    _datos = widget.fuente.recursos(_fecha, widget.area);
+  }
   void _recargar() => setState(_cargar);
 
   Future<void> _cambiar(Fila o, String? estado) async {
@@ -39,6 +41,16 @@ class _JornadaScreenState extends State<JornadaScreen> {
     }
     if (!mounted) return;
     if (await intentar(context, () => widget.fuente.guardarJornada('${o['id']}', _fecha, estado, nota: nota))) _recargar();
+  }
+
+  /// Varios días seguidos (vacaciones, incapacidad) o quitar un rango.
+  Future<void> _rango(Fila o) async {
+    final r = await showDialog<_Rango>(context: context, builder: (_) => _DialogoRango(nombre: '${o['nombre']}', desde: _fecha));
+    if (r == null || !mounted) return;
+    if (await intentar(context, () => widget.fuente.guardarJornadaRango('${o['id']}', r.desde, r.hasta, r.estado, nota: r.nota),
+        exito: r.estado == null ? 'Rango quitado' : '${estadosJornada[r.estado]} del ${_diaMes(r.desde)} al ${_diaMes(r.hasta)}')) {
+      _recargar();
+    }
   }
 
   Future<String?> _pedirNota(String titulo) async {
@@ -117,19 +129,109 @@ class _JornadaScreenState extends State<JornadaScreen> {
         subtitle: Text([
           if (o['linea'] != null) '${o['linea']}',
           if ((o['movimientos'] as num? ?? 0) > 0) '${o['movimientos']} movimiento(s)',
+          if (_textoRango(o) != null) _textoRango(o)!,
           if (o['jornada_nota'] != null) '${o['jornada_nota']}',
           ...bloqueos.map((b) => '$b'),
         ].join(' · ')),
         trailing: PopupMenuButton<String>(
           tooltip: 'Cambiar estado del día',
-          onSelected: (v) => _cambiar(o, v == 'quitar' ? null : v),
+          onSelected: (v) => v == 'rango' ? _rango(o) : _cambiar(o, v == 'quitar' ? null : v),
           itemBuilder: (_) => [
             for (final x in estadosJornada.entries) PopupMenuItem(value: x.key, child: Text(x.value)),
             if (e != null) const PopupMenuItem(value: 'quitar', child: Text('Quitar marca')),
+            const PopupMenuDivider(),
+            const PopupMenuItem(value: 'rango', child: Text('Varios días (vacaciones…)')),
           ],
           child: Etiqueta(estadosJornada[e] ?? 'Disponible', colorJornada(e)),
         ),
       ),
+    );
+  }
+}
+
+/// "Del 3 ene al 10 ene" cuando el estado dura más de un día.
+String? _textoRango(Fila o) {
+  final d = DateTime.tryParse('${o['jornada_desde'] ?? ''}');
+  final h = DateTime.tryParse('${o['jornada_hasta'] ?? ''}');
+  if (o['jornada'] == null || d == null || h == null || d == h) return null;
+  return 'Del ${_diaMes(d)} al ${_diaMes(h)}';
+}
+
+const _meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+String _diaMes(DateTime d) => '${d.day} ${_meses[d.month - 1]}';
+
+class _Rango {
+  final DateTime desde, hasta;
+  final String? estado;
+  final String? nota;
+  const _Rango(this.desde, this.hasta, this.estado, this.nota);
+}
+
+class _DialogoRango extends StatefulWidget {
+  final String nombre;
+  final DateTime desde;
+  const _DialogoRango({required this.nombre, required this.desde});
+  @override
+  State<_DialogoRango> createState() => _DialogoRangoState();
+}
+
+class _DialogoRangoState extends State<_DialogoRango> {
+  late DateTime _desde = widget.desde;
+  late DateTime _hasta = widget.desde.add(const Duration(days: 6));
+  String? _estado = 'vacaciones';
+  final _nota = TextEditingController();
+
+  @override
+  void dispose() {
+    _nota.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dias = _hasta.difference(_desde).inDays + 1;
+    final error = dias < 1 ? '"Hasta" va después de "desde"' : dias > 93 ? 'Máximo 93 días' : null;
+    return AlertDialog(
+      title: Text(widget.nombre),
+      content: SizedBox(
+        width: 380,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          DropdownButtonFormField<String?>(
+            isExpanded: true,
+            initialValue: _estado,
+            decoration: const InputDecoration(labelText: 'Estado'),
+            items: [
+              for (final x in estadosJornada.entries) DropdownMenuItem(value: x.key, child: Text(x.value)),
+              const DropdownMenuItem(value: null, child: Text('Quitar marca de esos días')),
+            ],
+            onChanged: (v) => setState(() => _estado = v),
+          ),
+          const SizedBox(height: 8),
+          CampoFecha(etiqueta: 'Desde', valor: fechaIso(_desde),
+              alCambiar: (v) {
+                if (v != null) setState(() => _desde = DateTime.parse(v));
+              }),
+          const SizedBox(height: 8),
+          CampoFecha(etiqueta: 'Hasta', valor: fechaIso(_hasta),
+              alCambiar: (v) {
+                if (v != null) setState(() => _hasta = DateTime.parse(v));
+              }),
+          const SizedBox(height: 8),
+          if (_estado != null)
+            TextField(controller: _nota, decoration: const InputDecoration(labelText: 'Nota (opcional)')),
+          const SizedBox(height: 8),
+          Text(error ?? '$dias día(s)', style: TextStyle(color: error != null ? Colors.red : null)),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(
+          onPressed: error != null
+              ? null
+              : () => Navigator.pop(context, _Rango(_desde, _hasta, _estado, _estado == null ? null : _nota.text.trim())),
+          child: const Text('Guardar'),
+        ),
+      ],
     );
   }
 }

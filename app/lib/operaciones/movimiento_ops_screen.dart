@@ -117,6 +117,8 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   List<Fila> _catPlantillas = const [];
   final _precio = TextEditingController();
   String _moneda = 'USD';
+  // Equipo de amarre (lo pide servicio a cliente): {'bandas': 2, 'gatas': 1}
+  final Map<String, int> _amarre = {};
   Object? _error;
   bool _guardando = false;
 
@@ -134,7 +136,12 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   bool get _conAvc => _cruceT != null; // colocación, trompo y nacional no llevan AVC
   String? get _ordenId => widget.ordenId ?? (widget.copiar ? null : widget.inicial?['orden_id'] as String?);
   /// Las secciones extra solo se arman en un alta suelta (no en edición ni en tramos de una orden).
-  bool get _armable => _id == null && _ordenId == null;
+  bool get _armable => _id == null && _ordenId == null && !_soloDespacho;
+  /// Despachador sin permiso para crear servicios STX: en un alta solo trompos y
+  /// cruces de otras líneas (Millennial, Jigsaw); lo demás lo crea servicio a cliente.
+  bool get _soloDespacho => !FuenteOps.comercial && !widget.servicio && _id == null && _ordenId == null;
+  bool _esLineaStx(String? id) =>
+      id != null && _de('lineas').any((l) => '${l['id']}' == id && '${l['nombre']}'.trim().toUpperCase() == 'STX');
   Fila? get _recursos => _rec[_area];
   List<_Tramo> get _tramos => [_t, ?_otro, ?_reg];
 
@@ -146,7 +153,10 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     final area = widget.area ?? m?['area'] as String? ?? 'americano';
     _t = _Tramo(
         area: area,
-        tipo: widget.tipoInicial ?? (area == 'nacional' ? 'viaje_nacional' : 'cruce_transfer'),
+        tipo: widget.tipoInicial ??
+            (area == 'nacional'
+                ? (m == null && widget.ordenId == null && !FuenteOps.comercial && !widget.servicio ? 'trompo' : 'viaje_nacional')
+                : 'cruce_transfer'),
         fecha: DateTime(h.year, h.month, h.day));
     if (m != null) {
       _t.tipo = m['tipo'] as String? ?? _t.tipo;
@@ -162,6 +172,11 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       _lineaId = m['linea_id'] as String?;
       _cliente.text = texto(m['cliente']);
       if (!widget.copiar && m['precio'] != null) _precio.text = '${m['precio']}';
+      if (m['amarre'] is Map) {
+        (m['amarre'] as Map).forEach((k, v) {
+          if (v is num && v > 0) _amarre['$k'] = v.toInt();
+        });
+      }
       _moneda = m['moneda'] as String? ?? 'USD';
       _t.origen = _nulo(texto(m['origen']));
       _t.destino = _nulo(texto(m['destino']));
@@ -269,6 +284,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         'linea_id': _lineaId,
         'cliente': _cliente.text.trim(),
         'notas': _notas.text.trim(),
+        if (_amarre.isNotEmpty) 'amarre': Map.of(_amarre),
         'servicio_completo': _otro != null,
         if (_otro != null) ...{'otro_origen': _otro!.origen, 'otro_destino': _otro!.destino},
         'redondo': _reg != null,
@@ -332,6 +348,8 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       _t.carga = d['carga'] as String? ?? _t.carga;
       _t.origen = d['origen'] as String?;
       _t.destino = d['destino'] as String?;
+      _amarre.clear();
+      if (d['amarre'] is Map) (d['amarre'] as Map).forEach((k, v) => _amarre['$k'] = (v as num).toInt());
       _t.paradas
         ..clear()
         ..addAll([for (final x in (d['paradas'] as List? ?? const [])) '$x']);
@@ -442,7 +460,12 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       };
 
   String? _faltante() {
-    if (!_esTrompo && _caja.text.trim().isEmpty) return _externo ? 'Escribe la caja' : 'Escribe la caja (o elige Trompo)';
+    // La caja puede quedar pendiente (despacho la completa antes de avanzar de LAYOUT PENDING);
+    // el transfer externo sí la necesita para marcarse solo en caseta.
+    if (_externo && _caja.text.trim().isEmpty) return 'Escribe la caja';
+    if (_soloDespacho && !_esTrompo && (_lineaId == null || _esLineaStx(_lineaId))) {
+      return 'Elige la línea (Millennial o Jigsaw). Los servicios de STX los crea servicio a cliente o el supervisor';
+    }
     for (final t in _tramos) {
       if (t.tipo != 'trompo' && (t.origen == null || t.destino == null)) {
         return 'Elige el origen y el destino${t == _t ? '' : (t == _reg ? ' del regreso' : (t.esViaje ? ' de la sección nacional' : ' del cruce'))}';
@@ -480,6 +503,9 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         if (!mounted) return;
         final tr = [for (final x in (r['tramos'] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
         await _guardarPrecio(tr.where((x) => x['tipo'] == 'viaje_nacional').firstOrNull?['id'] ?? tr.firstOrNull?['id']);
+        for (final x in tr) {
+          if (!esExterno('${x['tipo']}')) await _guardarAmarre(x['id']);
+        }
         if (!mounted) return;
         final n = tr.length;
         avisar(context, '${r['folio']} guardado con $n tramos');
@@ -487,6 +513,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       } else {
         final r = await _f.guardar(_datos(_t));
         await _guardarPrecio(r['id']);
+        await _guardarAmarre(r['id']);
         if (!mounted) return;
         final avisos = [for (final x in (r['avisos'] as List? ?? const [])) '$x'];
         avisar(context, '${r['folio']} guardado${avisos.isEmpty ? '' : ' · revisa: ${avisos.join('; ')}'}');
@@ -496,6 +523,21 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       if (mounted) avisar(context, mensajeDeError(e));
     } finally {
       if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  /// Equipo de amarre: solo se manda si cambió (o si es alta y lleva).
+  Future<void> _guardarAmarre(Object? id) async {
+    if (id == null || _esTrompo) return;
+    final antes = <String, int>{};
+    final a = widget.copiar ? null : widget.inicial?['amarre'];
+    if (a is Map) a.forEach((k, v) => antes['$k'] = (v as num).toInt());
+    final igual = antes.length == _amarre.length && _amarre.entries.every((e) => antes[e.key] == e.value);
+    if (igual) return;
+    try {
+      await _f.guardarAmarre('$id', Map.of(_amarre));
+    } catch (e) {
+      if (mounted) avisar(context, 'Guardado, pero el equipo de amarre no: ${mensajeDeError(e)}');
     }
   }
 
@@ -703,9 +745,16 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
 
   List<Widget> _campos() {
     final clientes = [for (final c in (_recursos?['clientes'] as List? ?? const [])) '$c'];
+    // Servicio a cliente no captura trompos; despacho sin permiso de STX solo trompos y cruces de otras líneas.
     final tipos = _nacional
-        ? (_id != null && esExterno(_tipo) ? tiposNacional : const ['viaje_nacional', 'colocacion', 'trompo'])
-        : (widget.servicio ? const ['cruce_transfer', 'colocacion', 'trompo'] : tiposAmericano);
+        ? (_id != null && esExterno(_tipo)
+            ? tiposNacional
+            : (widget.servicio
+                ? const ['viaje_nacional', 'colocacion']
+                : (_soloDespacho ? const ['trompo'] : const ['viaje_nacional', 'colocacion', 'trompo'])))
+        : (widget.servicio
+            ? const ['cruce_transfer', 'colocacion']
+            : (_soloDespacho ? const ['cruce_transfer', 'cruce_b1', 'trompo'] : tiposAmericano));
     final estilo = Theme.of(context).textTheme.titleSmall;
     return [
       // Servicio a cliente y tramos de una orden eligen el área; despacho usa la de su tablero
@@ -728,6 +777,12 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         const SizedBox(height: 12),
       ],
       Text('Tipo', style: estilo),
+      if (_soloDespacho)
+        Text(
+            _nacional
+                ? 'Despacho nacional captura trompos. Los viajes y colocaciones de STX los crea servicio a cliente o el supervisor; tú los completas y despachas.'
+                : 'Aquí capturas cruces de Millennial o Jigsaw y trompos. Los servicios de STX los crea servicio a cliente o el supervisor; tú los completas y despachas.',
+            style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 6),
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final t in tipos)
@@ -776,7 +831,9 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             labelText: _externo ? 'Transfer externo (línea)' : 'Línea', helperText: 'Las mismas de "Líneas de caseta"'),
         items: [
           const DropdownMenuItem(value: null, child: Text('Sin línea')),
-          for (final l in _de('lineas')) DropdownMenuItem(value: '${l['id']}', child: Text('${l['nombre']}')),
+          for (final l in _de('lineas'))
+            if (!(_soloDespacho && !_esTrompo && _esLineaStx('${l['id']}')) || l['id'] == _lineaId)
+              DropdownMenuItem(value: '${l['id']}', child: Text('${l['nombre']}')),
         ],
         onChanged: widget.servicio && !_externo ? null : (v) => setState(() => _lineaId = v),
       ),
@@ -805,7 +862,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             child: TextField(
               controller: _caja,
               textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(labelText: 'Caja *'),
+              decoration: InputDecoration(labelText: _externo ? 'Caja *' : 'Caja', helperText: _externo ? null : 'Puede quedar pendiente'),
               onChanged: (_) => _revisar(),
             ),
           ),
@@ -955,7 +1012,51 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         textCapitalization: TextCapitalization.sentences,
         decoration: const InputDecoration(labelText: 'Notas'),
       ),
+      if (!_esTrompo && !_externo) ..._campoAmarre(),
       if (_ponePrecio) ..._campoPrecio(),
+    ];
+  }
+
+  /// ¿Lleva equipo de amarre? Cuántas bandas, gatas, etc. (1 o 2 casi siempre).
+  List<Widget> _campoAmarre() {
+    final lleva = _amarre.isNotEmpty;
+    return [
+      const SizedBox(height: 12),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        secondary: const Icon(Icons.link),
+        title: const Text('Equipo de amarre'),
+        subtitle: Text(lleva ? textoAmarre(_amarre) : 'No lleva (bandas, gatas, cadenas…)'),
+        value: lleva,
+        onChanged: (v) => setState(() {
+          _amarre.clear();
+          if (v) _amarre['bandas'] = 2;
+        }),
+      ),
+      if (lleva)
+        for (final e in equiposAmarre.entries)
+          Padding(
+            padding: const EdgeInsets.only(left: 8, bottom: 4),
+            child: Row(children: [
+              SizedBox(width: 130, child: Text(e.value)),
+              Expanded(
+                child: Wrap(spacing: 6, children: [
+                  for (final n in const [0, 1, 2, 3, 4])
+                    ChoiceChip(
+                      label: Text(n == 0 ? 'No' : '$n'),
+                      selected: (_amarre[e.key] ?? 0) == n,
+                      onSelected: (_) => setState(() {
+                        if (n == 0) {
+                          _amarre.remove(e.key);
+                        } else {
+                          _amarre[e.key] = n;
+                        }
+                      }),
+                    ),
+                ]),
+              ),
+            ]),
+          ),
     ];
   }
 
@@ -1133,7 +1234,8 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           ),
         ),
       ]),
-      if (!externo) ...[
+      // Desde 3.6.0 servicio a cliente no asigna: tracto y operadores los pone despacho
+      if (!externo && !widget.servicio) ...[
         const SizedBox(height: 12),
         Text(t.area == 'nacional' ? 'Asignación (tractos y operadores de nacional)' : 'Asignación (tractos y operadores de cruce)',
             style: Theme.of(context).textTheme.bodySmall),

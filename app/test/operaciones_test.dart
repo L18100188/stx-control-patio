@@ -8,9 +8,12 @@ import 'package:stx_control_patio/operaciones/detalle_ops_screen.dart';
 import 'package:stx_control_patio/operaciones/lista_pegada.dart';
 import 'package:stx_control_patio/operaciones/mensajes_ops.dart';
 import 'package:stx_control_patio/operaciones/movimiento_ops_screen.dart';
+import 'package:stx_control_patio/operaciones/jornada_screen.dart';
+import 'package:stx_control_patio/operaciones/operadores_stx_screen.dart';
 import 'package:stx_control_patio/operaciones/ordenes_screen.dart';
 import 'package:stx_control_patio/operaciones/pegar_lista_screen.dart';
 import 'package:stx_control_patio/operaciones/reportes_ops_screen.dart';
+import 'package:stx_control_patio/operaciones/tablero_comun.dart';
 import 'package:stx_control_patio/operaciones/tablero_cruces_screen.dart';
 import 'package:stx_control_patio/operaciones/turno_ops_screen.dart';
 import 'package:stx_control_patio/theme.dart';
@@ -102,11 +105,47 @@ class FuenteFija extends FuenteOps {
 
   @override
   Future<Map<String, dynamic>> reporte(DateTime desde, DateTime hasta, {String? area}) async => _fila('ops_reporte');
+
+  final amarres = <String>[];
+  @override
+  Future<void> guardarAmarre(String id, Map<String, int>? amarre) async => amarres.add('$id:$amarre');
+
+  @override
+  Future<void> guardarJornadaRango(String operador, DateTime desde, DateTime hasta, String? estado, {String? nota}) async =>
+      estados.add('rango:$operador:${desde.day}-${hasta.day}:$estado:$nota');
+
+  @override
+  Future<List<Map<String, dynamic>>> operadoresStx() async => [
+        {'id': 'op-1', 'nombre': 'Operador Prueba Uno', 'linea': 'STX', 'tipo': 'transfer', 'opera_stx': true},
+        {'id': 'op-2', 'nombre': 'Operador Caseta', 'linea': 'OTRA', 'tipo': 'nacional', 'opera_stx': false},
+      ];
+
+  @override
+  Future<void> marcarOperaStx(String id, bool valor) async => estados.add('stx:$id:$valor');
+}
+
+/// Tablero con un cruce en LAYOUT PENDING sin asignar y otro con documentos en proceso.
+class FuenteDocs extends FuenteFija {
+  @override
+  Future<List<Map<String, dynamic>>> tablero(DateTime desde, DateTime hasta, {String? area}) async => [
+        {'id': 'm-1', 'folio': 'M-000101', 'tipo': 'cruce_transfer', 'estado_op': 'pendiente', 'estado_docs': 'layout_pending',
+         'caja': null, 'linea': 'STX', 'cliente': 'CLIENTE PRUEBA', 'origen': 'STX', 'destino': 'PROTRANS',
+         'amarre': {'bandas': 2}},
+        {'id': 'm-2', 'folio': 'M-000102', 'tipo': 'cruce_transfer', 'estado_op': 'asignado', 'estado_docs': 'layout_email',
+         'caja': 'CJ-9', 'unidad_id': 'u-1', 'unidad': 'OPS-T1', 'operador_id': 'o-1', 'operador': 'Ops Cruce Uno',
+         'linea': 'MILLENNIAL', 'origen': 'STX', 'destino': 'PROTRANS'},
+        {'id': 'm-3', 'folio': 'M-000103', 'tipo': 'trompo', 'estado_op': 'en_camino', 'unidad': 'OPS-T2', 'operador': 'Ops Cruce Dos',
+         'ultimo_seguimiento': {'tipo': 'rojo', 'en': '2026-12-31T10:00:00Z'}},
+      ];
 }
 
 Widget _app(Widget w) => MaterialApp(theme: temaStx(Brightness.light), home: w);
 
 void main() {
+  // Las altas de servicios STX las hace servicio a cliente o el supervisor: por omisión
+  // las pruebas corren como supervisor; el despachador limitado tiene su propia prueba.
+  setUp(() => FuenteOps.comercial = true);
+  tearDown(() => FuenteOps.comercial = false);
   group('Lista pegada', () {
     test('Con encabezado separado por tabuladores', () {
       final l = leerLista('UNIDAD\tTEAM\tCAJA\tPLACAS\tVIN\tGUÍA\tLÍNEA\tDESTINO\tCLIENTE\tFECHA\n'
@@ -233,18 +272,19 @@ void main() {
     await t.pumpWidget(_app(MovimientoOpsScreen(fuente: f)));
     await t.pump(const Duration(milliseconds: 100));
     expect(t.takeException(), isNull);
-    expect(find.text('Caja *'), findsOneWidget);
+    expect(find.text('Caja'), findsOneWidget);
+    expect(find.text('Puede quedar pendiente'), findsOneWidget);
     expect(find.text('AVC'), findsOneWidget);
 
     await t.tap(find.text('Trompo'));
     await t.pump();
-    expect(find.text('Caja *'), findsNothing);
+    expect(find.text('Caja'), findsNothing);
     expect(find.text('AVC'), findsNothing);
 
     await t.tap(find.text('Cruce B1'));
     await t.pump();
     expect(find.text('Operador 2 (team)'), findsOneWidget);
-    await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'cj-77');
+    await t.enterText(find.widgetWithText(TextField, 'Caja'), 'cj-77');
     await t.tap(find.text('Guardar'));
     await t.pump(const Duration(milliseconds: 500));
     expect(f.guardados, isEmpty, reason: 'origen y destino son obligatorios');
@@ -360,7 +400,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('Servicio a cliente: solicitud de STX con asignación, sin autorización', (t) async {
+  testWidgets('Servicio a cliente: solicitud de STX sin asignación, sin trompos ni autorización', (t) async {
     await t.binding.setSurfaceSize(const Size(420, 1600));
     addTearDown(() => t.binding.setSurfaceSize(null));
     final f = FuenteFija();
@@ -370,9 +410,11 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('Nueva solicitud'), findsOneWidget);
     expect(find.text('Cruce B1'), findsNothing);
-    expect(find.text('Asignación (tractos y operadores de cruce)'), findsOneWidget);
+    expect(find.text('Trompo'), findsNothing);
+    expect(find.text('Asignación (tractos y operadores de cruce)'), findsNothing);
+    expect(find.text('Tracto'), findsNothing);
     expect(find.text('Autorización'), findsNothing);
-    await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'SC-1');
+    expect(find.text('Equipo de amarre'), findsOneWidget);
     await _lugar(t, 'Origen', 'STX');
     await _lugar(t, 'Destino', 'PROTRANS');
     await t.tap(find.text('Guardar'));
@@ -509,7 +551,7 @@ void main() {
       expect(t.takeException(), isNull);
       expect(find.text('AVC'), findsNothing);
       expect(find.text('Carta porte lista'), findsOneWidget);
-      await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'CJ-5');
+      await t.enterText(find.widgetWithText(TextField, 'Caja'), 'CJ-5');
       await _lugar(t, 'Origen', 'STX');
       await _lugar(t, 'Destino', 'PROTRANS');
       await t.tap(find.text('Agregar stop'));
@@ -539,7 +581,7 @@ void main() {
       final f = FuenteFija();
       await t.pumpWidget(_app(MovimientoOpsScreen(fuente: f)));
       await t.pump(const Duration(milliseconds: 100));
-      await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'CJ-SC');
+      await t.enterText(find.widgetWithText(TextField, 'Caja'), 'CJ-SC');
       await _lugar(t, 'Origen', 'STX');
       await _lugar(t, 'Destino', 'PROTRANS');
       await t.tap(find.text('Servicio completo (+ nacional)'));
@@ -572,7 +614,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
       await t.tap(find.text('Impo'));
       await t.pump();
-      await t.enterText(find.widgetWithText(TextField, 'Caja *'), 'CJ-N');
+      await t.enterText(find.widgetWithText(TextField, 'Caja'), 'CJ-N');
       await _lugar(t, 'Origen', 'STX');
       await _lugar(t, 'Destino', 'BODEGA QRO');
       expect(find.text('México · QUERÉTARO · El Marqués · Parque Industrial 1'), findsOneWidget);
@@ -648,6 +690,160 @@ void main() {
       expect(f.estados.single, endsWith(':Revisar OS-C2'));
     });
   });
+
+  group('3.6.0', () {
+    test('Etapas, faltantes y equipo de amarre', () {
+      expect(etapaDe({'estado_op': 'pendiente', 'estado_docs': 'layout_pending'}), Etapa.porAsignar);
+      expect(etapaDe({'estado_op': 'asignado', 'estado_docs': 'layout_email'}), Etapa.docs);
+      expect(etapaDe({'estado_op': 'asignado', 'estado_docs': 'ready'}), Etapa.listos);
+      expect(etapaDe({'estado_op': 'asignado'}), Etapa.listos);
+      expect(etapaDe({'estado_op': 'cruzando'}), Etapa.enRuta);
+      expect(etapaDe({'estado_op': 'entregado'}), Etapa.entregado);
+      expect(faltantesDe({'tipo': 'cruce_b1', 'caja': 'C1', 'unidad': 'T1', 'operador': 'Uno'}), ['operador 2']);
+      expect(faltantesDe({'tipo': 'trompo'}), ['tracto', 'operador']);
+      expect(faltantesDe({'tipo': 'recepcion_externo', 'caja': 'C1'}), isEmpty);
+      expect(textoAmarre({'bandas': 2, 'gatas': 1}), '2 bandas, 1 gatas');
+      expect(textoAmarre(null), '');
+      final msg = armarMensaje(TipoMensaje.asignacion, [
+        {'folio': 'M-1', 'tipo': 'trompo', 'carga': 'trompo', 'amarre': {'bandas': 2}}
+      ]);
+      expect(msg, contains('Llevar: 2 bandas'));
+    });
+
+    testWidgets('Despachador: solo trompos y cruces de otras líneas; STX lo crea servicio', (t) async {
+      FuenteOps.comercial = false;
+      await t.binding.setSurfaceSize(const Size(420, 1800));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija();
+      await t.pumpWidget(_app(MovimientoOpsScreen(fuente: f)));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      expect(find.text('Colocación'), findsNothing);
+      expect(find.text('Trompo'), findsOneWidget);
+      expect(find.textContaining('Los servicios de STX los crea servicio a cliente'), findsOneWidget);
+      expect(find.text('Servicio completo (+ nacional)'), findsNothing);
+      await _lugar(t, 'Origen', 'STX');
+      await _lugar(t, 'Destino', 'PROTRANS');
+      await t.tap(find.text('Guardar'));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(f.guardados, isEmpty, reason: 'sin línea (o STX) no se guarda');
+      await t.pump(const Duration(seconds: 5));
+
+      await t.pumpWidget(_app(MovimientoOpsScreen(key: const ValueKey('nac'), fuente: f, area: 'nacional')));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.text('Viaje nacional'), findsNothing);
+      expect(find.text('Trompo'), findsOneWidget);
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('Formulario: equipo de amarre se guarda con el movimiento', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija();
+      await t.pumpWidget(_app(MovimientoOpsScreen(fuente: f)));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.enterText(find.widgetWithText(TextField, 'Caja'), 'CJ-AM');
+      await _lugar(t, 'Origen', 'STX');
+      await _lugar(t, 'Destino', 'PROTRANS');
+      await t.ensureVisible(find.text('Equipo de amarre'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Equipo de amarre'));
+      await t.pumpAndSettle();
+      expect(find.text('Gatas'), findsOneWidget);
+      final fila = find.ancestor(of: find.text('Gatas'), matching: find.byType(Row)).first;
+      await t.tap(find.descendant(of: fila, matching: find.text('1')));
+      await t.pump();
+      await t.tap(find.text('Guardar'));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(f.guardados.single['caja'], 'CJ-AM');
+      expect(f.amarres.single, 'nuevo-1:{bandas: 2, gatas: 1}');
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('Tablero: contadores, lo que falta en rojo y ⏭ pide confirmación', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteDocs();
+      await t.pumpWidget(_app(TableroCrucesScreen(fuente: f, tiempoReal: false)));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      expect(find.text('Atención'), findsWidgets);
+      expect(find.text('Sin caja'), findsWidgets);
+      expect(find.text('Sin tracto'), findsOneWidget);
+      expect(find.text('Sin operador'), findsOneWidget);
+      expect(find.text('Amarre: 2 bandas'), findsOneWidget);
+      expect(find.text('Rojo en aduana'), findsOneWidget);
+
+      // LAYOUT PENDING sin asignar: no avanza
+      await t.tap(find.byTooltip('Siguiente estatus de documentos').first);
+      await t.pump();
+      expect(find.textContaining('primero completa: caja, tracto, operador'), findsOneWidget);
+      expect(f.estados, isEmpty);
+      await t.pump(const Duration(seconds: 5));
+
+      // Con todo asignado pregunta antes de avanzar
+      await t.tap(find.byTooltip('Siguiente estatus de documentos').last);
+      await t.pumpAndSettle();
+      expect(find.text('¿Avanzar M-000102?'), findsOneWidget);
+      await t.tap(find.text('Cancelar'));
+      await t.pumpAndSettle();
+      expect(f.estados, isEmpty);
+      await t.tap(find.byTooltip('Siguiente estatus de documentos').last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Avanzar'));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(f.estados, ['docs:paper_pending']);
+
+      // Tocar el contador filtra
+      await t.tap(find.text('En ruta').first);
+      await t.pump();
+      expect(find.text('1 de 3'), findsOneWidget);
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('Tablero en PC: vista en columnas por etapa', (t) async {
+      t.view.physicalSize = const Size(1400, 1000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(_app(TableroCrucesScreen(fuente: FuenteDocs(), tiempoReal: false)));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.byTooltip('Ver en columnas por etapa'));
+      await t.pump();
+      expect(t.takeException(), isNull);
+      expect(find.text('Listos para salir'), findsOneWidget);
+      expect(find.byTooltip('Ver como lista'), findsOneWidget);
+    });
+
+    testWidgets('Jornada por rango: vacaciones de varios días', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 1600));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final f = FuenteFija();
+      await t.pumpWidget(_app(JornadaScreen(fuente: f)));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.byTooltip('Cambiar estado del día').first);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Varios días (vacaciones…)'));
+      await t.pumpAndSettle();
+      expect(find.text('7 día(s)'), findsOneWidget);
+      await t.enterText(find.widgetWithText(TextField, 'Nota (opcional)'), 'Vacaciones');
+      await t.tap(find.text('Guardar'));
+      await t.pumpAndSettle();
+      expect(f.estados.single, startsWith('rango:'));
+      expect(f.estados.single, endsWith(':vacaciones:Vacaciones'));
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('Operadores de operaciones: el supervisor marca quién opera para STX', (t) async {
+      final f = FuenteFija();
+      await t.pumpWidget(_app(OperadoresStxScreen(fuente: f)));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.text('Operan para STX (1)'), findsOneWidget);
+      await t.tap(find.text('Operador Caseta'));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(f.estados, ['stx:op-2:true']);
+      expect(find.text('Operan para STX (2)'), findsOneWidget);
+    });
+  });
 }
 
 /// Fuente cuyos recursos traen la línea STX (como para servicio a cliente).
@@ -671,4 +867,5 @@ class _FuenteStx extends FuenteOps {
 
   @override
   Future<Map<String, dynamic>> guardar(Map<String, dynamic> p) => base.guardar(p);
+
 }

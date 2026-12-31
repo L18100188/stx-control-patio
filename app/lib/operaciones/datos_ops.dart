@@ -127,6 +127,33 @@ class FuenteOps {
   Future<void> guardarJornada(String operador, DateTime fecha, String? estado, {String? nota}) => _db.rpc(
       'ops_guardar_jornada',
       params: {'p_operador': operador, 'p_fecha': fechaIso(fecha), 'p_estado': estado, 'p_nota': nota});
+
+  /// Marca (o quita, con estado nulo) varios días seguidos: vacaciones, incapacidad…
+  Future<void> guardarJornadaRango(String operador, DateTime desde, DateTime hasta, String? estado, {String? nota}) =>
+      _db.rpc('ops_guardar_jornada_rango', params: {
+        'p_operador': operador, 'p_desde': fechaIso(desde), 'p_hasta': fechaIso(hasta), 'p_estado': estado, 'p_nota': nota});
+
+  /// Todos los operadores activos con su marca "Opera para STX" (supervisor).
+  Future<List<Fila>> operadoresStx() async => _lista(await _db.rpc('ops_operadores_stx'));
+
+  Future<void> marcarOperaStx(String id, bool valor) =>
+      _db.rpc('ops_marcar_opera_stx', params: {'p_id': id, 'p_valor': valor});
+
+  /// Equipo de amarre del movimiento: {'bandas': 2, 'gatas': 1}; nulo o vacío = no lleva.
+  Future<void> guardarAmarre(String id, Map<String, int>? amarre) =>
+      _db.rpc('ops_amarre', params: {'p_id': id, 'p_amarre': (amarre == null || amarre.isEmpty) ? null : amarre});
+}
+
+/// Equipo de amarre que servicio a cliente puede pedir.
+const equiposAmarre = {'bandas': 'Bandas', 'gatas': 'Gatas', 'cadenas': 'Cadenas', 'barras': 'Barras de carga', 'lonas': 'Lonas'};
+
+/// "2 bandas, 1 gata" (vacío si no lleva).
+String textoAmarre(dynamic a) {
+  if (a is! Map || a.isEmpty) return '';
+  return [
+    for (final e in a.entries)
+      '${e.value} ${(equiposAmarre[e.key] ?? '${e.key}').toLowerCase()}',
+  ].join(', ');
 }
 
 // ---------------------------------------------------------------------
@@ -472,4 +499,36 @@ String motivoAtencion(Fila m) {
     if (m['cita_estado'] == 'vencida') 'Cita vencida',
     if (m['cita_estado'] == 'en_riesgo') 'Cita en riesgo',
   ].join(' · ');
+}
+
+/// Lo que le falta a un movimiento para salir de LAYOUT PENDING / despacharse:
+/// caja, tracto y operador (en B1 también el segundo). Trompos no llevan caja;
+/// transfer externo no lleva tracto ni operador de STX.
+List<String> faltantesDe(Map m) {
+  final tipo = '${m['tipo']}';
+  if (tipo == 'recepcion_externo' || tipo == 'entrega_externo') {
+    return [if (texto(m['caja']).isEmpty) 'caja'];
+  }
+  return [
+    if (tipo != 'trompo' && texto(m['caja']).isEmpty) 'caja',
+    if (m['unidad_id'] == null && texto(m['unidad']).isEmpty) 'tracto',
+    if (m['operador_id'] == null && texto(m['operador']).isEmpty) 'operador',
+    if (tipo == 'cruce_b1' && m['operador2_id'] == null && texto(m['operador2']).isEmpty) 'operador 2',
+  ];
+}
+
+/// Pregunta "¿Seguro?" antes de un cambio. Devuelve true si confirma.
+Future<bool> confirmar(BuildContext context, {required String titulo, required String mensaje, String boton = 'Sí'}) async {
+  final r = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(titulo),
+      content: Text(mensaje),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(boton)),
+      ],
+    ),
+  );
+  return r == true;
 }

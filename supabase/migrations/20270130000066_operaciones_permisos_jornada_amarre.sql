@@ -645,6 +645,106 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 
+-- Supervisor y manager de operaciones: documentos de unidades, asignación de operador y bajas de operadores
+
+create or replace function guardar_documento(p jsonb) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare
+  v_id     uuid := (p ->> 'id')::uuid;
+  v_unidad uuid := (p ->> 'unidad_id')::uuid;
+  v_tipo   text := _texto(p, 'tipo');
+begin
+  perform _exigir(administro_taller() or _ops_superviso(), 'No tienes permiso para registrar documentos');
+  perform _exigir(exists (select 1 from unidades where id = v_unidad and propia), 'La unidad no es propia');
+  if v_id is null and v_tipo <> 'otro' then
+    select id into v_id from unidad_documentos where unidad_id = v_unidad and tipo = v_tipo;
+  end if;
+  if v_id is null then
+    insert into unidad_documentos (unidad_id, tipo, descripcion, folio, vence, notas, creado_por)
+    values (v_unidad, v_tipo, _texto(p, 'descripcion'), _texto(p, 'folio'), (p ->> 'vence')::date,
+            _texto(p, 'notas'), auth.uid())
+    returning id into v_id;
+  else
+    update unidad_documentos set
+      tipo = v_tipo, descripcion = _texto(p, 'descripcion'), folio = _texto(p, 'folio'),
+      vence = (p ->> 'vence')::date, notas = _texto(p, 'notas'), actualizado_en = now()
+    where id = v_id and unidad_id = v_unidad;
+    perform _exigir(found, 'El documento no existe');
+  end if;
+  perform _auditar('guardar_documento', 'unidad_documentos', v_id, p);
+  return v_id;
+exception when unique_violation then
+  raise exception using message = 'Esa unidad ya tiene ese documento; edítalo para renovarlo', errcode = 'P0001';
+end $$;
+
+create or replace function borrar_documento(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_fila unidad_documentos;
+begin
+  perform _exigir(administro_taller() or _ops_superviso(), 'No tienes permiso para borrar documentos');
+  delete from unidad_documentos where id = p_id returning * into v_fila;
+  perform _exigir(v_fila.id is not null, 'El documento no existe');
+  perform _auditar('borrar_documento', 'unidad_documentos', p_id, to_jsonb(v_fila));
+end $$;
+
+create or replace function asignar_operador(p_unidad uuid, p_operador uuid, p_nota text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_num        text;
+  v_antes_op   uuid := _operador_de(p_unidad);
+  v_antes_unid uuid;
+begin
+  perform _exigir(administro_taller() or _ops_superviso(), 'Solo taller asigna operadores');
+  select numero into v_num from unidades where id = p_unidad and propia and tipo = 'tractocamion' and baja_en is null;
+  perform _exigir(v_num is not null, 'Elige un tracto de STX activo');
+  perform _exigir(p_operador is null or exists (select 1 from operadores where id = p_operador and activo and propio),
+                  'Elige un operador de STX activo');
+  if p_operador is not distinct from v_antes_op then
+    return jsonb_build_object('sin_cambio', true);
+  end if;
+  select unidad_id into v_antes_unid from asignaciones_operador where operador_id = p_operador and hasta is null;
+  update asignaciones_operador set hasta = now()
+   where hasta is null and (unidad_id = p_unidad or operador_id = p_operador);
+  if p_operador is not null then
+    insert into asignaciones_operador (unidad_id, operador_id, nota)
+    values (p_unidad, p_operador, nullif(trim(coalesce(p_nota, '')), ''));
+  end if;
+  perform _auditar('asignar_operador', 'unidades', p_unidad,
+                   jsonb_build_object('operador', p_operador, 'antes', v_antes_op, 'dejo_unidad', v_antes_unid, 'nota', p_nota));
+  return jsonb_build_object(
+    'unidad', v_num,
+    'operador', (select nombre from operadores where id = p_operador),
+    'operador_anterior', (select nombre from operadores where id = v_antes_op),
+    'dejo_unidad', (select numero from unidades where id = v_antes_unid));
+end $$;
+
+create or replace function baja_operador(p_id uuid, p_motivo text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _exigir(administro_taller() or _ops_superviso(), 'No tienes permiso para dar de baja operadores');
+  perform _exigir(length(trim(coalesce(p_motivo, ''))) > 0, 'Escribe el motivo de la baja');
+  update operadores set activo = false, baja_en = now(), baja_motivo = trim(p_motivo),
+                        actualizado_en = now()
+   where id = p_id and propio;
+  perform _exigir(found, 'El operador no es de STX');
+  perform _auditar('baja_operador', 'operadores', p_id, jsonb_build_object('motivo', p_motivo));
+end $$;
+
+create or replace function reactivar_operador(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _exigir(administro_taller() or _ops_superviso(), 'No tienes permiso para reactivar operadores');
+  update operadores set activo = true, baja_en = null, baja_motivo = null, actualizado_en = now()
+   where id = p_id and propio;
+  perform _exigir(found, 'El operador no es de STX');
+  perform _auditar('reactivar_operador', 'operadores', p_id, null);
+end $$;
+
+drop policy if exists lectura_ops_supervisor on unidad_documentos;
+create policy lectura_ops_supervisor on unidad_documentos for select to authenticated
+  using (tengo_modulo('ops_supervisor') or tengo_modulo('ops_manager'));
+
+
 revoke execute on function _ops_crea_stx(), _ops_solo_servicio(), _ops_completo(ops_movimientos) from public, anon, authenticated;
 do $$
 declare f text;
