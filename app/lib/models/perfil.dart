@@ -78,6 +78,29 @@ class Perfil {
 
   bool get esServicioCliente => !operaCruces && modulos.contains('ops_servicio');
 
+  /// Qué maneja en operaciones (encabezado del menú): cada puesto ve solo lo suyo.
+  String get subtituloOps {
+    if (supervisaOps) return 'Cruces, viajes y servicios';
+    if (esServicioCliente) return 'Servicios a clientes';
+    if (operaCruces && !operaNacional) return 'Cruces y trompos';
+    if (operaNacional && !operaCruces) return 'Viajes nacionales y trompos';
+    if (facturaOps) return 'Consulta y facturación';
+    return 'Cruces y viajes';
+  }
+
+  /// Puesto en operaciones (en lugar de "Despachador" o "Consulta").
+  String? get puestoOps {
+    if (esAdmin) return null;
+    if (modulos.contains('ops_manager')) return 'Manager de operaciones';
+    if (modulos.contains('ops_supervisor')) return 'Supervisor de operaciones';
+    if (modulos.contains('ops_americano') && modulos.contains('ops_nacional')) return 'Despacho americano y nacional';
+    if (modulos.contains('ops_americano')) return 'Despacho americano';
+    if (modulos.contains('ops_nacional')) return 'Despacho nacional';
+    if (modulos.contains('ops_servicio')) return 'Servicio a cliente';
+    if (modulos.contains('ops_consulta')) return 'Facturación';
+    return null;
+  }
+
   bool get autorizaAnomalias => esAdmin || (rol == Rol.despachador && puedeAutorizar);
 
   String get rolTexto => switch (rol) {

@@ -108,7 +108,7 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
       if (!mounted) return;
       setState(() {
         _recursos = r;
-        _lineaId ??= _de('lineas')
+        _lineaId ??= _lineas
             .where((l) => normal('${l['nombre']}') == (widget.area == 'nacional' ? 'STX' : 'MILLENNIAL'))
             .firstOrNull?['id'] as String?;
       });
@@ -230,7 +230,7 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
     final lineaTexto = _celda(r, CampoLista.linea);
     final linea = lineaTexto.isEmpty
         ? _lineaId
-        : (_de('lineas').where((l) => normal('${l['nombre']}') == normal(lineaTexto)).firstOrNull?['id'] as String? ?? _lineaId);
+        : (_lineas.where((l) => normal('${l['nombre']}') == normal(lineaTexto)).firstOrNull?['id'] as String? ?? _lineaId);
     final extra = [
       if (_celda(r, CampoLista.linea).isNotEmpty && linea == _lineaId && normal(lineaTexto) != normal(_nombreLinea(_lineaId)))
         'Línea en la lista: $lineaTexto',
@@ -262,6 +262,12 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
       'notas': extra.join('. '),
     };
   }
+
+  /// Listas de cruces: solo las líneas "excepción" registradas (Millennial, Jigsaw…).
+  List<Fila> get _lineas => [
+        for (final l in _de('lineas'))
+          if (widget.area == 'nacional' || l['grupo'] == null || l['grupo'] == 'excepcion') l
+      ];
 
   String _nombreLinea(String? id) => '${_de('lineas').where((l) => l['id'] == id).firstOrNull?['nombre'] ?? ''}';
 
@@ -357,7 +363,7 @@ class _PegarListaScreenState extends State<PegarListaScreen> {
                   hint: const Text('Línea'),
                   items: [
                     const DropdownMenuItem(value: null, child: Text('Sin línea')),
-                    for (final l in _de('lineas')) DropdownMenuItem(value: '${l['id']}', child: Text('${l['nombre']}')),
+                    for (final l in _lineas) DropdownMenuItem(value: '${l['id']}', child: Text('${l['nombre']}')),
                   ],
                   onChanged: (v) => setState(() => _lineaId = v),
                 ),

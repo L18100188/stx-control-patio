@@ -105,6 +105,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _leerSeccion();
     Push.abrir.addListener(_desdeNotificacion);
     WidgetsBinding.instance.addPostFrameCallback((_) => _desdeNotificacion());
+    // Operaciones: si alguien me entregó el turno, lo veo al entrar y confirmo de enterado
+    if (perfil.tieneOperaciones) WidgetsBinding.instance.addPostFrameCallback((_) => _avisarTurno());
     // Guardia: si hay una unidad esperando autorización, su pase rojo aparece de
     // inmediato y también en cualquier otro teléfono donde esté un guardia.
     if (perfil.rol == Rol.caseta) {
@@ -115,6 +117,15 @@ class _HomeScreenState extends State<HomeScreen> {
         });
       } catch (_) {}
     }
+  }
+
+  Future<void> _avisarTurno() async {
+    try {
+      await ops.loadLibrary();
+    } catch (_) {
+      return;
+    }
+    if (mounted) await ops.avisarTurnoPendiente(context);
   }
 
   /// El usuario tocó una notificación: abre la pantalla que corresponde.
@@ -744,7 +755,7 @@ class _Encabezado extends StatelessWidget {
                     Icon(icono, color: Colors.white, size: 16),
                     const SizedBox(width: 6),
                     Text(
-                      perfil.rolTexto,
+                      perfil.puestoOps ?? perfil.rolTexto,
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
                     ),
                   ],
@@ -763,7 +774,7 @@ class _Encabezado extends StatelessWidget {
                     const SizedBox(width: 10),
                     Flexible(
                       child: Text(
-                        seccion!.subtitulo,
+                        seccion == Seccion.operaciones ? perfil.subtituloOps : seccion!.subtitulo,
                         style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
                         overflow: TextOverflow.ellipsis,
                       ),

@@ -140,8 +140,21 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   /// Despachador sin permiso para crear servicios STX: en un alta solo trompos y
   /// cruces de otras líneas (Millennial, Jigsaw); lo demás lo crea servicio a cliente.
   bool get _soloDespacho => !FuenteOps.comercial && !widget.servicio && _id == null && _ordenId == null;
-  bool _esLineaStx(String? id) =>
-      id != null && _de('lineas').any((l) => '${l['id']}' == id && '${l['nombre']}'.trim().toUpperCase() == 'STX');
+  /// Líneas "excepción" de caseta (Millennial, Jigsaw…): las únicas en las que despacho crea cruces.
+  bool _esExcepcion(String? id) => id != null && _de('lineas').any((l) => '${l['id']}' == id && l['grupo'] == 'excepcion');
+  /// Despacho abre un servicio que no creó (STX): solo completa caja, tracto, operadores,
+  /// carta porte, AVC y notas; lo demás lo cambia servicio a cliente o el supervisor.
+  bool get _soloCompleta {
+    if (FuenteOps.comercial || widget.servicio || _id == null) return false;
+    final m = widget.inicial!;
+    final tipo = '${m['tipo']}';
+    final linea = m['linea_id'] as String?;
+    if (tipo == 'trompo') return false;
+    if ((tipo == 'cruce_transfer' || tipo == 'cruce_b1') && _esExcepcion(linea)) return false;
+    return true;
+  }
+  /// Servicio a cliente y supervisor capturan la referencia del cliente al crear.
+  bool get _pideRef => (FuenteOps.comercial || widget.servicio) && _id == null && !_esTrompo && !_externo;
   Fila? get _recursos => _rec[_area];
   List<_Tramo> get _tramos => [_t, ?_otro, ?_reg];
 
@@ -463,8 +476,12 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     // La caja puede quedar pendiente (despacho la completa antes de avanzar de LAYOUT PENDING);
     // el transfer externo sí la necesita para marcarse solo en caseta.
     if (_externo && _caja.text.trim().isEmpty) return 'Escribe la caja';
-    if (_soloDespacho && !_esTrompo && (_lineaId == null || _esLineaStx(_lineaId))) {
-      return 'Elige la línea (Millennial o Jigsaw). Los servicios de STX los crea servicio a cliente o el supervisor';
+    if (_soloDespacho && !_esTrompo && !_esExcepcion(_lineaId)) {
+      return 'Elige la línea (Millennial, Jigsaw…). Los servicios de STX los crea servicio a cliente o el supervisor';
+    }
+    if (_pideRef && _guia.text.trim().isEmpty) return 'Escribe la guía / referencia del cliente';
+    for (final t in _tramos) {
+      if (t.operadorId != null && t.operadorId == t.operador2Id) return 'El operador 2 no puede ser el mismo que el operador 1';
     }
     for (final t in _tramos) {
       if (t.tipo != 'trompo' && (t.origen == null || t.destino == null)) {
@@ -563,12 +580,18 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
     required ValueChanged<String?> alElegir,
     required String Function(Fila) nombre,
     required String Function(Fila) detalle,
+    String? excluir, // el otro operador del team: no se repite
   }) async {
     final r = await showModalBottomSheet<(String?,)>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _Selector(titulo: titulo, opciones: _de(clave, t.area), actual: actual, nombre: nombre, detalle: detalle),
+      builder: (_) => _Selector(
+          titulo: titulo,
+          opciones: [for (final o in _de(clave, t.area)) if (excluir == null || '${o['id']}' != excluir) o],
+          actual: actual,
+          nombre: nombre,
+          detalle: detalle),
     );
     if (r != null) {
       alElegir(r.$1);
@@ -583,14 +606,118 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   }
 
   /// Elige un lugar del catálogo (o lo da de alta ahí mismo).
-  Future<void> _elegirLugar(String titulo, String? actual, ValueChanged<String?> alElegir) async {
+  // --- Tarifas y últimos servicios del cliente elegido
+  String? _ultimosDe;
+  Future<List<Fila>>? _ultimos;
+
+  Future<List<Fila>> _cargarUltimos(String id) async {
+    final c = await _f.cliente(id);
+    return [for (final m in (c['ultimos'] as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
+  }
+
+  Widget _historialCliente() {
+    final c = _clienteCat!;
+    final id = '${c['id']}';
+    if (_ultimosDe != id) {
+      _ultimosDe = id;
+      _ultimos = _cargarUltimos(id).catchError((_) => <Fila>[]);
+    }
+    final tarifas = [for (final t in _catTarifas) if (t['cliente_id'] == c['id'] && t['activo'] != false) t];
+    final viaje = _t.esViaje ? _t : (_otro?.esViaje == true ? _otro! : _t);
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      child: ExpansionTile(
+        key: PageStorageKey('cliente-$id'),
+        leading: const Icon(Icons.history),
+        title: Text('Tarifas (${tarifas.length}) y últimos servicios'),
+        subtitle: const Text('Toca una tarifa para llenar la ruta'),
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        children: [
+          if (tarifas.isEmpty)
+            const ListTile(dense: true, title: Text('Sin tarifas registradas para este cliente'))
+          else
+            for (final t in tarifas)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.sell_outlined),
+                title: Text('${t['origen'] ?? '?'} → ${t['destino'] ?? '?'}'),
+                subtitle: Text([
+                  if (t['flete'] != null) 'Carrier ${dinero(t['flete'] as num)}',
+                  if ((t['cruce'] as num? ?? 0) > 0) 'cruce ${dinero(t['cruce'] as num)}',
+                  '${t['moneda'] ?? 'USD'}',
+                ].join(' · ')),
+                onTap: _soloCompleta
+                    ? null
+                    : () => setState(() {
+                          viaje.origen = texto(t['origen']).isEmpty ? viaje.origen : '${t['origen']}';
+                          viaje.destino = texto(t['destino']).isEmpty ? viaje.destino : '${t['destino']}';
+                        }),
+              ),
+          const Divider(),
+          FutureBuilder<List<Fila>>(
+            future: _ultimos,
+            builder: (_, snap) {
+              if (snap.connectionState != ConnectionState.done) {
+                return const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator());
+              }
+              final l = snap.data ?? const <Fila>[];
+              if (l.isEmpty) return const ListTile(dense: true, title: Text('Sin servicios anteriores'));
+              return Column(children: [
+                for (final m in l)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.local_shipping_outlined),
+                    title: Text('${m['folio'] ?? ''} · ${rutaTexto(m)}'),
+                    subtitle: Text([
+                      texto(m['fecha']),
+                      tiposMovimiento[m['tipo']] ?? '${m['tipo']}',
+                      if (texto(m['guia']).isNotEmpty) 'Ref ${m['guia']}',
+                      estadosOp[m['estado_op']] ?? '${m['estado_op']}',
+                    ].join(' · ')),
+                  ),
+              ]);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Despacho pide un stop nuevo; servicio a cliente o el supervisor lo autoriza.
+  Future<void> _solicitarStop() async {
+    String? lugar;
+    await _elegirLugar('Stop solicitado', null, (v) => lugar = v, lado: 'mx');
+    if (lugar == null || !mounted) return;
+    final nota = await pedirMotivo(context, 'Solicitar stop en $lugar',
+        ayuda: 'Motivo (lo verá servicio a cliente o el supervisor)');
+    if (nota == null || !mounted) return;
+    await intentar(context, () => _f.solicitarStop('$_id', lugar!, nota: nota),
+        exito: 'Solicitud enviada. El stop se agrega cuando lo autoricen');
+  }
+
+  /// País que corresponde al origen o destino del tramo: nacional es México → México;
+  /// el cruce expo va de México a EE.UU. y el impo de EE.UU. a México. Nulo = cualquiera.
+  String? _lado(_Tramo t, bool origen) {
+    if (t.area == 'nacional' && (t.tipo == 'viaje_nacional' || t.tipo == 'colocacion')) return 'mx';
+    if (t.tipo == 'cruce_transfer' || t.tipo == 'cruce_b1') {
+      final mxPrimero = _sentido == 'expo';
+      return (origen == mxPrimero) ? 'mx' : 'us';
+    }
+    return null;
+  }
+
+  Future<void> _elegirLugar(String titulo, String? actual, ValueChanged<String?> alElegir, {String? lado}) async {
     final r = await showModalBottomSheet<(String?,)>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => _SelectorLugar(
-        titulo: titulo,
-        lugares: [for (final l in _de('lugares')) if (l['activo'] != false) l],
+        titulo: lado == null ? titulo : '$titulo (${lado == 'us' ? 'EE.UU.' : 'México'})',
+        lado: lado,
+        lugares: [
+          for (final l in _de('lugares'))
+            if (l['activo'] != false && (lado == null || l['lado'] == null || l['lado'] == lado || l['nombre'] == actual)) l
+        ],
         actual: actual,
         alta: (datos) => _f.guardarLugar(datos),
       ),
@@ -790,7 +917,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             avatar: Icon(iconoTipo(t), size: 18),
             label: Text(t == 'colocacion' && _nacional ? 'Colocación nacional' : tiposMovimiento[t]!),
             selected: _tipo == t,
-            onSelected: (_) => _cambiarTipo(t),
+            onSelected: _soloCompleta ? null : (_) => _cambiarTipo(t),
           ),
       ]),
       if (_externo) ...[
@@ -812,7 +939,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           SegmentedButton<String>(
             segments: const [ButtonSegment(value: 'expo', label: Text('Expo')), ButtonSegment(value: 'impo', label: Text('Impo'))],
             selected: {_sentido},
-            onSelectionChanged: (s) => setState(() => _sentido = s.first),
+            onSelectionChanged: _soloCompleta ? null : (s) => setState(() => _sentido = s.first),
           ),
           SegmentedButton<String>(
             segments: const [
@@ -820,7 +947,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
               ButtonSegment(value: 'vacia', label: Text('Vacía'))
             ],
             selected: {_t.carga == 'trompo' ? 'cargada' : _t.carga},
-            onSelectionChanged: (s) => setState(() => _t.carga = s.first),
+            onSelectionChanged: _soloCompleta ? null : (s) => setState(() => _t.carga = s.first),
           ),
         ]),
       const SizedBox(height: 12),
@@ -832,18 +959,34 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         items: [
           const DropdownMenuItem(value: null, child: Text('Sin línea')),
           for (final l in _de('lineas'))
-            if (!(_soloDespacho && !_esTrompo && _esLineaStx('${l['id']}')) || l['id'] == _lineaId)
+            if (!_soloDespacho || _esTrompo || l['grupo'] == 'excepcion' || l['id'] == _lineaId)
               DropdownMenuItem(value: '${l['id']}', child: Text('${l['nombre']}')),
         ],
-        onChanged: widget.servicio && !_externo ? null : (v) => setState(() => _lineaId = v),
+        onChanged: (widget.servicio && !_externo) || _soloCompleta ? null : (v) => setState(() => _lineaId = v),
       ),
       const SizedBox(height: 8),
-      _Sugerencias(
+      if (_soloCompleta)
+        Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: const ListTile(
+            dense: true,
+            leading: Icon(Icons.lock_outline),
+            title: Text('Completa caja, tracto, operadores, carta porte, AVC y notas'),
+            subtitle: Text('Tipo, cliente, referencia, ruta y cita los cambia servicio a cliente o el supervisor. '
+                'Para un stop nuevo usa "Solicitar stop".'),
+          ),
+        ),
+      IgnorePointer(
+        ignoring: _soloCompleta,
+        child: _Sugerencias(
         controlador: _cliente,
         etiqueta: 'Cliente',
         opciones: {...[for (final c in _catClientes) '${c['nombre']}'], ...clientes}.toList(),
         alCambiar: () => setState(() {}),
       ),
+      ),
+      if (_clienteCat != null && !_soloCompleta) _historialCliente(),
       if (texto(_clienteCat?['instrucciones']).isNotEmpty)
         Card(
           color: const Color(0xFFFFF8E1),
@@ -862,7 +1005,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             child: TextField(
               controller: _caja,
               textCapitalization: TextCapitalization.characters,
-              decoration: InputDecoration(labelText: _externo ? 'Caja *' : 'Caja', helperText: _externo ? null : 'Puede quedar pendiente'),
+              decoration: InputDecoration(labelText: _externo ? 'Caja *' : 'Caja'),
               onChanged: (_) => _revisar(),
             ),
           ),
@@ -870,8 +1013,9 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           Expanded(
             child: TextField(
               controller: _guia,
+              enabled: !_soloCompleta,
               textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(labelText: 'Guía / referencia'),
+              decoration: InputDecoration(labelText: _pideRef ? 'Guía / referencia *' : 'Guía / referencia'),
             ),
           ),
         ]),
@@ -880,6 +1024,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         const SizedBox(height: 8),
         TextField(
           controller: _refExterna,
+          enabled: !_soloCompleta,
           textCapitalization: TextCapitalization.characters,
           decoration: const InputDecoration(labelText: 'Número de viaje del cliente o de TSI'),
         ),
@@ -887,29 +1032,6 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       const SizedBox(height: 16),
       Text(_otro == null ? 'Ruta' : _tituloSeccion(_t), style: estilo),
       ..._seccion(_t),
-      if (_armable && _esViaje && _otro == null) ...[
-        const SizedBox(height: 8),
-        Text('Transfer externo', style: estilo),
-        Wrap(spacing: 8, runSpacing: 4, children: [
-          ChoiceChip(label: const Text('No'), selected: _ext == null, onSelected: (_) => setState(() => _ext = null)),
-          ChoiceChip(
-              label: const Text('Otro transfer deja la caja en STX (impo)'),
-              selected: _ext == 'deja',
-              onSelected: (_) => setState(() => _ext = 'deja')),
-          ChoiceChip(
-              label: const Text('Otro transfer se la lleva de STX (expo)'),
-              selected: _ext == 'lleva',
-              onSelected: (_) => setState(() => _ext = 'lleva')),
-        ]),
-        if (_ext != null)
-          DropdownButtonFormField<String?>(
-            isExpanded: true,
-            initialValue: _extLinea,
-            decoration: const InputDecoration(labelText: 'Transfer externo'),
-            items: [for (final l in _de('lineas')) DropdownMenuItem(value: '${l['id']}', child: Text('${l['nombre']}'))],
-            onChanged: (v) => setState(() => _extLinea = v),
-          ),
-      ],
       if (_armable && (_esCruce || _esViaje)) ...[
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 4, children: [
@@ -946,7 +1068,8 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
           ..._seccion(_otro!),
         ]),
       if (_reg != null) ..._tarjeta('Regreso', Icons.loop, () => _alternarReg(false), _seccion(_reg!)),
-      if (_conAvc) ...[
+      // El AVC lo llena despacho americano al completar el cruce
+      if (_conAvc && !widget.servicio) ...[
         const SizedBox(height: 16),
         Text('AVC', style: estilo),
         const SizedBox(height: 4),
@@ -1142,7 +1265,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
               etiqueta: 'Origen',
               valor: t.origen,
               detalle: _detalleLugar(t.origen),
-              alTocar: () => _elegirLugar('Origen', t.origen, (v) => setState(() => t.origen = v)),
+              alTocar: _soloCompleta ? null : () => _elegirLugar('Origen', t.origen, (v) => setState(() => t.origen = v), lado: _lado(t, true)),
             ),
           ),
           const SizedBox(width: 12),
@@ -1151,7 +1274,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
               etiqueta: 'Destino',
               valor: t.destino,
               detalle: _detalleLugar(t.destino),
-              alTocar: () => _elegirLugar('Destino', t.destino, (v) => setState(() => t.destino = v)),
+              alTocar: _soloCompleta ? null : () => _elegirLugar('Destino', t.destino, (v) => setState(() => t.destino = v), lado: _lado(t, false)),
             ),
           ),
         ]),
@@ -1164,9 +1287,10 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
                 etiqueta: 'Stop ${i + 1}',
                 valor: t.paradas[i],
                 detalle: _detalleLugar(t.paradas[i]),
-                alTocar: () => _elegirLugar('Stop ${i + 1}', t.paradas[i], (v) => setState(() => t.paradas[i] = v)),
+                alTocar: _soloCompleta ? null : () => _elegirLugar('Stop ${i + 1}', t.paradas[i], (v) => setState(() => t.paradas[i] = v), lado: 'mx'),
               ),
             ),
+            if (!_soloCompleta)
             IconButton(
               tooltip: 'Quitar stop',
               icon: const Icon(Icons.remove_circle_outline),
@@ -1174,18 +1298,25 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             ),
           ]),
         Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          TextButton.icon(
-            onPressed: () => _elegirLugar('Stop ${t.paradas.length + 1}', null, (v) {
-              if (v != null) setState(() => t.paradas.add(v));
-            }),
-            icon: const Icon(Icons.add_location_alt_outlined),
-            label: const Text('Agregar stop'),
-          ),
+          if (_soloCompleta)
+            TextButton.icon(
+              onPressed: () => _solicitarStop(),
+              icon: const Icon(Icons.add_location_alt_outlined),
+              label: const Text('Solicitar stop'),
+            )
+          else
+            TextButton.icon(
+              onPressed: () => _elegirLugar('Stop ${t.paradas.length + 1}', null, (v) {
+                if (v != null) setState(() => t.paradas.add(v));
+              }, lado: 'mx'),
+              icon: const Icon(Icons.add_location_alt_outlined),
+              label: const Text('Agregar stop'),
+            ),
           FilterChip(
             avatar: const Icon(Icons.timelapse, size: 18),
             label: const Text('Corto (mismo día)'),
             selected: t.corto,
-            onSelected: (v) => setState(() => t.corto = v),
+            onSelected: _soloCompleta ? null : (v) => setState(() => t.corto = v),
           ),
           if (t == _reg)
             SegmentedButton<String>(
@@ -1201,7 +1332,9 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       const SizedBox(height: 8),
       Row(children: [
         Expanded(
-          child: CampoFecha(
+          child: IgnorePointer(
+            ignoring: _soloCompleta,
+            child: CampoFecha(
             etiqueta: 'Fecha',
             valor: fechaIso(t.fecha),
             alCambiar: (v) {
@@ -1213,6 +1346,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
                 _revisar(t);
               }
             },
+          ),
           ),
         ),
         const SizedBox(width: 12),
@@ -1278,6 +1412,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             titulo: 'Operador',
             clave: 'operadores',
             actual: t.operadorId,
+            excluir: t.esB1 ? t.operador2Id : null,
             nombre: (o) => '${o['nombre']}',
             detalle: _detalleOperador,
             alElegir: (v) => setState(() => t.operadorId = v),
@@ -1292,7 +1427,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
         if (t.esB1)
           _Campo(
             icono: Icons.group_outlined,
-            etiqueta: 'Operador 2 (team)',
+            etiqueta: 'Operador 2 (team, opcional)',
             valor: op2?['nombre'] as String?,
             detalle: op2 == null ? null : _detalleOperador(op2),
             alTocar: () => _elegir(
@@ -1300,6 +1435,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
               titulo: 'Operador 2',
               clave: 'operadores',
               actual: t.operador2Id,
+              excluir: t.operadorId,
               nombre: (o) => '${o['nombre']}',
               detalle: _detalleOperador,
               alElegir: (v) => setState(() => t.operador2Id = v),
@@ -1353,7 +1489,7 @@ class _CampoLugar extends StatelessWidget {
   final String etiqueta;
   final String? valor;
   final String? detalle; // país · estado · ciudad · dirección
-  final VoidCallback alTocar;
+  final VoidCallback? alTocar; // nulo = solo lectura
   const _CampoLugar({required this.etiqueta, required this.valor, required this.alTocar, this.detalle});
 
   @override
@@ -1364,7 +1500,8 @@ class _CampoLugar extends StatelessWidget {
           child: InputDecorator(
             decoration: InputDecoration(
                 labelText: '$etiqueta *',
-                suffixIcon: const Icon(Icons.search),
+                enabled: alTocar != null,
+                suffixIcon: Icon(alTocar == null ? Icons.lock_outline : Icons.search),
                 helperText: detalle,
                 helperMaxLines: 2),
             child: Text(valor ?? 'Elegir', style: valor == null ? TextStyle(color: Theme.of(context).colorScheme.primary) : null),
@@ -1379,7 +1516,8 @@ class _SelectorLugar extends StatefulWidget {
   final List<Fila> lugares;
   final String? actual;
   final Future<String> Function(Fila datos) alta;
-  const _SelectorLugar({required this.titulo, required this.lugares, required this.actual, required this.alta});
+  final String? lado; // país del lugar nuevo por omisión
+  const _SelectorLugar({required this.titulo, required this.lugares, required this.actual, required this.alta, this.lado});
 
   @override
   State<_SelectorLugar> createState() => _SelectorLugarState();
@@ -1393,7 +1531,7 @@ class _SelectorLugarState extends State<_SelectorLugar> {
     final nombre = TextEditingController(text: _q.trim().toUpperCase());
     final ciudad = TextEditingController();
     final direccion = TextEditingController();
-    var tipo = 'bodega', lado = 'mx';
+    var tipo = 'bodega', lado = widget.lado ?? 'mx';
     String? estado;
     final ok = await showDialog<bool>(
       context: context,
@@ -1484,6 +1622,10 @@ class _SelectorLugarState extends State<_SelectorLugar> {
     return SizedBox(
       height: MediaQuery.of(context).size.height * 0.8,
       child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Align(alignment: Alignment.centerLeft, child: Text(widget.titulo, style: Theme.of(context).textTheme.titleMedium)),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: TextField(

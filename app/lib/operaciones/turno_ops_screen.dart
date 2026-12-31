@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/repositorio.dart' show mensajeDeError;
@@ -80,6 +82,7 @@ class _TurnoOpsScreenState extends State<TurnoOpsScreen> {
           final porAsignar = _lista(r, 'por_asignar');
           final enRuta = _lista(r, 'en_ruta');
           final citas = _lista(r, 'citas');
+          final docs = _lista(r, 'docs');
           final imprevistos = _lista(r, 'imprevistos');
           final recibe = _lista(r, 'recibe');
           final ultimas = _lista(r, 'ultimas');
@@ -111,15 +114,22 @@ class _TurnoOpsScreenState extends State<TurnoOpsScreen> {
                 titulo: 'Por asignar',
                 icono: Icons.assignment_late_outlined,
                 color: colorOp('pendiente'),
-                renglones: [for (final m in porAsignar) _renglon(m)],
+                renglones: [for (final m in porAsignar) '${_renglon(m)} · ${_cuando(m)}'],
               ),
+              if (docs.isNotEmpty || r.containsKey('docs'))
+                _Seccion(
+                  titulo: 'Asignados con documentos pendientes',
+                  icono: Icons.description_outlined,
+                  color: const Color(0xFF6A1B9A),
+                  renglones: [for (final m in docs) '${_renglon(m)} · ${estadosDocs[m['estado_docs']] ?? m['estado_docs']}'],
+                ),
               _Seccion(
-                titulo: 'Citas en las próximas 12 horas',
+                titulo: 'Citas en las próximas 48 horas',
                 icono: Icons.alarm,
                 color: const Color(0xFFEF6C00),
                 renglones: [
                   for (final m in citas)
-                    '${_renglon(m)}${m['hora_cita'] != null ? ' · cita ${texto(m['hora_cita']).substring(0, 5)}' : ''}'
+                    '${_renglon(m)} · ${_cuando(m)}'
                         '${citaEtiqueta(m) != null ? ' · ${citaEtiqueta(m)!.texto}' : ''}'
                 ],
               ),
@@ -195,6 +205,13 @@ class _TurnoOpsScreenState extends State<TurnoOpsScreen> {
     );
   }
 
+  /// "cita 02/01 08:00" o "02/01" si no tiene hora.
+  String _cuando(Fila m) {
+    final f = DateTime.tryParse(texto(m['fecha']));
+    final d = f == null ? '' : '${dosDigitos(f.day)}/${dosDigitos(f.month)}';
+    return m['hora_cita'] != null ? 'cita $d ${texto(m['hora_cita']).substring(0, 5)}' : d;
+  }
+
   String _renglon(Fila m) => [
         '${m['folio']}',
         if (m['carga'] != 'trompo' && m['caja'] != null) 'caja ${m['caja']}',
@@ -225,6 +242,102 @@ class _Seccion extends StatelessWidget {
         children: [
           if (renglones.isEmpty) const ListTile(dense: true, title: Text('Nada')),
           for (final t in renglones) ListTile(dense: true, title: Text(t)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Al iniciar sesión: entregas de turno que me faltan por recibir. Ventana que no se cierra
+/// hasta tocar "Enterado" (se habilita a los 3 segundos, para que se lea).
+Future<void> avisarTurnoPendiente(BuildContext context, {FuenteOps fuente = const FuenteOps()}) async {
+  List<Fila> lista;
+  try {
+    lista = await fuente.turnoPendiente();
+  } catch (_) {
+    return;
+  }
+  for (final e in lista) {
+    if (!context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AvisoTurno(entrega: e),
+    );
+    if (ok == true) {
+      try {
+        await fuente.recibirTurno('${e['id']}');
+      } catch (err) {
+        if (context.mounted) avisar(context, mensajeDeError(err));
+      }
+    }
+  }
+}
+
+class AvisoTurno extends StatefulWidget {
+  final Fila entrega;
+  final int segundos;
+  const AvisoTurno({super.key, required this.entrega, this.segundos = 3});
+
+  @override
+  State<AvisoTurno> createState() => _AvisoTurnoState();
+}
+
+class _AvisoTurnoState extends State<AvisoTurno> {
+  late int _faltan = widget.segundos;
+  Timer? _reloj;
+
+  @override
+  void initState() {
+    super.initState();
+    _reloj = Timer.periodic(const Duration(seconds: 1), (t) {
+      setState(() => _faltan--);
+      if (_faltan <= 0) t.cancel();
+    });
+  }
+
+  @override
+  void dispose() {
+    _reloj?.cancel();
+    super.dispose();
+  }
+
+  int _cuantos(String k) {
+    final v = (widget.entrega['resumen'] as Map?)?[k];
+    return v is num ? v.toInt() : (v is List ? v.length : 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = widget.entrega;
+    final en = DateTime.tryParse('${e['en']}');
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        icon: const Icon(Icons.swap_horiz, size: 36),
+        title: Text('${e['entrega']} te entregó el turno'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text([
+              e['area'] == 'nacional' ? 'Nacional' : 'Internacional',
+              if (en != null) fechaHora(en),
+            ].join(' · ')),
+            const SizedBox(height: 8),
+            Text('Por asignar: ${_cuantos('por_asignar')} · Docs pendientes: ${_cuantos('docs')} · '
+                'En ruta: ${_cuantos('en_ruta')} · Citas: ${_cuantos('citas')} · Imprevistos: ${_cuantos('imprevistos')}'),
+            if (texto(e['notas']).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text('Notas', style: Theme.of(context).textTheme.titleSmall),
+              Text('${e['notas']}'),
+            ],
+          ]),
+        ),
+        actions: [
+          FilledButton.icon(
+            onPressed: _faltan > 0 ? null : () => Navigator.pop(context, true),
+            icon: const Icon(Icons.how_to_reg),
+            label: Text(_faltan > 0 ? 'Enterado ($_faltan)' : 'Enterado'),
+          ),
         ],
       ),
     );

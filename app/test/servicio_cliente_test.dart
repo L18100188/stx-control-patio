@@ -232,6 +232,9 @@ void main() {
     final f = FuenteServicio();
     await t.pumpWidget(_app(EditarClienteScreen(fuente: f)));
     await t.pump(const Duration(milliseconds: 100));
+    if (find.widgetWithText(TextField, 'Guía / referencia *').evaluate().isNotEmpty) {
+      await t.enterText(find.widgetWithText(TextField, 'Guía / referencia *'), 'REF-1');
+    }
     await t.tap(find.text('Guardar'));
     await t.pump();
     expect(f.clientesGuardados, isEmpty, reason: 'el nombre es obligatorio');
@@ -244,6 +247,9 @@ void main() {
     await t.tap(find.text('Recibe el estatus'));
     await t.pump();
     await t.enterText(find.widgetWithText(TextField, 'Instrucciones fijas'), 'Sellos en foto');
+    if (find.widgetWithText(TextField, 'Guía / referencia *').evaluate().isNotEmpty) {
+      await t.enterText(find.widgetWithText(TextField, 'Guía / referencia *'), 'REF-1');
+    }
     await t.tap(find.text('Guardar'));
     await t.pump(const Duration(milliseconds: 300));
     final c = f.clientesGuardados.single;
@@ -293,6 +299,9 @@ void main() {
     expect(f.plantillasGuardadas.single['cliente_id'], 'cli-1');
     expect((f.plantillasGuardadas.single['datos'] as Map)['origen'], 'PROTRANS');
 
+    if (find.widgetWithText(TextField, 'Guía / referencia *').evaluate().isNotEmpty) {
+      await t.enterText(find.widgetWithText(TextField, 'Guía / referencia *'), 'REF-1');
+    }
     await t.tap(find.text('Guardar'));
     await t.pump(const Duration(milliseconds: 500));
     expect(f.guardados.single['origen'], 'PROTRANS');

@@ -52,6 +52,73 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
     }
   }
 
+  Widget _filaAduana(Fila m, String lado, String titulo, bool activo) {
+    final a = m['aduana_$lado'] as Map?;
+    final r = a?['resultado'] as String?;
+    final liberado = DateTime.tryParse('${a?['liberado']}')?.toLocal();
+    final color = switch (r) { null => Colors.grey, 'verde' => Colors.green, _ => Colors.red };
+    return ListTile(
+      leading: Icon(r == null ? Icons.radio_button_unchecked : Icons.circle, color: color),
+      title: Text('$titulo: ${r == null ? 'sin dato' : resultadosAduana[r] ?? r}'),
+      subtitle: Text([
+        if (liberado != null) 'Liberado ${fechaHora(liberado)}',
+        if (texto(a?['nota']).isNotEmpty) '${a!['nota']}',
+        if (r == null) 'Lo reporta el operador o despacho',
+      ].join(' · ')),
+      trailing: activo ? const Icon(Icons.edit_outlined) : null,
+      onTap: activo ? () => _editarAduana(lado, titulo, a) : null,
+    );
+  }
+
+  Future<void> _editarAduana(String lado, String titulo, Map? actual) async {
+    final r = await showDialog<(String?, DateTime?, String?)>(
+      context: context,
+      builder: (_) => DialogoAduana(titulo: titulo, actual: actual),
+    );
+    if (r == null || !mounted) return;
+    await _accion(() => _f.aduana(widget.id, lado, r.$1, liberado: r.$2, nota: r.$3), exito: '$titulo guardada');
+  }
+
+  /// Stops que pidió despacho: servicio a cliente o el supervisor los autoriza.
+  List<Widget> _solicitudes(Fila m) {
+    final l = [for (final x in (m['solicitudes'] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
+    if (l.isEmpty) return const [];
+    return [
+      const SizedBox(height: 8),
+      Text('Stops por autorizar', style: Theme.of(context).textTheme.titleMedium),
+      Card(
+        color: Colors.amber.shade50,
+        child: Column(children: [
+          for (final x in l)
+            ListTile(
+              leading: const Icon(Icons.add_location_alt_outlined, color: Colors.orange),
+              title: Text('${x['lugar']}'),
+              subtitle: Text([if (texto(x['nota']).isNotEmpty) '${x['nota']}', 'Pidió ${x['por'] ?? '—'}'].join(' · ')),
+              trailing: FuenteOps.comercial
+                  ? Wrap(children: [
+                      IconButton(
+                        tooltip: 'Rechazar',
+                        icon: const Icon(Icons.close, color: Colors.red),
+                        onPressed: () async {
+                          final motivo = await pedirMotivo(context, 'Rechazar stop en ${x['lugar']}');
+                          if (motivo == null) return;
+                          await _accion(() => _f.resolverSolicitud('${x['id']}', false, motivo: motivo),
+                              exito: 'Stop rechazado');
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'Autorizar',
+                        icon: const Icon(Icons.check, color: Colors.green),
+                        onPressed: () => _accion(() => _f.resolverSolicitud('${x['id']}', true), exito: 'Stop autorizado'),
+                      ),
+                    ])
+                  : const Text('Pendiente'),
+            ),
+        ]),
+      ),
+    ];
+  }
+
   Future<void> _seguimiento(String tipo) async {
     String? nota;
     if (seguimientoConNota.contains(tipo)) {
@@ -357,7 +424,17 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
             ),
           ]),
         ),
+        const SizedBox(height: 8),
+        Text('Aduanas (CROSSING)', style: tema.textTheme.titleMedium),
+        Text('Cómo cruzó en cada aduana y a qué hora quedó liberado', style: tema.textTheme.bodySmall),
+        Card(
+          child: Column(children: [
+            _filaAduana(m, 'mx', 'Aduana mexicana', activo),
+            _filaAduana(m, 'us', 'Aduana americana', activo),
+          ]),
+        ),
       ],
+      ..._solicitudes(m),
       if (m['estado_op'] != 'cancelado' && (FuenteOps.comercial || FuenteOps.factura || widget.opera))
         CierreOps(fuente: _f, m: m, opera: widget.opera, alCambiar: _recargar),
       const SizedBox(height: 8),
@@ -607,6 +684,87 @@ class _PasoDocs extends StatelessWidget {
           style: TextStyle(fontWeight: esActual ? FontWeight.w700 : null, color: esActual ? c : (hecho ? null : Colors.grey))),
       subtitle: Text(ayudaDocs[clave]!),
       trailing: hora == null || !(hecho || esActual) ? null : Text(fechaHora(hora!), style: Theme.of(context).textTheme.bodySmall),
+    );
+  }
+}
+
+/// Resultado de una aduana, hora de liberación y nota.
+class DialogoAduana extends StatefulWidget {
+  final String titulo;
+  final Map? actual;
+  const DialogoAduana({super.key, required this.titulo, this.actual});
+
+  @override
+  State<DialogoAduana> createState() => _DialogoAduanaState();
+}
+
+class _DialogoAduanaState extends State<DialogoAduana> {
+  String? _resultado;
+  late DateTime _liberado;
+  final _nota = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _resultado = widget.actual?['resultado'] as String?;
+    _liberado = DateTime.tryParse('${widget.actual?['liberado']}')?.toLocal() ?? DateTime.now();
+    _nota.text = texto(widget.actual?['nota']);
+  }
+
+  @override
+  void dispose() {
+    _nota.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pideNota = _resultado == 'otra' && _nota.text.trim().isEmpty;
+    return AlertDialog(
+      title: Text(widget.titulo),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final e in resultadosAduana.entries)
+              ChoiceChip(
+                label: Text(e.value),
+                selected: _resultado == e.key,
+                selectedColor: e.key == 'verde' ? Colors.green.shade100 : Colors.red.shade100,
+                onSelected: (_) => setState(() => _resultado = e.key),
+              ),
+          ]),
+          const SizedBox(height: 12),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.schedule),
+            title: Text('Liberado: ${fechaHora(_liberado)}'),
+            subtitle: const Text('Toca para cambiar la hora'),
+            onTap: () async {
+              final h = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_liberado));
+              if (h == null) return;
+              setState(() => _liberado = DateTime(_liberado.year, _liberado.month, _liberado.day, h.hour, h.minute));
+            },
+          ),
+          TextField(
+            controller: _nota,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+                labelText: _resultado == 'otra' ? 'Qué inspección fue *' : 'Nota (opcional)',
+                helperText: _resultado != null && _resultado != 'verde' ? 'Ej. revisión de 2 h, papeles' : null),
+          ),
+        ]),
+      ),
+      actions: [
+        if (widget.actual != null)
+          TextButton(onPressed: () => Navigator.pop(context, (null, null, null)), child: const Text('Borrar')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(
+          onPressed: _resultado == null || pideNota
+              ? null
+              : () => Navigator.pop(context, (_resultado, _liberado, _nota.text.trim().isEmpty ? null : _nota.text.trim())),
+          child: const Text('Guardar'),
+        ),
+      ],
     );
   }
 }

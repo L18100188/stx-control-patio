@@ -230,6 +230,8 @@ begin
              'fecha', m.fecha, 'hora_cita', m.hora_cita, 'corto', m.corto, 'ref_externa', m.ref_externa);
     end if;
   end if;
+  perform _exigir(nullif(p ->> 'operador_id', '') is null or nullif(p ->> 'operador2_id', '') is null
+                  or p ->> 'operador_id' <> p ->> 'operador2_id', 'El operador 2 no puede ser el mismo que el operador 1');
   return _ops_guardar_mov(p);
 end $$;
 
@@ -573,6 +575,24 @@ language sql stable security definer set search_path = public as $$
     left join unidades t on t.id = m.unidad_id
 $$;
 
+
+create or replace function ops_entregar_turno(p_area text, p_recibe uuid, p_notas text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v uuid; r jsonb := ops_resumen_turno(p_area);
+begin
+  perform _exigir(p_recibe <> auth.uid(), 'Elige a quien recibe el turno');
+  perform _exigir(exists (select 1 from jsonb_array_elements(r -> 'recibe') x where (x ->> 'id')::uuid = p_recibe),
+                  'Esa persona no despacha en esa área');
+  insert into ops_entregas_turno (area, entrega_por, recibe_por, notas, resumen)
+  values (p_area, auth.uid(), p_recibe, nullif(trim(coalesce(p_notas, '')), ''),
+          jsonb_build_object('por_asignar', jsonb_array_length(r -> 'por_asignar'), 'en_ruta', jsonb_array_length(r -> 'en_ruta'),
+                             'citas', jsonb_array_length(r -> 'citas'), 'docs', jsonb_array_length(r -> 'docs'), 'imprevistos', jsonb_array_length(r -> 'imprevistos'),
+                             'folios_por_asignar', (select coalesce(jsonb_agg(x -> 'folio'), '[]'::jsonb) from jsonb_array_elements(r -> 'por_asignar') x),
+                             'folios_en_ruta', (select coalesce(jsonb_agg(x -> 'folio'), '[]'::jsonb) from jsonb_array_elements(r -> 'en_ruta') x)))
+  returning id into v;
+  perform _auditar('ops_entregar_turno', 'ops_entregas_turno', v, jsonb_build_object('area', p_area, 'recibe', p_recibe));
+  return v;
+end $$;
 
 revoke execute on function _ops_guardar_mov(jsonb), _ops_desp_crea(text, uuid) from public, anon, authenticated;
 do $$

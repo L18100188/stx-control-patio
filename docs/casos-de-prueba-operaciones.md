@@ -1,9 +1,9 @@
-# Casos de prueba · Operaciones (versión 3.6.0)
+# Casos de prueba · Operaciones (versión 3.6.1)
 
 Antes de empezar:
 
-- Corre en Supabase las migraciones **63, 64, 65 y 66**, en orden.
-- Instala la versión **3.6.0** (en el menú de la app debe decir 3.6.0).
+- Corre en Supabase las migraciones **63, 64, 65, 66 y 67**, en orden.
+- Instala la versión **3.6.1** (en el menú de la app debe decir 3.6.1).
 - Usa datos inventados: cajas PRUEBA-1, PRUEBA-2…, cliente "CLIENTE PRUEBA".
 - Marca cada caso: ✅ pasó · ❌ falló (anota qué pasó y, si puedes, toma una captura).
 
@@ -351,9 +351,38 @@ Unidades y operadores (inventados):
 
 | # | Prueba | Esperado |
 |---|---|---|
-| 26.1 | **Operadores de operaciones** | Lista de operadores activos con switch "opera para STX"; los que ya trabajaron en operaciones vienen marcados |
+| 26.1 | **Operadores de operaciones** | Solo salen los operadores dados de alta en taller (propios), con switch "opera para STX"; todos vienen marcados. Los de caseta que no dio de alta taller no salen |
 | 26.2 | Marcar un operador de caseta / desmarcar uno | Aparece / desaparece en Jornada y en la lista para asignar |
 | 26.3 | **Alta de operadores** → nuevo con tipo, licencia y vencimientos | Se guarda y queda marcado para operaciones |
 | 26.4 | Editar un operador: cambiar tipo y documentos (visa, FAST…) | Se guarda |
 | 26.5 | **Alta de unidades** → nuevo tracto con documentos | Se guarda; **no** pregunta si está en patio ni ofrece entrada de taller, preventivo, historial de taller o baja |
 | 26.6 | Registrar un documento de la unidad | Se guarda y se ve |
+
+## 27. Correcciones 3.6.1
+
+| # | Usuario | Prueba | Esperado |
+|---|---|---|---|
+| 27.1 | U4 | Nueva solicitud de cruce | **No** sale la sección AVC ni "Transfer externo" |
+| 27.2 | U4 | Guardar sin guía / referencia | Pide "Escribe la guía / referencia del cliente" |
+| 27.3 | U4 | Elegir un cliente del catálogo | Sale "Tarifas (n) y últimos servicios"; al tocar una tarifa se llena origen y destino |
+| 27.4 | U4 | Viaje nacional: tocar Origen, Destino o Agregar stop | El título dice "(México)" y solo salen lugares de México |
+| 27.5 | U4 | Cruce expo: Origen / Destino | Origen de México, destino de EE.UU. (impo al revés) |
+| 27.6 | U4 | Servicio completo expo (+ nacional) | El nacional va MX → MX y el cruce MX → EE.UU. |
+| 27.7 | U4 | Servicios armados sin ninguno | Mensaje que explica que aquí salen los de varios tramos; los de un movimiento están en Mi tablero |
+| 27.8 | U4 | Nuevo servicio armado sin caja | Se guarda (la caja la completa despacho); sin referencia no |
+| 27.9 | U1 | Editar un servicio de STX que creó U4 | Aviso con candado; no deja cambiar tipo, expo/impo, cargada/vacía, línea, cliente, referencia, ruta ni cita. Sí caja, tracto, operadores, carta porte, AVC y notas |
+| 27.10 | U1 | Caja vacía | Ya no sale "Puede quedar pendiente" |
+| 27.11 | U1 | En ese servicio: **Solicitar stop** → lugar y motivo | "Solicitud enviada"; la tarjeta dice "Stop por autorizar" |
+| 27.12 | U4 o U3 | Abrir ese servicio → Stops por autorizar → ✔ | El stop se agrega a la ruta. Con ✖ pide motivo y no se agrega |
+| 27.13 | U1 | Nuevo cruce: lista de líneas | Solo excepciones (Millennial, Jigsaw…); no STX, propias ni permisionarios |
+| 27.14 | U1 | Pegar lista de asignaciones: lista de líneas | Solo excepciones |
+| 27.15 | U1 | Cruce B1 con un solo operador → avanzar de LAYOUT PENDING | Sí avanza (el operador 2 es opcional) |
+| 27.16 | U1 | Elegir operador 1 y abrir la lista del operador 2 | El operador 1 no aparece (y al revés) |
+| 27.17 | U1 | Detalle de un cruce → Aduanas (CROSSING) → Aduana mexicana: Verde, hora | Se guarda; la tarjeta dice "MX: Verde" |
+| 27.18 | U1 | Aduana americana: DOT / Rojo / Otra inspección | "Otra" pide escribir qué fue; queda Inspeccionada y la tarjeta en rojo |
+| 27.19 | U1 | Entrega de turno con un servicio sin asignar con cita en 2 días | Sale en "Por asignar" con su fecha y en "Citas en las próximas 48 horas" |
+| 27.20 | U1 | Asignado con documentos pendientes | Sale en "Asignados con documentos pendientes" |
+| 27.21 | U1 → U3 | U1 entrega el turno a U3; U3 cierra sesión y vuelve a entrar | Ventana que no se cierra; "Enterado (3)" cuenta 3 segundos y luego se puede tocar. Ya no vuelve a salir |
+| 27.22 | Todos | Encabezado del menú de Operaciones | U1 "Cruces y trompos", U2 "Viajes nacionales y trompos", U3 "Cruces, viajes y servicios", U4 "Servicios a clientes", U5 "Consulta y facturación"; el puesto sale en lugar de "Despachador" |
+| 27.23 | U3 | Jornada | Solo operadores dados de alta en taller |
+

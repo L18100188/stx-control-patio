@@ -103,7 +103,16 @@ class _OrdenesScreenState extends State<OrdenesScreen> {
                 ]),
                 const SizedBox(height: 4),
                 if (lista.isEmpty)
-                  const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Sin órdenes'))),
+                  const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Center(
+                      child: Text(
+                        'Sin servicios armados.\n\nAquí salen los servicios de varios tramos (servicio completo cruce + nacional, '
+                        'redondos o con stops). Las solicitudes de un solo movimiento están en "Mi tablero".',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
                 for (final o in lista)
                   _TarjetaOrden(
                     o: o,
@@ -494,8 +503,9 @@ class _NuevaOrdenScreenState extends State<NuevaOrdenScreen> {
       avisar(context, 'Escribe el cliente');
       return;
     }
-    if (!_editando && _tramos.any((t) => t.tipo != 'trompo') && _caja.text.trim().isEmpty) {
-      avisar(context, 'Escribe la caja');
+    // La caja puede quedar pendiente: despacho la completa. La referencia del cliente es obligatoria.
+    if (!_editando && _ref.text.trim().isEmpty) {
+      avisar(context, 'Escribe la referencia del cliente');
       return;
     }
     setState(() => _guardando = true);
@@ -570,7 +580,7 @@ class _NuevaOrdenScreenState extends State<NuevaOrdenScreen> {
               child: TextField(
                 controller: _ref,
                 textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(labelText: 'Referencia del cliente'),
+                decoration: InputDecoration(labelText: _editando ? 'Referencia del cliente' : 'Referencia del cliente *'),
               ),
             ),
             const SizedBox(width: 12),

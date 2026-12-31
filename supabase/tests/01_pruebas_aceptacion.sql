@@ -2901,7 +2901,7 @@ select pruebas.ok((ops_disponibilidad(jsonb_build_object('tipo', 'cruce_b1', 'op
                   like '%team%', 'OPS-24 Cruce B1 con un operador avisa que va en team');
 select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('tipo', 'cruce_b1', 'caja', 'OPS-C2',
   'linea_id', (select id from empresas where nombre = 'MILLENNIAL'), 'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'), 'operador2_id', (select id from operadores where nombre = 'Ops Cruce Uno'))),
-  'check', 'OPS-25 El team no puede repetir operador');
+  'mismo', 'OPS-25 El team no puede repetir operador');
 
 -- Caseta marca la salida sola
 insert into _m select 'b', (ops_guardar_movimiento(jsonb_build_object('tipo', 'trompo', 'origen', 'STX', 'destino', 'STX',

@@ -221,6 +221,18 @@ class TarjetaOps extends StatelessWidget {
                   ),
                 if (amarre.isNotEmpty)
                   Padding(padding: const EdgeInsets.only(top: 4), child: dato(Icons.link, 'Amarre: $amarre')),
+                if ((m['solicitudes'] as List? ?? const []).isNotEmpty || m['aduana_mx'] is Map || m['aduana_us'] is Map) ...[
+                  const SizedBox(height: 4),
+                  Wrap(spacing: 6, runSpacing: 4, children: [
+                    if ((m['solicitudes'] as List? ?? const []).isNotEmpty)
+                      const Etiqueta('Stop por autorizar', Color(0xFFEF6C00), icono: Icons.add_location_alt_outlined),
+                    for (final l in const ['mx', 'us'])
+                      if (m['aduana_$l'] is Map)
+                        Etiqueta('${l.toUpperCase()}: ${resultadosAduana[(m['aduana_$l'] as Map)['resultado']] ?? '—'}',
+                            (m['aduana_$l'] as Map)['resultado'] == 'verde' ? const Color(0xFF2E7D32) : rojo,
+                            icono: Icons.account_balance_outlined),
+                  ]),
+                ],
                 if (extra.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Wrap(spacing: 6, runSpacing: 4, children: extra),

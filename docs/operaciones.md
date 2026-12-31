@@ -318,3 +318,25 @@ Migración **66** (`20270130000066_operaciones_permisos_jornada_amarre.sql`).
   (Por asignar, Docs pendientes, En ruta, Atención, Entregados); tarjetas con barra de color por
   etapa, caja en grande, ruta con íconos, tracto/operador y lo que falta en rojo; en PC, vista en
   columnas por etapa (Por asignar → Docs → Listos → En ruta → Entregado).
+
+## 3.6.1 · Correcciones después de probar 3.6.0 (migración 67)
+
+- **Operadores**: en jornada, asignación y "Operadores de operaciones" solo salen los dados de alta en taller (propios).
+- **Despacho americano** crea trompos y cruces de líneas *excepción* (config `lineas_excepciones`); la lista de líneas
+  del formulario y de Pegar lista muestra solo esas. `ops_recursos` manda el `grupo` de cada línea.
+- **Despacho no cambia lo capturado** en servicios que no creó: `ops_guardar_movimiento` conserva tipo, área, sentido,
+  carga, línea, cliente, guía, origen, destino, fecha, cita, corto, referencia externa y paradas. El cuerpo real
+  quedó en `_ops_guardar_mov` (privado).
+- **Stops por autorizar**: `ops_solicitar_stop` (despacho) → tabla `ops_solicitudes` → `ops_resolver_solicitud`
+  (servicio a cliente o supervisor). Al autorizar se agrega como parada.
+- **B1** puede ir con un solo operador (`_ops_completo` ya no pide operador 2). El operador 2 no puede repetir al 1.
+- **Aduanas**: `ops_aduana(id, 'mx'|'us', resultado, liberado, nota)` guarda `aduana_mx` / `aduana_us`
+  (verde, rojo, dot, rayos_x, k9, otra) y la hora de aduana; cualquier resultado distinto de verde marca inspeccionada.
+- **Entrega de turno**: por asignar desde 7 días atrás sin límite hacia adelante, asignados con documentos
+  pendientes (`docs`), citas de 48 h. `ops_turno_pendiente()` lo usa la app al iniciar sesión: ventana con
+  "Enterado" habilitado a los 3 segundos.
+- **Servicio a cliente**: sin AVC ni transfer externo en el formulario; referencia obligatoria al crear
+  (también en servicios armados, donde la caja ya no es obligatoria); tarifas y últimos servicios del cliente
+  (`ops_cliente` → `ultimos`). Origen y destino filtrados por país: nacional MX→MX, cruce expo MX→EE.UU., impo al revés.
+- Encabezado y puesto por rol en el menú de Operaciones.
+

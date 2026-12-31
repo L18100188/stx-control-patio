@@ -139,12 +139,41 @@ class FuenteOps {
   Future<void> marcarOperaStx(String id, bool valor) =>
       _db.rpc('ops_marcar_opera_stx', params: {'p_id': id, 'p_valor': valor});
 
+  /// Estatus de una aduana ('mx' o 'us'): verde, rojo, dot, rayos_x, k9, otra; nulo = sin dato.
+  Future<void> aduana(String id, String lado, String? resultado, {DateTime? liberado, String? nota}) =>
+      _db.rpc('ops_aduana', params: {
+        'p_id': id,
+        'p_lado': lado,
+        'p_resultado': resultado,
+        'p_liberado': liberado?.toUtc().toIso8601String(),
+        'p_nota': nota,
+      });
+
+  /// Despacho pide un stop; servicio a cliente o el supervisor lo autoriza.
+  Future<void> solicitarStop(String mov, String lugar, {String? nota}) =>
+      _db.rpc('ops_solicitar_stop', params: {'p_mov': mov, 'p_lugar': lugar, 'p_nota': nota});
+  Future<void> resolverSolicitud(String id, bool autorizar, {String? motivo}) =>
+      _db.rpc('ops_resolver_solicitud', params: {'p_id': id, 'p_autorizar': autorizar, 'p_motivo': motivo});
+
+  /// Entregas de turno que me faltan por recibir (se muestran al iniciar sesión).
+  Future<List<Fila>> turnoPendiente() async => _lista(await _db.rpc('ops_turno_pendiente'));
+
   /// Equipo de amarre del movimiento: {'bandas': 2, 'gatas': 1}; nulo o vacío = no lleva.
   Future<void> guardarAmarre(String id, Map<String, int>? amarre) =>
       _db.rpc('ops_amarre', params: {'p_id': id, 'p_amarre': (amarre == null || amarre.isEmpty) ? null : amarre});
 }
 
 /// Equipo de amarre que servicio a cliente puede pedir.
+/// Resultado de cada aduana dentro de CROSSING.
+const resultadosAduana = {
+  'verde': 'Verde',
+  'rojo': 'Rojo (revisión)',
+  'dot': 'DOT',
+  'rayos_x': 'Rayos X',
+  'k9': 'K9',
+  'otra': 'Otra inspección',
+};
+
 const equiposAmarre = {'bandas': 'Bandas', 'gatas': 'Gatas', 'cadenas': 'Cadenas', 'barras': 'Barras de carga', 'lonas': 'Lonas'};
 
 /// "2 bandas, 1 gata" (vacío si no lleva).
@@ -513,7 +542,6 @@ List<String> faltantesDe(Map m) {
     if (tipo != 'trompo' && texto(m['caja']).isEmpty) 'caja',
     if (m['unidad_id'] == null && texto(m['unidad']).isEmpty) 'tracto',
     if (m['operador_id'] == null && texto(m['operador']).isEmpty) 'operador',
-    if (tipo == 'cruce_b1' && m['operador2_id'] == null && texto(m['operador2']).isEmpty) 'operador 2',
   ];
 }
 

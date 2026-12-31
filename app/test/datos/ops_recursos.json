@@ -5,31 +5,38 @@
  "lineas": [
   {
    "id": "71ddce20-afb8-410c-affa-2cc4169e3d6d",
-   "nombre": "JIGSAW"
+   "nombre": "JIGSAW",
+   "grupo": "excepcion"
   },
   {
    "id": "ae8abd55-04a3-4980-b8d4-777ed580be3b",
-   "nombre": "JUAN PÉREZ GARCÍA"
+   "nombre": "JUAN PÉREZ GARCÍA",
+   "grupo": "permisionario"
   },
   {
    "id": "18f8476b-33f1-4f0f-ae0f-8f8dacbe84a2",
-   "nombre": "MILLENNIAL"
+   "nombre": "MILLENNIAL",
+   "grupo": "excepcion"
   },
   {
    "id": "10000000-0000-0000-0000-000000000002",
-   "nombre": "PURE"
+   "nombre": "PURE",
+   "grupo": "propia"
   },
   {
    "id": "7957a2e5-1734-4366-8f42-04f742d98fab",
-   "nombre": "STX"
+   "nombre": "STX",
+   "grupo": "propia"
   },
   {
    "id": "25dcf991-e863-4304-aedb-167dc3bfa2f6",
-   "nombre": "TRANSPORTES DEL SUR"
+   "nombre": "TRANSPORTES DEL SUR",
+   "grupo": "otra"
   },
   {
    "id": "10000000-0000-0000-0000-000000000001",
-   "nombre": "Transportes Norte"
+   "nombre": "Transportes Norte",
+   "grupo": "otra"
   }
  ],
  "lugares": [
@@ -61,6 +68,17 @@
    "activo": true,
    "ciudad": "El Marqués",
    "nombre": "BODEGA QRO",
+   "direccion": "Parque Industrial 1",
+   "estado": "QUERÉTARO"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000009999",
+   "lado": "mx",
+   "tipo": "bodega",
+   "notas": null,
+   "activo": true,
+   "ciudad": "El Marqués",
+   "nombre": "BODEGA MTY",
    "direccion": "Parque Industrial 1",
    "estado": "QUERÉTARO"
   }
