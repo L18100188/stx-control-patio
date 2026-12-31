@@ -1,3 +1,4 @@
+import 'revision_salida_screen.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -152,6 +153,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _abrirInventario('por_comprar');
     } else if (pantalla == 'retenciones' && perfil.administraTaller) {
       _abrirTaller(() => taller.RetencionesScreen());
+    } else if (pantalla == 'revision_salida' && (perfil.rol == Rol.caseta || perfil.rol == Rol.admin)) {
+      _abrir(const SalidasPorRevisarScreen());
+    } else if (pantalla == 'ops_movimiento' && datos['ops_id'] != null) {
+      _abrirOps(() => ops.DetalleOpsScreen(id: '${datos['ops_id']}'));
     } else if (pantalla == 'pase' && mov != null && !_paseAbierto) {
       _abrir(PaseScreen(movimientoId: mov));
     }
@@ -280,6 +285,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ColoresStx.azulClaro,
       () => _abrir(PatioScreen(perfil: perfil)),
     ),
+    if (perfil.rol == Rol.caseta || perfil.rol == Rol.admin)
+      _Opcion('Revisión de documentos', Icons.fact_check_outlined, 'Salidas a viaje o cruce', const Color(0xFF6D4C41),
+          () => _abrir(const SalidasPorRevisarScreen())),
     if (perfil.rol == Rol.caseta)
       _Opcion('Reportar incidencia', Icons.campaign_outlined, 'Avisar al despachador', const Color(0xFFC62828),
           () => reportarIncidencia(context)),

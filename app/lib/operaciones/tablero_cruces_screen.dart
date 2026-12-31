@@ -12,6 +12,7 @@ import 'mensajes_ops.dart';
 import 'movimiento_ops_screen.dart';
 import 'ordenes_screen.dart';
 import 'pegar_lista_screen.dart';
+import 'tabla_ops.dart';
 import 'tablero_comun.dart';
 import 'turno_ops_screen.dart';
 
@@ -49,6 +50,7 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
   EscuchaCambios? _escucha;
   List<Fila> _visibles = const [];
   bool _columnas = false; // vista por etapa (PC)
+  bool _tabla = false; // vista simplificada (un renglón por movimiento)
 
   FuenteOps get _f => widget.fuente;
   bool get _nacional => widget.area == 'nacional';
@@ -67,6 +69,14 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
   @override
   void initState() {
     super.initState();
+    PreferenciaVista.leer('cruces_${widget.area}').then((v) {
+      if (mounted) {
+        setState(() {
+          _tabla = v == VistaTablero.tabla;
+          _columnas = v == VistaTablero.columnas;
+        });
+      }
+    });
     _cargar();
     if (widget.tiempoReal) {
       try {
@@ -164,12 +174,17 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
       appBar: AppBar(
         title: Text(_nacional ? 'Tablero nacional' : 'Tablero de cruces'),
         actions: [
-          if (MediaQuery.sizeOf(context).width >= anchoColumnas)
-            IconButton(
-              tooltip: _columnas ? 'Ver como lista' : 'Ver en columnas por etapa',
-              icon: Icon(_columnas ? Icons.view_agenda_outlined : Icons.view_week_outlined),
-              onPressed: () => setState(() => _columnas = !_columnas),
-            ),
+          BotonVista(
+            vista: _tabla ? VistaTablero.tabla : (_columnas ? VistaTablero.columnas : VistaTablero.tarjetas),
+            columnas: MediaQuery.sizeOf(context).width >= anchoColumnas,
+            alCambiar: (v) {
+              setState(() {
+                _tabla = v == VistaTablero.tabla;
+                _columnas = v == VistaTablero.columnas;
+              });
+              PreferenciaVista.guardar('cruces_${widget.area}', v);
+            },
+          ),
           IconButton(
             tooltip: 'Mensaje para WhatsApp o correo (lo que está en pantalla)',
             icon: const Icon(Icons.forum_outlined),
@@ -234,6 +249,18 @@ class _TableroCrucesScreenState extends State<TableroCrucesScreen> {
           final lista = _filtrar(todos, sinVista: columnas);
           _visibles = lista;
           final encabezado = _encabezado(todos, lista, columnas);
+          if (_tabla) {
+            return Column(children: [
+              Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: encabezado),
+              Expanded(
+                child: TablaOps(
+                  movimientos: lista,
+                  alTocar: (m) =>
+                      _abrir(DetalleOpsScreen(id: '${m['id']}', fuente: _f, opera: widget.opera, servicio: widget.servicio)),
+                ),
+              ),
+            ]);
+          }
           if (columnas) {
             return Column(children: [
               Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: encabezado),

@@ -362,3 +362,21 @@ Migración **66** (`20270130000066_operaciones_permisos_jornada_amarre.sql`).
 - Desde un tablero, la solicitud se queda en el área de ese tablero; Servicios armados deja elegir.
 - Lugares con filtros por país, tipo e inactivos.
 
+## 3.8.0 · Aviso de caja, revisión de documentos en la salida y vista de tabla (migración 69)
+
+- **Avisarme cuando llegue la caja**: `ops_movimientos.avisar_caja` / `caja_llego_en`. Se marca en el formulario
+  (`avisar_caja` en `ops_guardar_movimiento`). El trigger `ops_caja_llego` (entrada confirmada de la caja en caseta)
+  pone la hora y manda push a quien capturó y a despacho del área (`_ops_avisar`).
+- **Documentos de salida**: tipo `salida` en `ops_documentos`; los sube operaciones desde el detalle (cámara o archivo).
+  Caseta puede verlos (política `operaciones_ver_caseta`).
+- **Revisión en caseta** (`revision_salida`: null = pendiente, `ok`, `detenida`, `autorizada`): aplica a viajes
+  nacionales y cruces que salen de un patio STX (`_ops_revision_requerida`). `ops_revision_salida(tracto, caja)`,
+  `ops_salidas_por_revisar()`, `ops_revisar_salida(mov, {cliente, linea, caja, placas, nota})`.
+  Sin fotos o con algo que no coincide → `detenida` y push a operaciones. `ops_resolver_salida(mov, 'autorizar'|'revisar', motivo)`.
+  `registrar_movimiento` rechaza la salida del tracto mientras no esté `ok` o `autorizada` (se revisa antes de
+  registrar, porque la salida pone el movimiento en camino). Si cambian cliente, línea, caja o tracto se reinicia.
+  Se apaga con `configuracion.ops_revision_salida = {"activo": false}`.
+  Nota: una salida guardada sin señal que no tenga revisión será rechazada al sincronizar.
+- **Vista de tabla** en tablero de cruces, nacional y servicio a cliente (`TablaOps`); la vista se recuerda por equipo.
+- Notificaciones: `pantalla` = `revision_salida` (caseta) y `ops_movimiento` (abre el detalle).
+

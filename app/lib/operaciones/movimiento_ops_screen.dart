@@ -107,6 +107,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   String? _avcFecha;
   String? _medio;
   final _caja = TextEditingController();
+  bool _avisarCaja = false; // notificar cuando la caja entre a STX por caseta
   final _guia = TextEditingController();
   final _cliente = TextEditingController();
   final _autorizo = TextEditingController();
@@ -201,6 +202,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
       if (!widget.copiar) {
         // En una copia cambian la caja, la referencia y la asignación
         _caja.text = texto(m['caja']);
+        _avisarCaja = m['avisar_caja'] == true;
         _guia.text = texto(m['guia']);
         _t.unidadId = m['unidad_id'] as String?;
         _t.operadorId = m['operador_id'] as String?;
@@ -399,6 +401,7 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
   Fila _datos(_Tramo t) => {
         if (_id != null && t == _t) 'id': _id,
         if (_ordenId != null) 'orden_id': _ordenId,
+        if (t == _t) 'avisar_caja': _avisarCaja && _caja.text.trim().isNotEmpty,
         if (_ordenId != null && t == _t && widget.inicial?['orden_paso'] != null) 'orden_paso': widget.inicial!['orden_paso'],
         ...t.datos(),
         'ref_externa': _refExterna.text.trim(),
@@ -1024,7 +1027,10 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
               controller: _caja,
               textCapitalization: TextCapitalization.characters,
               decoration: InputDecoration(labelText: _externo ? 'Caja *' : 'Caja'),
-              onChanged: (_) => _revisar(),
+              onChanged: (v) {
+                if (v.trim().length <= 1) setState(() {}); // aparece o se quita "Avisarme cuando llegue"
+                _revisar();
+              },
             ),
           ),
           const SizedBox(width: 12),
@@ -1037,6 +1043,16 @@ class _MovimientoOpsScreenState extends State<MovimientoOpsScreen> {
             ),
           ),
         ]),
+        if (_caja.text.trim().isNotEmpty && !_externo)
+          CheckboxListTile(
+            value: _avisarCaja,
+            onChanged: (v) => setState(() => _avisarCaja = v ?? false),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('Avisarme cuando llegue la caja a STX'),
+            subtitle: const Text('Llega una notificación cuando caseta registre su entrada'),
+          ),
       ],
       if (_nacional && !widget.servicio) ...[
         const SizedBox(height: 8),

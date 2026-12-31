@@ -100,6 +100,30 @@ class ResumenTablero extends StatelessWidget {
 
 /// Tarjeta del movimiento: barra de color por etapa, caja grande, ruta con íconos,
 /// tracto y operador, y lo que falta en rojo.
+/// Etiquetas de 3.8.0: caja que se espera ("avisarme cuando llegue") y revisión de documentos de salida.
+List<Widget> etiquetasLlegada(Fila m) {
+  final abierto = m['estado_op'] == 'pendiente' || m['estado_op'] == 'asignado';
+  if (!abierto) return const [];
+  final llego = DateTime.tryParse(texto(m['caja_llego_en']))?.toLocal();
+  final rev = m['revision_salida'] as String?;
+  return [
+    if (m['avisar_caja'] == true)
+      llego != null
+          ? Etiqueta('Caja llegó ${dosDigitos(llego.hour)}:${dosDigitos(llego.minute)}', const Color(0xFF2E7D32),
+              icono: Icons.inventory_2_outlined)
+          : const Etiqueta('Caja aún no llega', Color(0xFFEF6C00), icono: Icons.hourglass_top),
+    if (m['revision_requerida'] == true && m['estado_op'] == 'asignado')
+      switch (rev) {
+        'ok' => const Etiqueta('Docs revisados', Color(0xFF2E7D32), icono: Icons.fact_check_outlined),
+        'autorizada' => const Etiqueta('Salida autorizada', Color(0xFF2E7D32), icono: Icons.verified_user_outlined),
+        'detenida' => const Etiqueta('Salida detenida', Color(0xFFC62828), icono: Icons.block),
+        _ => (m['docs_salida'] as num? ?? 0) == 0
+            ? const Etiqueta('Sube fotos de documentos', Color(0xFFC62828), icono: Icons.no_photography_outlined)
+            : const Etiqueta('Caseta revisa docs', Color(0xFFEF6C00), icono: Icons.fact_check_outlined),
+      },
+  ];
+}
+
 class TarjetaOps extends StatelessWidget {
   final Fila m;
   final VoidCallback alTocar;
@@ -232,6 +256,10 @@ class TarjetaOps extends StatelessWidget {
                             (m['aduana_$l'] as Map)['resultado'] == 'verde' ? const Color(0xFF2E7D32) : rojo,
                             icono: Icons.account_balance_outlined),
                   ]),
+                ],
+                if (etiquetasLlegada(m).isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Wrap(spacing: 6, runSpacing: 4, children: etiquetasLlegada(m)),
                 ],
                 if (extra.isNotEmpty) ...[
                   const SizedBox(height: 6),

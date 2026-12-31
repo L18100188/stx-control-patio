@@ -10,6 +10,7 @@ import 'clientes_screen.dart';
 import 'datos_ops.dart';
 import 'detalle_ops_screen.dart';
 import 'mensajes_ops.dart';
+import 'tabla_ops.dart';
 import 'tablero_comun.dart';
 
 /// Mi tablero de servicio a cliente: cada servicio con su semáforo
@@ -30,6 +31,7 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
   late Semaforo? _filtro = widget.filtroInicial;
   Etapa? _etapa; // filtro por etapa desde los contadores
   bool _columnas = false; // vista por etapa (PC)
+  bool _tabla = false; // vista simplificada (un renglón por movimiento)
   String? _cliente;
   String _q = '';
   Timer? _reloj;
@@ -40,6 +42,14 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
   @override
   void initState() {
     super.initState();
+    PreferenciaVista.leer('servicio').then((v) {
+      if (mounted) {
+        setState(() {
+          _tabla = v == VistaTablero.tabla;
+          _columnas = v == VistaTablero.columnas;
+        });
+      }
+    });
     _reloj = Timer.periodic(const Duration(minutes: 1), (_) => _recargar());
     widget.fuente.clientes().then((c) {
       if (mounted) setState(() => _catClientes = c);
@@ -108,12 +118,17 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
           appBar: AppBar(
             title: const Text('Mi tablero de servicio'),
             actions: [
-              if (MediaQuery.sizeOf(context).width >= anchoColumnas)
-                IconButton(
-                  tooltip: _columnas ? 'Ver como lista' : 'Ver en columnas por etapa',
-                  icon: Icon(_columnas ? Icons.view_agenda_outlined : Icons.view_week_outlined),
-                  onPressed: () => setState(() => _columnas = !_columnas),
-                ),
+              BotonVista(
+                vista: _tabla ? VistaTablero.tabla : (_columnas ? VistaTablero.columnas : VistaTablero.tarjetas),
+                columnas: MediaQuery.sizeOf(context).width >= anchoColumnas,
+                alCambiar: (v) {
+                  setState(() {
+                    _tabla = v == VistaTablero.tabla;
+                    _columnas = v == VistaTablero.columnas;
+                  });
+                  PreferenciaVista.guardar('servicio', v);
+                },
+              ),
               IconButton(
                 tooltip: 'Estatus al cliente',
                 icon: const Icon(Icons.campaign_outlined),
@@ -225,6 +240,12 @@ class _ServicioClienteScreenState extends State<ServicioClienteScreen> {
         ),
       ]),
     ]);
+    if (_tabla) {
+      return Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: encabezado),
+        Expanded(child: TablaOps(movimientos: lista, alTocar: _abrir)),
+      ]);
+    }
     if (columnas) {
       return Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: encabezado),

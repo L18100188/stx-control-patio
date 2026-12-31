@@ -25,7 +25,10 @@ class _CierreOpsState extends State<CierreOps> {
   late Future<List<Fila>> _docs = _cargar();
   bool _subiendo = false;
 
-  Future<List<Fila>> _cargar() => (widget.m['documentos'] as num? ?? 0) == 0 ? Future.value(const []) : widget.fuente.documentos('${widget.m['id']}');
+  // Los documentos de salida van en su propia sección
+  Future<List<Fila>> _cargar() async => (widget.m['documentos'] as num? ?? 0) == 0
+      ? const []
+      : [for (final d in await widget.fuente.documentos('${widget.m['id']}')) if (d['tipo'] != 'salida') d];
 
   @override
   void didUpdateWidget(CierreOps old) {

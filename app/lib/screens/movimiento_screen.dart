@@ -1,3 +1,4 @@
+import 'revision_salida_screen.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -51,6 +52,7 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
   bool _conTracto = true;
   final _caja = TextEditingController();
   final _tracto = TextEditingController();
+  String? _revision; // estado de la revisión de documentos de operaciones (null = no se pide)
   final _observaciones = TextEditingController();
   ItemCatalogo? _empresa;
   ItemCatalogo? _operador;
@@ -290,6 +292,19 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
 
   Future<void> _confirmar() async {
     FocusScope.of(context).unfocus();
+    if (!_esEntrada && _revision != null && !revisionLibre(_revision)) {
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Falta la revisión de documentos'),
+          content: Text(_revision == 'detenida'
+              ? 'La salida está detenida. Operaciones debe corregir o autorizar.'
+              : 'Antes de la salida revisa que cliente, línea, caja y placas coincidan con las fotos de los documentos.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Entendido'))],
+        ),
+      );
+      return;
+    }
     final errores = _errores();
     if (errores.isNotEmpty) {
       setState(() => _mostrarErrores = true);
@@ -744,6 +759,12 @@ class _MovimientoScreenState extends State<MovimientoScreen> {
                       _AvisoRetencion(u: _tractoEnPatio!),
                       const SizedBox(height: 8),
                       FallasEntrada(u: _tractoEnPatio!, titulo: 'Este tracto entró con fallas: revisa si sale igual'),
+                      // Revisión de documentos de operaciones (viajes y cruces asignados)
+                      TarjetaRevisionSalida(
+                        tracto: _tractoEnPatio!.id,
+                        caja: _cajaEnPatio?.id,
+                        alCambiar: (e) => _revision = e,
+                      ),
                     ],
                   ],
                   const SizedBox(height: 8),

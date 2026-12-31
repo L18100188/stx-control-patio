@@ -6,6 +6,7 @@ import '../taller/datos_taller.dart' show Fila, fechaCorta;
 import '../util.dart';
 import 'cierre_ops.dart';
 import 'datos_ops.dart';
+import 'docs_salida_ops.dart';
 import 'mensajes_ops.dart';
 import 'movimiento_ops_screen.dart';
 
@@ -435,6 +436,7 @@ class _DetalleOpsScreenState extends State<DetalleOpsScreen> {
         ),
       ],
       ..._solicitudes(m),
+      if (m['revision_requerida'] == true) DocsSalidaOps(fuente: _f, m: m, opera: widget.opera, alCambiar: _recargar),
       if (m['estado_op'] != 'cancelado' && (FuenteOps.comercial || FuenteOps.factura || widget.opera))
         CierreOps(fuente: _f, m: m, opera: widget.opera, alCambiar: _recargar),
       const SizedBox(height: 8),

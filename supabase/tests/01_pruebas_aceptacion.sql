@@ -3461,6 +3461,102 @@ select pruebas.falla(format('select ops_borrar_cliente(%L)', (select id from ops
   'permiso', 'OPS-121 Despacho no borra clientes');
 reset role;
 
+-- 3.8.0: aviso cuando llega la caja y revisión de documentos en la salida
+insert into unidades (tipo, numero, empresa_id) values ('caja', 'AV-C1', (select id from empresas where nombre = 'MILLENNIAL'));
+create temp table _r8 (k text, id uuid);
+grant all on _r8 to authenticated;
+with x as (insert into ops_movimientos (tipo, area, sentido, linea_id, cliente, caja_id, origen_id, destino_id, estado_op, creado_por)
+  values ('cruce_transfer', 'americano', 'expo', (select id from empresas where nombre = 'STX'), 'Cliente Prueba',
+          (select id from unidades where numero = 'AV-C1'), (select id from ops_lugares where nombre = 'STX'),
+          (select id from ops_lugares where nombre = 'PROTRANS'), 'pendiente', '00000000-0000-0000-0000-0000000000b5')
+  returning id) insert into _r8 select 'av', id from x;
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+select ops_guardar_movimiento((select to_jsonb(m) from ops_movimientos m where id = (select id from _r8 where k = 'av'))
+                              || jsonb_build_object('avisar_caja', true, 'origen', 'STX', 'destino', 'PROTRANS', 'caja', 'AV-C1'));
+select pruebas.ok((select (f ->> 'avisar_caja')::boolean and f ->> 'caja_llego_en' is null
+                     from ops_movimiento((select id from _r8 where k = 'av')) f), 'OPS-122 Se marca "avisarme cuando llegue la caja"');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object(
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'caja',
+  'caja_numero', 'av-c1', 'condicion_caja', 'vacia', 'inspecciones', jsonb_build_array(pruebas.insp('caja'))));
+reset role;
+select pruebas.ok((select caja_llego_en is not null from ops_movimientos where id = (select id from _r8 where k = 'av'))
+              and exists (select 1 from push_cola where datos ->> 'tipo' = 'ops_caja'
+                             and usuario_id = '00000000-0000-0000-0000-0000000000b5' and titulo = 'Llegó la caja AV-C1')
+              and exists (select 1 from push_cola where datos ->> 'tipo' = 'ops_caja' and usuario_id = '00000000-0000-0000-0000-0000000000b1'),
+  'OPS-123 Al entrar la caja por caseta avisa a quien capturó y a despacho del área');
+
+-- Revisión de documentos: cruce de STX con el tracto DOC-T1 (ya con placas y documentos)
+insert into unidades (tipo, numero, empresa_id, placas) values ('caja', 'REV-C1', (select id from empresas where nombre = 'MILLENNIAL'), 'PC-1');
+with x as (insert into ops_movimientos (tipo, area, sentido, linea_id, cliente, caja_id, origen_id, destino_id, unidad_id,
+                                                   estado_op, creado_por)
+  values ('cruce_transfer', 'americano', 'expo', (select id from empresas where nombre = 'MILLENNIAL'), 'Cliente Prueba',
+          (select id from unidades where numero = 'REV-C1'), (select id from ops_lugares where nombre = 'STX'),
+          (select id from ops_lugares where nombre = 'PROTRANS'), (select id from unidades where numero = 'DOC-T1'),
+          'asignado', '00000000-0000-0000-0000-0000000000b1')
+  returning id) insert into _r8 select 'rv', id from x;
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select registrar_movimiento(pruebas.extra() || jsonb_build_object('empresa_id', (select id from empresas where nombre = 'MILLENNIAL'),
+  'id', gen_random_uuid(), 'tipo_movimiento', 'entrada', 'tipo_operacion', 'trompo', 'tractocamion_numero', 'DOC-T1',
+  'fecha_local', now() - interval '2 hour', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))));
+select pruebas.ok((select r ->> 'estado' = 'pendiente' and r ->> 'cliente' = 'Cliente Prueba' and r ->> 'linea' = 'MILLENNIAL'
+                          and r ->> 'caja' = 'REV-C1' and r ->> 'placas' = 'PL-DOC1' and jsonb_array_length(r -> 'documentos') = 0
+                     from ops_revision_salida((select id from unidades where numero = 'DOC-T1')) r),
+  'OPS-124 Caseta ve lo que debe revisar: cliente, línea, caja y placas');
+select pruebas.ok((select bool_or(r ->> 'caja' = 'REV-C1') from jsonb_array_elements(ops_salidas_por_revisar()) r),
+  'OPS-125 Salidas del día por revisar');
+select pruebas.falla(format('select registrar_movimiento(%L)', pruebas.extra() || jsonb_build_object(
+  'empresa_id', (select id from empresas where nombre = 'MILLENNIAL'), 'id', gen_random_uuid(), 'tipo_movimiento', 'salida',
+  'tipo_operacion', 'trompo', 'tractocamion_numero', 'DOC-T1', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion')))),
+  'Falta revisar los documentos', 'OPS-126 Sin revisión de documentos no sale');
+select ops_revisar_salida((select id from _r8 where k = 'rv'), '{"cliente": true, "linea": true, "caja": true, "placas": true}');
+reset role;
+select pruebas.ok((select revision_salida = 'detenida' and revision_nota like '%no ha subido las fotos%'
+                     from ops_movimientos where id = (select id from _r8 where k = 'rv'))
+              and exists (select 1 from push_cola where datos ->> 'tipo' = 'ops_revision' and usuario_id = '00000000-0000-0000-0000-0000000000b1'),
+  'OPS-127 Sin fotos de documentos la salida se detiene y avisa a operaciones');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.falla(format('select ops_agregar_documento(%L, ''salida'', ''Carta porte'', ''mov/x/1.jpg'')', (select id from _r8 where k = 'rv')),
+  'permiso', 'OPS-128 Caseta no sube documentos de operaciones');
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select ops_agregar_documento((select id from _r8 where k = 'rv'), 'salida', 'Carta porte', 'mov/' || (select id from _r8 where k = 'rv') || '/1.jpg');
+select ops_resolver_salida((select id from _r8 where k = 'rv'), 'revisar', 'Ya subí la carta porte');
+reset role;
+select pruebas.ok((select revision_salida is null from ops_movimientos where id = (select id from _r8 where k = 'rv'))
+              and exists (select 1 from push_cola where roles = array['caseta'] and titulo like 'Revisa de nuevo%'),
+  'OPS-129 Operaciones sube las fotos y pide a caseta revisar de nuevo');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((select r ->> 'estado' = 'detenida' and r ->> 'nota' like '%placas%'
+                     from ops_revisar_salida((select id from _r8 where k = 'rv'), '{"cliente": true, "linea": true, "caja": true, "placas": false}') r),
+  'OPS-130 Placas que no coinciden detienen la salida');
+select pruebas.falla(format('select registrar_movimiento(%L)', pruebas.extra() || jsonb_build_object(
+  'empresa_id', (select id from empresas where nombre = 'MILLENNIAL'), 'id', gen_random_uuid(), 'tipo_movimiento', 'salida',
+  'tipo_operacion', 'trompo', 'tractocamion_numero', 'DOC-T1', 'inspecciones', jsonb_build_array(pruebas.insp('tractocamion')))),
+  'Salida detenida', 'OPS-131 Salida detenida no se registra');
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select pruebas.falla(format('select ops_resolver_salida(%L, ''autorizar'', ''ok'')', (select id from _r8 where k = 'rv')),
+  'motivo', 'OPS-132 Autorizar pide motivo');
+select ops_resolver_salida((select id from _r8 where k = 'rv'), 'autorizar', 'Placas cambiadas, el permiso viene en camino');
+select pruebas.como('00000000-0000-0000-0000-00000000000c');
+select pruebas.ok((registrar_movimiento(pruebas.extra() || jsonb_build_object('empresa_id', (select id from empresas where nombre = 'MILLENNIAL'),
+  'id', gen_random_uuid(), 'tipo_movimiento', 'salida', 'tipo_operacion', 'trompo', 'tractocamion_numero', 'DOC-T1',
+  'inspecciones', jsonb_build_array(pruebas.insp('tractocamion'))))->>'estado') = 'confirmado',
+  'OPS-133 Autorizada por operaciones, caseta registra la salida');
+reset role;
+select pruebas.ok((select estado_op = 'en_camino' from ops_movimientos where id = (select id from _r8 where k = 'rv')),
+  'OPS-133a Con la salida el cruce va en camino');
+-- Cambiar la caja después de revisar: caseta revisa de nuevo
+update ops_movimientos set estado_op = 'asignado', revision_salida = 'ok' where id = (select id from _r8 where k = 'rv');
+update ops_movimientos set caja_id = (select id from unidades where numero = 'AV-C1' limit 1) where id = (select id from _r8 where k = 'rv');
+select pruebas.ok((select revision_salida is null and revision_nota like 'Cambiaron%' from ops_movimientos where id = (select id from _r8 where k = 'rv')),
+  'OPS-134 Si cambia la caja después de revisar, se revisa de nuevo');
+update ops_movimientos set estado_op = 'cancelado' where id = (select id from _r8 where k = 'rv');
+drop table _r8;
+
 -- Resumen final del patio
 \o
 \pset tuples_only off

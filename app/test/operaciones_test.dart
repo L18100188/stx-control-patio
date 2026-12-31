@@ -13,6 +13,8 @@ import 'package:stx_control_patio/operaciones/operadores_stx_screen.dart';
 import 'package:stx_control_patio/operaciones/ordenes_screen.dart';
 import 'package:stx_control_patio/operaciones/pegar_lista_screen.dart';
 import 'package:stx_control_patio/operaciones/reportes_ops_screen.dart';
+import 'package:stx_control_patio/operaciones/tabla_ops.dart';
+import 'package:stx_control_patio/taller/comun.dart' show Etiqueta;
 import 'package:stx_control_patio/operaciones/tablero_comun.dart';
 import 'package:stx_control_patio/operaciones/tablero_cruces_screen.dart';
 import 'package:stx_control_patio/operaciones/turno_ops_screen.dart';
@@ -838,11 +840,53 @@ void main() {
       addTearDown(t.view.reset);
       await t.pumpWidget(_app(TableroCrucesScreen(fuente: FuenteDocs(), tiempoReal: false)));
       await t.pump(const Duration(milliseconds: 100));
-      await t.tap(find.byTooltip('Ver en columnas por etapa'));
-      await t.pump();
+      await t.tap(find.byTooltip('Cambiar vista'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Columnas por etapa'));
+      await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       expect(find.text('Listos para salir'), findsOneWidget);
-      expect(find.byTooltip('Ver como lista'), findsOneWidget);
+    });
+
+    testWidgets('3.8.0 Tablero: vista simplificada en tabla', (t) async {
+      t.view.physicalSize = const Size(1400, 1000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(_app(TableroCrucesScreen(fuente: FuenteDocs(), tiempoReal: false)));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.byTooltip('Cambiar vista'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Tabla (simplificada)'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      for (final c in ['Folio', 'Estatus', 'Cliente', 'Origen', 'Destino', 'Caja', 'Tracto', 'Operador', 'Referencia']) {
+        expect(find.text(c), findsWidgets, reason: c);
+      }
+      expect(find.byType(TablaOps), findsOneWidget);
+    });
+
+    testWidgets('3.8.0 Tabla en teléfono: menos columnas', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(_app(Scaffold(
+          body: TablaOps(movimientos: [
+        {'id': '1', 'folio': 'M-000001', 'tipo': 'cruce_b1', 'sentido': 'expo', 'estado_op': 'pendiente', 'caja': 'B5177', 'cliente': 'Cliente Prueba'}
+      ], alTocar: (_) {}))));
+      expect(find.text('M-000001'), findsOneWidget);
+      expect(find.text('B5177'), findsOneWidget);
+      expect(find.text('Cliente'), findsNothing);
+    });
+
+    test('3.8.0 Etiquetas: caja que se espera y revisión de documentos', () {
+      String t(Widget w) => (w as Etiqueta).texto;
+      expect(etiquetasLlegada({'estado_op': 'pendiente', 'avisar_caja': true}).map(t), ['Caja aún no llega']);
+      expect(etiquetasLlegada({'estado_op': 'asignado', 'avisar_caja': true, 'caja_llego_en': '2026-12-31T15:05:00Z'}).map(t).single,
+          startsWith('Caja llegó'));
+      expect(etiquetasLlegada({'estado_op': 'asignado', 'revision_requerida': true, 'docs_salida': 0}).map(t),
+          ['Sube fotos de documentos']);
+      expect(etiquetasLlegada({'estado_op': 'asignado', 'revision_requerida': true, 'revision_salida': 'detenida'}).map(t),
+          ['Salida detenida']);
+      expect(etiquetasLlegada({'estado_op': 'en_camino', 'avisar_caja': true}), isEmpty);
     });
 
     testWidgets('Jornada por rango: vacaciones de varios días', (t) async {

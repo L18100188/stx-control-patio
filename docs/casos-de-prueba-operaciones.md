@@ -1,9 +1,9 @@
-# Casos de prueba · Operaciones (versión 3.7.0)
+# Casos de prueba · Operaciones (versión 3.8.0)
 
 Antes de empezar:
 
-- Corre en Supabase las migraciones **63 a 68**, en orden.
-- Instala la versión **3.7.0** (en el menú de la app debe decir 3.7.0).
+- Corre en Supabase las migraciones **63 a 69**, en orden.
+- Instala la versión **3.8.0** (en el menú de la app debe decir 3.8.0).
 - Usa datos inventados: cajas PRUEBA-1, PRUEBA-2…, cliente "CLIENTE PRUEBA".
 - Marca cada caso: ✅ pasó · ❌ falló (anota qué pasó y, si puedes, toma una captura).
 
@@ -414,4 +414,42 @@ Unidades y operadores (inventados):
 | 28.22 | U3 | Jornada: operador sin marcar con su unidad en taller | Se ve "Unidad en taller" solo |
 | 28.23 | U3 | Marcarlo Trabajando (se reportó) | Se ve "Trabajando" y abajo "Unidad en taller (automático)" |
 | 28.24 | U3 | Operador en viaje | Se ve "En viaje" |
+
+## 29. Mejoras 3.8.0
+
+**Aviso cuando llega la caja**
+
+| # | Usuario | Prueba | Esperado |
+|---|---|---|---|
+| 29.1 | U4 | Nueva solicitud con una caja que todavía no está en STX → marcar "Avisarme cuando llegue la caja a STX" | En el tablero sale la etiqueta naranja "Caja aún no llega" |
+| 29.2 | Caseta | Registrar la entrada de esa caja | A quien capturó y a despacho del área les llega la notificación "Llegó la caja …"; la etiqueta cambia a verde "Caja llegó hh:mm" |
+| 29.3 | U4 | Solicitud sin marcar la casilla | No llega aviso |
+
+**Documentos de salida (viajes y cruces que salen de STX)**
+
+| # | Usuario | Prueba | Esperado |
+|---|---|---|---|
+| 29.4 | U1 | Asignar un cruce que sale de STX | En la tarjeta: "Sube fotos de documentos" (rojo). En el detalle aparece la sección "Documentos de salida" |
+| 29.5 | U1 | Detalle → Documentos de salida → Tomar foto / Subir archivo | La foto queda en la lista; la etiqueta cambia a "Caseta revisa docs" |
+| 29.6 | Caseta | Salida de unidad → elegir el tracto asignado | Aparece la tarjeta "Falta revisar documentos · M-…" con botón Revisar |
+| 29.7 | Caseta | Confirmar la salida sin revisar | No deja: "Falta la revisión de documentos" |
+| 29.8 | Caseta | Revisar → ver fotos (se amplían al tocarlas) → palomear cliente, línea, caja y placas → "Todo coincide" | "Documentos correctos"; ya se puede confirmar la salida y el movimiento pasa a En camino |
+| 29.9 | Caseta | Revisar y dejar sin palomear las placas → "Detener y avisar a operaciones" | Pide confirmación; la salida queda detenida y a operaciones le llega "Salida detenida M-…: No coincide: placas" |
+| 29.10 | Caseta | Intentar la salida detenida | No deja: "Salida detenida… Operaciones debe corregir o autorizar" |
+| 29.11 | U1 | Detalle → "Ya corregí: revisar de nuevo" | A caseta le llega "Revisa de nuevo"; vuelve a quedar por revisar |
+| 29.12 | U1 | Detalle → "Autorizar salida" con motivo | A caseta le llega "Salida autorizada"; caseta registra la salida |
+| 29.13 | Caseta | Revisar un movimiento sin fotos | No se puede palomear; solo "Detener y avisar" (operaciones recibe "no ha subido las fotos") |
+| 29.14 | U1 | Cambiar la caja o el tracto después de revisado | Caseta debe revisar de nuevo |
+| 29.15 | Caseta | Menú → Revisión de documentos | Lista de salidas del día por revisar |
+| 29.16 | Caseta | Salida de un trompo o de un movimiento que no sale de STX | No pide revisión |
+
+**Vista simplificada**
+
+| # | Usuario | Prueba | Esperado |
+|---|---|---|---|
+| 29.17 | U1 (PC) | Tablero → botón de vista → "Tabla (simplificada)" | Un renglón por movimiento: folio, fecha, tipo, estatus, cliente, origen, destino, caja, tracto, operador, línea y referencia; borde del color del estatus; lo que falta en rojo |
+| 29.18 | U1 | Tocar un renglón | Abre el detalle |
+| 29.19 | U1 | Salir y volver a entrar | Se queda la vista elegida (en ese equipo) |
+| 29.20 | U1 (teléfono) | Vista tabla | Solo folio, tipo, estatus, caja y tracto |
+| 29.21 | U4 | Mi tablero de servicio → vista tabla | Igual que en el tablero de cruces |
 

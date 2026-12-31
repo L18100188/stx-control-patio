@@ -124,6 +124,10 @@ class FuenteOps {
     }
   }
 
+  /// Revisión de documentos de salida: 'autorizar' (con motivo) o 'revisar' (caseta revisa de nuevo).
+  Future<void> resolverSalida(String id, String accion, String? motivo) =>
+      _db.rpc('ops_resolver_salida', params: {'p_mov': id, 'p_accion': accion, 'p_motivo': motivo});
+
   Future<String> urlDocumento(String ruta) => _db.storage.from('operaciones').createSignedUrl(ruta, 600);
 
   Future<void> guardarJornada(String operador, DateTime fecha, String? estado, {String? nota}) => _db.rpc(
@@ -389,6 +393,7 @@ const cajaDe = <String, String>{
   'millennial': 'Millennial',
   'otro': 'Otro',
 };
+
 
 /// Un tramo de una plantilla de ruta.
 typedef Tramo = ({String tipo, String? sentido, String? origen, String? destino});
