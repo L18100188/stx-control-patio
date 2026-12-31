@@ -3264,7 +3264,8 @@ select pruebas.ok(not exists (select 1 from ops_jornadas where operador_id = (se
 select pruebas.falla(format('select ops_guardar_jornada_rango(%L, current_date, current_date - 1, ''falta'')',
   (select id from operadores where nombre = 'Ops Cruce Uno')), 'Revisa las fechas', 'OPS-90 "Hasta" antes de "desde" no se acepta');
 reset role;
-insert into operadores (nombre, propio, tipo_operador, empresa_id) values ('Ops Solo Caseta', false, 'transfer', null);
+insert into operadores (nombre, propio, tipo_operador, empresa_id) values ('Ops Solo Caseta', true, 'transfer', null),
+  ('Ops Externo Caseta', false, 'transfer', null);
 set role authenticated;
 select pruebas.como('00000000-0000-0000-0000-0000000000b1');
 select pruebas.ok(not exists (select 1 from ops_recursos(current_date, 'americano') r, jsonb_array_elements(r -> 'operadores') o
@@ -3274,6 +3275,9 @@ select pruebas.como('00000000-0000-0000-0000-0000000000b3');
 select ops_marcar_opera_stx((select id from operadores where nombre = 'Ops Solo Caseta'), true);
 select pruebas.ok(exists (select 1 from ops_recursos(current_date, 'americano') r, jsonb_array_elements(r -> 'operadores') o
                            where o ->> 'nombre' = 'Ops Solo Caseta'), 'OPS-93 El supervisor lo marca y ya sale');
+select ops_marcar_opera_stx((select id from operadores where nombre = 'Ops Externo Caseta'), true);
+select pruebas.ok(not exists (select 1 from ops_recursos(current_date, 'americano') r, jsonb_array_elements(r -> 'operadores') o
+                               where o ->> 'nombre' = 'Ops Externo Caseta'), 'OPS-93a Si no lo dio de alta taller no sale aunque se marque');
 select guardar_operador(jsonb_build_object('nombre', 'Ops Alta Supervisor', 'numero_empleado', 'OPS-E1', 'tipo_operador', 'nacional'));
 select pruebas.ok((select opera_stx from operadores where nombre = 'Ops Alta Supervisor'),
   'OPS-94 El supervisor da de alta operadores (quedan en operaciones)');
@@ -3292,8 +3296,9 @@ grant all on _m6 to authenticated;
 insert into _m6 select 'b1', (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_b1', 'linea_id', (select id from empresas where nombre = 'MILLENNIAL'),
   'caja', 'OPS-B1X', 'unidad_id', (select id from unidades where numero = 'OPS-T1'),
   'operador_id', (select id from operadores where nombre = 'Ops Cruce Uno'))) ->> 'id')::uuid;
-select pruebas.falla(format('select ops_cambiar_estado(%L, ''docs'', ''layout_email'')', (select id from _m6 where k = 'b1')),
-  'segundo operador', 'OPS-97 B1 sin el segundo operador no sale de LAYOUT PENDING');
+select ops_cambiar_estado((select id from _m6 where k = 'b1'), 'docs', 'layout_email');
+select pruebas.ok((select estado_docs = 'layout_email' from ops_movimientos where id = (select id from _m6 where k = 'b1')),
+  'OPS-97 B1 puede ir con un solo operador');
 select pruebas.como('00000000-0000-0000-0000-0000000000b5');
 insert into _m6 select 'sc', (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_transfer', 'linea_id', (select id from empresas where nombre = 'STX'),
   'cliente', 'Cliente Amarre', 'destino', 'PROTRANS')) ->> 'id')::uuid;
@@ -3312,6 +3317,66 @@ select pruebas.ok((select estado_docs = 'layout_email' and amarre is not null fr
   'OPS-100 Despacho completa caja, tracto y operador y lo avanza (el amarre se conserva)');
 reset role;
 drop table _m6;
+
+-- 3.6.1: despacho completa sin cambiar lo capturado, aduanas, stops y entrega de turno
+set role authenticated;
+create temp table _m7 (k text, id uuid);
+grant all on _m7 to authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+insert into _m7 select 'sc', (ops_guardar_movimiento(jsonb_build_object('tipo', 'cruce_transfer', 'sentido', 'expo',
+  'linea_id', (select id from empresas where nombre = 'STX'), 'cliente', 'Cliente Fijo', 'guia', 'REF-FIJA',
+  'origen', 'STX', 'destino', 'PROTRANS')) ->> 'id')::uuid;
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select ops_guardar_movimiento((select to_jsonb(m) from ops_movimientos m where m.id = (select id from _m7 where k = 'sc'))
+  || jsonb_build_object('caja', 'OPS-FIJ1', 'caja_id', null, 'guia', 'OTRA', 'cliente', 'Otro', 'sentido', 'impo',
+                        'tipo', 'colocacion', 'destino', 'STX', 'destino_id', null, 'notas', 'Nota de despacho',
+                        'paradas', jsonb_build_array(jsonb_build_object('lugar', 'PROTRANS'))));
+select pruebas.ok((select guia = 'REF-FIJA' and cliente = 'Cliente Fijo' and sentido = 'expo' and tipo = 'cruce_transfer'
+                          and destino_id = (select id from ops_lugares where nombre = 'PROTRANS') and caja_id is not null
+                          and notas = 'Nota de despacho'
+                          and not exists (select 1 from ops_paradas where mov_id = m.id)
+                     from ops_movimientos m where id = (select id from _m7 where k = 'sc')),
+  'OPS-101 Despacho completa caja y notas pero no cambia tipo, sentido, cliente, referencia, ruta ni stops');
+select pruebas.falla(format('select ops_guardar_movimiento(%L)', jsonb_build_object('tipo', 'cruce_transfer', 'caja', 'OPS-X9',
+  'linea_id', (select id from empresas where nombre = 'STX'))), 'servicio a cliente o el supervisor',
+  'OPS-102 Despacho no crea cruces de líneas que no son excepción');
+select pruebas.ok((select bool_or(l ->> 'nombre' = 'MILLENNIAL' and l ->> 'grupo' = 'excepcion')
+                     from ops_recursos(current_date, 'americano') r, jsonb_array_elements(r -> 'lineas') l),
+  'OPS-103 La app sabe qué líneas son excepción');
+insert into _m7 select 'st', ops_solicitar_stop((select id from _m7 where k = 'sc'), 'Bodega Stop', 'Pidió el cliente');
+select pruebas.ok((select jsonb_array_length(f -> 'solicitudes') = 1 from ops_movimiento((select id from _m7 where k = 'sc')) f),
+  'OPS-104 Despacho pide un stop; queda pendiente');
+select pruebas.falla(format('select ops_resolver_solicitud(%L, true)', (select id from _m7 where k = 'st')), 'autoriza',
+  'OPS-105 Despacho no se autoriza su propio stop');
+select pruebas.como('00000000-0000-0000-0000-0000000000b5');
+select ops_resolver_solicitud((select id from _m7 where k = 'st'), true);
+select pruebas.ok((select count(*) = 1 from ops_paradas where mov_id = (select id from _m7 where k = 'sc'))
+              and (select jsonb_array_length(f -> 'solicitudes') = 0 from ops_movimiento((select id from _m7 where k = 'sc')) f),
+  'OPS-106 Servicio a cliente autoriza y el stop se agrega');
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select ops_aduana((select id from _m7 where k = 'sc'), 'mx', 'verde', now());
+select ops_aduana((select id from _m7 where k = 'sc'), 'us', 'dot', now(), 'Revisión DOT');
+select pruebas.ok((select aduana_mx ->> 'resultado' = 'verde' and aduana_us ->> 'resultado' = 'dot' and inspeccionada
+                     and aduana_us ->> 'liberado' is not null
+                     from ops_movimientos where id = (select id from _m7 where k = 'sc')),
+  'OPS-107 Estatus de aduana mexicana y americana con hora de liberación');
+select pruebas.falla(format('select ops_aduana(%L, ''us'', ''otra'')', (select id from _m7 where k = 'sc')), 'qué inspección',
+  'OPS-108 "Otra" inspección pide nota');
+reset role;
+insert into ops_movimientos (area, tipo, sentido, carga, linea_id, cliente, fecha, estado_op, estado_docs, creado_por)
+values ('americano', 'cruce_transfer', 'expo', 'cargada', (select id from empresas where nombre = 'MILLENNIAL'), 'Cita Lejana',
+        current_date + 2, 'pendiente', 'layout_pending', '00000000-0000-0000-0000-0000000000b1');
+set role authenticated;
+select pruebas.como('00000000-0000-0000-0000-0000000000b1');
+select pruebas.ok((select bool_or(x ->> 'cliente' = 'Cita Lejana') from ops_resumen_turno('americano') r,
+                     jsonb_array_elements(r -> 'por_asignar') x), 'OPS-109 Entrega de turno: muestra lo por asignar de días siguientes');
+select ops_entregar_turno('americano', '00000000-0000-0000-0000-0000000000b3', 'Revisar la cita lejana');
+select pruebas.como('00000000-0000-0000-0000-0000000000b3');
+select pruebas.ok((select jsonb_array_length(ops_turno_pendiente()) = 1), 'OPS-110 Quien recibe el turno lo ve al iniciar sesión');
+select ops_recibir_turno((ops_turno_pendiente() -> 0 ->> 'id')::uuid);
+select pruebas.ok((select jsonb_array_length(ops_turno_pendiente()) = 0), 'OPS-111 Al darlo por enterado ya no aparece');
+reset role;
+drop table _m7;
 
 -- Resumen final del patio
 \o
